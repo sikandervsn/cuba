@@ -1,8 +1,8 @@
 [package]
-name = "solidsim"
+name = "cuba"
 version = "0.1.0"
 edition = "2021"
-description = "Tiny headless FEA simulator (static stress, thermal, modal) for AI agents: CLI + MCP"
+description = "Cuba: extremely lightweight professional 3D design (parametric CAD) with built-in simulation, for people and AI agents"
 license = "MIT OR Apache-2.0"
 
 [dependencies]

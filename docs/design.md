@@ -1,4 +1,4 @@
-# solidsim — design (2026-12-06)
+# Cuba — design (2026-12-06)
 
 ## Why
 A Fusion-360-like workflow small enough for very cheap hardware and easy for an AI to drive.

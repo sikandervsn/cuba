@@ -1,5 +1,6 @@
-//! solidsim: tiny headless FEA for AI agents. `solidsim run <json|file>` or `solidsim mcp`.
+//! Cuba: extremely lightweight parametric CAD + simulation. `cuba run <json>`, `cuba mcp`, `cuba cad ...`.
 
+mod cad;
 mod fem;
 mod mesh;
 mod render;
@@ -9,8 +10,8 @@ use mesh::Model;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-const HELP: &str = r#"solidsim - tiny FEA (static stress, thermal, modal) for voxelized STL parts
-usage: solidsim run '<json>' | solidsim run spec.json | solidsim mcp | solidsim schema
+const HELP: &str = r#"cuba sim - tiny FEA (static stress, thermal, modal) for voxelized STL parts
+usage: cuba run '<json>' | cuba run spec.json | cuba mcp | cuba cad <args> | cuba schema
 units: mm, N, MPa, W, degC, Hz
 spec: {"model":"part.stl"|"box:LX,LY,LZ", "analysis":"static"|"thermal"|"modal",
   "material":"steel"|{"E":MPa,"nu":..,"yield":MPa,"density":kg/m3,"k":W/mK},
@@ -343,11 +344,11 @@ fn mcp() {
             "initialize" => json!({
                 "protocolVersion": req.pointer("/params/protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "solidsim", "version": env!("CARGO_PKG_VERSION")}
+                "serverInfo": {"name": "cuba", "version": env!("CARGO_PKG_VERSION")}
             }),
             "ping" => json!({}),
             "tools/list" => json!({"tools": [{
-                "name": "simulate",
+                "name": "fea_simulate",
                 "description": format!("Run FEA on a part (STL exported from CAD, e.g. SolidCraft file.export_stl). Returns JSON results.\n{HELP}"),
                 "inputSchema": schema()
             }]}),
@@ -373,9 +374,14 @@ fn mcp() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
-        Some("mcp") => mcp(),
+        Some("mcp") => {
+            if !cad::mcp_proxy() {
+                mcp()
+            }
+        }
+        Some("cad") => std::process::exit(cad::passthrough(&args[2..])),
         Some("schema") => println!("{}", serde_json::to_string_pretty(&schema()).unwrap_or_default()),
-        Some("run") if args.len() > 2 => {
+        Some("run" | "sim") if args.len() > 2 => {
             let a = &args[2];
             let text = if a.trim_start().starts_with('{') { a.clone() } else {
                 std::fs::read_to_string(a).unwrap_or_else(|e| { eprintln!("{a}: {e}"); std::process::exit(2) })

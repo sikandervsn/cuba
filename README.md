@@ -1,22 +1,46 @@
-# solidsim
+# Cuba
 
-Tiny headless FEA for AI agents and cheap hardware. **~0.6 MB binary, ~15 MB RAM, one dependency (serde_json), no GPU.**
-Pairs with [SolidCraft](https://github.com/tangency-labs/solidcraft) (parametric CAD, MCP): model there,
-`file.export_stl`, then simulate here.
+**An extremely lightweight professional 3D design tool with built-in simulation — for people and AI agents.**
 
+Cuba = parametric CAD (sketches, constraints, extrude/revolve/loft/sweep, fillet/chamfer/shell, assemblies,
+sheet metal, STEP/STL/3MF) from the lite [SolidCraft](https://github.com/tangency-labs/solidcraft) engine
++ Cuba's own simulator (stress, thermal, vibration). One command, one MCP server, no GPU required.
+
+| Part | Size | Status |
+|---|---|---|
+| `cuba` (simulation + unified MCP + launcher) | ~0.7 MB, ~15 MB RAM | working, validated |
+| CAD engine (`solidcraft-cli`, lite build: no GPU stack, no plugin JIT) | measuring | [fork, `lite` branch](https://github.com/sikandervsn/solidcraft/tree/lite) |
+
+```bash
+cuba mcp                 # one MCP server: every CAD tool + fea_simulate
+cuba cad <args>          # run the CAD engine directly
+cuba run spec.json       # simulation from the command line
+claude mcp add cuba -- /path/to/cuba mcp
+```
+Cuba finds the CAD engine via `$CUBA_CAD`, beside the `cuba` binary, or on `PATH`.
+Without it, `cuba mcp` serves simulation only.
+
+## Roadmap
+1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
+2. Better meshing on curved parts; buckling, convection, multi-material.
+3. A tiny GUI that runs on old/integrated graphics.
+
+---
+
+## Simulation (`cuba run`, MCP tool `fea_simulate`)
 Analyses: **static stress** (displacement, von Mises, safety factor), **steady thermal**, **modal** (natural frequencies).
 Output: JSON for the agent + optional PNG picture (software-rendered).
 
 ## Use
 ```bash
-cargo build --release            # target/release/solidsim
-solidsim run '{"model":"bracket.stl","material":"pla","fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-50]}],"png":"out.png"}'
-solidsim run spec.json
-solidsim mcp                     # stdio MCP server, tool: simulate
+cargo build --release            # target/release/cuba
+cuba run '{"model":"bracket.stl","material":"pla","fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-50]}],"png":"out.png"}'
+cuba run spec.json
+cuba mcp                     # stdio MCP server, tool: simulate
 ```
-Claude Code: `claude mcp add solidsim -- /path/to/solidsim mcp` (and `claude mcp add solidcraft -- solidcraft-cli mcp`).
+Claude Code: `claude mcp add cuba -- /path/to/cuba mcp` (and `claude mcp add solidcraft -- solidcraft-cli mcp`).
 
-Run `solidsim` with no args for the full spec. Units: mm, N, MPa, W, °C, Hz.
+Run `cuba` with no args for the full spec. Units: mm, N, MPa, W, °C, Hz.
 Regions: `xmin xmax ymin ymax zmin zmax all box:x0,y0,z0,x1,y1,z1`.
 Materials: steel stainless aluminum titanium copper pla petg abs nylon, or custom `{E,nu,yield,density,k}`.
 
@@ -27,7 +51,7 @@ Jacobi-PCG, tiny memory. Stresses are recovered at element corners. Modal uses i
 with M-orthogonal deflation and lumped mass. Loads are spread over a region by exposed face area.
 
 ## Validation (`tests/validate.sh`)
-| Case | Theory | solidsim |
+| Case | Theory | cuba |
 |---|---|---|
 | Cantilever 100×10×10 steel, 100 N: tip deflection | 0.2016 mm | 0.2006 mm |
 | Same: bending stress near root | 59–60 MPa | 60.8 MPa (away from supports) |
