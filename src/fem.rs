@@ -114,20 +114,21 @@ impl Elastic {
     }
 
     pub fn apply(&self, m: &Model, x: &[f64], y: &mut [f64]) {
-        y.iter_mut().for_each(|v| *v = 0.0);
-        let mut ue = [0.0; 24];
-        for el in &m.elems {
-            for a in 0..8 {
-                for c in 0..3 {
-                    ue[3 * a + c] = x[3 * el[a] as usize + c];
+        par_apply(&m.elems, y, |els, y| {
+            let mut ue = [0.0; 24];
+            for el in els {
+                for a in 0..8 {
+                    for c in 0..3 {
+                        ue[3 * a + c] = x[3 * el[a] as usize + c];
+                    }
+                }
+                for i in 0..24 {
+                    let row = &self.ke[i * 24..i * 24 + 24];
+                    let s: f64 = row.iter().zip(ue.iter()).map(|(a, b)| a * b).sum();
+                    y[3 * el[i / 3] as usize + i % 3] += s;
                 }
             }
-            for i in 0..24 {
-                let row = &self.ke[i * 24..i * 24 + 24];
-                let s: f64 = row.iter().zip(ue.iter()).map(|(a, b)| a * b).sum();
-                y[3 * el[i / 3] as usize + i % 3] += s;
-            }
-        }
+        });
     }
 
     pub fn diag(&self, m: &Model) -> Vec<f64> {
@@ -161,6 +162,28 @@ impl Elastic {
             best = best.max(vm);
         }
         best
+    }
+}
+
+/// Run `f` over element chunks on all cores, each with a private output buffer, then sum.
+pub fn par_apply(elems: &[[u32; 8]], y: &mut [f64], f: impl Fn(&[[u32; 8]], &mut [f64]) + Sync) {
+    y.iter_mut().for_each(|v| *v = 0.0);
+    let t = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(8);
+    if t < 2 || elems.len() < 4000 {
+        return f(elems, y);
+    }
+    let chunk = elems.len().div_ceil(t);
+    let n = y.len();
+    let parts: Vec<Vec<f64>> = std::thread::scope(|s| {
+        let hs: Vec<_> = elems[chunk..]
+            .chunks(chunk)
+            .map(|c| { let f = &f; s.spawn(move || { let mut b = vec![0.0; n]; f(c, &mut b); b }) })
+            .collect();
+        f(&elems[..chunk], y);
+        hs.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    for p in parts {
+        y.iter_mut().zip(p).for_each(|(a, b)| *a += b);
     }
 }
 
