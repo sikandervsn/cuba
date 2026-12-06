@@ -2,6 +2,7 @@
 //! software depth buffer for hidden edges and picking, so it runs on weak integrated GPUs.
 
 use crate::model::{plane_of, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, MATERIALS};
+use crate::sketch::{self as sk, Con};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use serde_json::{json, Value};
 
@@ -19,7 +20,11 @@ pub fn run(open: Option<String>) -> Result<(), String> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tool { Select, Rect, Circle, Polygon, Slot, PickEdges(bool), PickFaces, Hole }
+enum Tool { Select, Rect, Circle, Polygon, Slot, Line, SkSelect, PickEdges(bool), PickFaces, Hole }
+
+/// A picked sketch entity: point, line or circle.
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Ent { P([usize; 2]), L([usize; 2]), C(usize) }
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Design, Simulate }
@@ -36,6 +41,12 @@ struct App {
     sk_plane: PlaneSel,
     sk_off: f64,
     sk_shapes: Vec<Shape2>,
+    sk_cons: Vec<Con>,
+    sk_info: Option<sk::Solved>,
+    editing: Option<usize>,
+    poly_pts: Vec<[f64; 2]>,
+    sel: Vec<Ent>,
+    drag_pt: Option<[usize; 2]>,
     poly_n: u32,
     drag: Option<([f64; 2], [f64; 2])>,
     picked: Vec<[f64; 3]>,
@@ -173,13 +184,14 @@ fn shape_ui(ui: &mut egui::Ui, s: &mut Shape2) -> bool {
         Shape2::Rect { x0, y0, x1, y1 } => { let mut a = [*x0, *y0, 0.0]; let mut b = [*x1, *y1, 0.0]; let c = ui.label("Rectangle").clicked() | vec3(ui, "from", &mut a) | vec3(ui, "to", &mut b); *x0 = a[0]; *y0 = a[1]; *x1 = b[0]; *y1 = b[1]; c }
         Shape2::Circle { cx, cy, r } => { ui.label("Circle"); num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) }
         Shape2::Polygon { cx, cy, r, n } => { ui.label("Polygon"); let mut k = *n as f64; let c = num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) | num(ui, "sides", &mut k); *n = k.clamp(3.0, 64.0) as u32; c }
+        Shape2::Poly { pts } => { ui.label(format!("Closed line, {} points (edit with ✎ Edit sketch)", pts.len())); false }
         Shape2::Slot { x0, y0, x1, y1, r } => { ui.label("Slot"); num(ui, "x0", x0) | num(ui, "y0", y0) | num(ui, "x1", x1) | num(ui, "y1", y1) | num(ui, "radius", r) }
     }
 }
 
 fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
     match f {
-        Feature::Sketch { plane, offset, shapes } => {
+        Feature::Sketch { plane, offset, shapes, .. } => {
             let mut c = plane_ui(ui, plane) | num(ui, "Offset", offset);
             let mut del = None;
             for (i, s) in shapes.iter_mut().enumerate() {
@@ -247,7 +259,7 @@ impl App {
         doc.rebuild();
         App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
         }
     }
@@ -263,14 +275,241 @@ impl App {
 
     fn last_sketch(&self) -> Option<usize> { self.doc.items.iter().rposition(|it| matches!(it.f, Feature::Sketch { .. })) }
 
-    fn sketching(&self) -> bool { matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot) }
+    fn sketching(&self) -> bool { matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot | Tool::Line | Tool::SkSelect) }
 
     fn finish_sketch(&mut self) {
+        self.poly_pts.clear();
+        self.sel.clear();
         if !self.sk_shapes.is_empty() {
-            let shapes = std::mem::take(&mut self.sk_shapes);
-            self.add(Feature::Sketch { plane: self.sk_plane, offset: self.sk_off, shapes });
+            let f = Feature::Sketch { plane: self.sk_plane, offset: self.sk_off, shapes: std::mem::take(&mut self.sk_shapes), constraints: std::mem::take(&mut self.sk_cons) };
+            match self.editing.take() {
+                Some(i) => { self.exec(Command::Edit { index: i, feature: f }); self.selected = Some(i); }
+                None => self.add(f),
+            }
         }
+        self.editing = None;
+        self.sk_cons.clear();
+        self.sk_info = None;
         self.tool = Tool::Select;
+    }
+
+    fn start_edit(&mut self, i: usize) {
+        if let Some(Feature::Sketch { plane, offset, shapes, constraints }) = self.doc.items.get(i).map(|it| it.f.clone()) {
+            self.sk_plane = plane;
+            self.sk_off = offset;
+            self.sk_shapes = shapes;
+            self.sk_cons = constraints;
+            self.editing = Some(i);
+            self.tool = Tool::SkSelect;
+            self.sk_solve();
+        }
+    }
+
+    /// Re-solve the sketch being edited; false if the constraints conflict.
+    fn sk_solve(&mut self) -> bool {
+        match sk::solve(&mut self.sk_shapes, &self.sk_cons) {
+            Ok(s) => { self.sk_info = Some(s); s.ok }
+            Err(e) => { self.error = e; false }
+        }
+    }
+
+    /// Apply a change to the sketch's constraints; undo it if it over-constrains the sketch.
+    fn try_cons(&mut self, cons: Vec<Con>, what: &str) {
+        let (bs, bc) = (self.sk_shapes.clone(), std::mem::replace(&mut self.sk_cons, cons));
+        if self.sk_solve() {
+            self.error.clear();
+        } else {
+            self.sk_shapes = bs;
+            self.sk_cons = bc;
+            self.sk_solve();
+            self.error = format!("{what} conflicts with the other constraints (over-constrained)");
+        }
+    }
+
+    fn add_con(&mut self, c: Con) {
+        let mut v = self.sk_cons.clone();
+        v.push(c);
+        self.try_cons(v, c.name());
+        self.sel.clear();
+    }
+
+    fn delete_shapes(&mut self, del: &[usize]) {
+        let keep: Vec<usize> = (0..self.sk_shapes.len()).filter(|i| !del.contains(i)).collect();
+        let map = |s: usize| keep.iter().position(|&k| k == s);
+        self.sk_cons = self.sk_cons.iter().filter_map(|c| sk::remap(c, &map)).collect();
+        self.sk_shapes = keep.iter().map(|&i| self.sk_shapes[i].clone()).collect();
+        self.sel.clear();
+        self.sk_solve();
+    }
+
+    fn pt(&self, p: [usize; 2]) -> [f64; 2] { sk::ref_points(&self.sk_shapes[p[0]])[p[1]] }
+    fn line(&self, l: [usize; 2]) -> ([f64; 2], [f64; 2]) {
+        let s = &self.sk_shapes[l[0]];
+        let ij = sk::ref_lines(s)[l[1]];
+        let p = sk::ref_points(s);
+        (p[ij[0]], p[ij[1]])
+    }
+    fn radius(&self, s: usize) -> f64 {
+        let v = sk::params(&self.sk_shapes[s]);
+        if matches!(self.sk_shapes[s], Shape2::Slot { .. }) { v[4] } else { v[2] }
+    }
+
+    /// Nearest sketch entity to the pointer: points first, then lines, then circles.
+    fn sk_pick(&self, v: &View, h: Pos2) -> Option<Ent> {
+        let pr = |q: [f64; 2]| v.project(to3(self.sk_plane, self.sk_off, q)).map(|x| x.0);
+        let mut best: Option<(Ent, f32)> = None;
+        for (si, s) in self.sk_shapes.iter().enumerate() {
+            for (i, q) in sk::ref_points(s).into_iter().enumerate() {
+                if let Some(c) = pr(q) { let d = (c - h).length(); if d < 9.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::P([si, i]), d)); } }
+            }
+        }
+        if best.is_some() { return best.map(|b| b.0); }
+        for (si, s) in self.sk_shapes.iter().enumerate() {
+            let pts = sk::ref_points(s);
+            for (j, ij) in sk::ref_lines(s).into_iter().enumerate() {
+                if let (Some(a), Some(b)) = (pr(pts[ij[0]]), pr(pts[ij[1]])) {
+                    let ab = b - a;
+                    let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
+                    let d = (a + ab * t - h).length();
+                    if d < 6.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::L([si, j]), d)); }
+                }
+            }
+            if matches!(s, Shape2::Circle { .. } | Shape2::Polygon { .. }) {
+                let c = pts[0];
+                let r = self.radius(si);
+                let ring: Vec<Pos2> = (0..32).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 32.0; pr([c[0] + r * a.cos(), c[1] + r * a.sin()]) }).collect();
+                let d = ring.iter().map(|q| (*q - h).length()).fold(f32::MAX, f32::min);
+                if d < 7.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::C(si), d)); }
+            }
+        }
+        best.map(|b| b.0)
+    }
+
+    fn spos(&self, v: &View, q: [f64; 2]) -> Option<Pos2> { v.project(to3(self.sk_plane, self.sk_off, q)).map(|x| x.0) }
+
+    fn draw_ent(&self, p: &egui::Painter, v: &View, e: Ent, c: Color32) {
+        match e {
+            Ent::P(q) => { if let Some(s) = self.spos(v, self.pt(q)) { p.circle_filled(s, 5.0, c); } }
+            Ent::L(l) => { let (a, b) = self.line(l); if let (Some(a), Some(b)) = (self.spos(v, a), self.spos(v, b)) { p.line_segment([a, b], Stroke::new(3.5, c)); } }
+            Ent::C(s) => {
+                let (cc, r) = (sk::ref_points(&self.sk_shapes[s])[0], self.radius(s));
+                let ring: Vec<Pos2> = (0..=48).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 48.0; self.spos(v, [cc[0] + r * a.cos(), cc[1] + r * a.sin()]) }).collect();
+                p.add(Shape::line(ring, Stroke::new(3.5, c)));
+            }
+        }
+    }
+
+    /// Vertex markers, constraint symbols and dimension values.
+    fn draw_glyphs(&self, p: &egui::Painter, v: &View) {
+        for s in &self.sk_shapes {
+            for q in sk::ref_points(s) { if let Some(x) = self.spos(v, q) { p.rect_filled(Rect::from_center_size(x, Vec2::splat(5.0)), 0.0, Color32::from_gray(230)); } }
+        }
+        let font = egui::FontId::proportional(13.0);
+        let (sym, dim) = (Color32::from_rgb(200, 160, 255), Color32::from_rgb(120, 200, 255));
+        let mid = |l: [usize; 2]| { let (a, b) = self.line(l); [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0] };
+        let tag = |q: [f64; 2], t: String, c: Color32, k: &mut std::collections::HashMap<(i64, i64), f32>| {
+            if let Some(x) = self.spos(v, q) {
+                let key = ((x.x / 8.0) as i64, (x.y / 8.0) as i64);
+                let n = k.entry(key).or_insert(0.0);
+                p.text(x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
+                *n += 14.0;
+            }
+        };
+        let mut stack = std::collections::HashMap::new();
+        for c in &self.sk_cons {
+            match *c {
+                Con::Horizontal { l } => tag(mid(l), "H".into(), sym, &mut stack),
+                Con::Vertical { l } => tag(mid(l), "V".into(), sym, &mut stack),
+                Con::Parallel { a, b } => { tag(mid(a), "∥".into(), sym, &mut stack); tag(mid(b), "∥".into(), sym, &mut stack); }
+                Con::Perpendicular { a, b } => { tag(mid(a), "⊥".into(), sym, &mut stack); tag(mid(b), "⊥".into(), sym, &mut stack); }
+                Con::Equal { a, b } => { tag(mid(a), "=".into(), sym, &mut stack); tag(mid(b), "=".into(), sym, &mut stack); }
+                Con::Tangent { l, .. } => tag(mid(l), "T".into(), sym, &mut stack),
+                Con::Length { l, d } => tag(mid(l), format!("{d:.2}"), dim, &mut stack),
+                Con::Angle { a, deg, .. } => tag(mid(a), format!("{deg:.1}°"), dim, &mut stack),
+                Con::Fix { p: q, .. } => tag(self.pt(q), "⚓".into(), sym, &mut stack),
+                Con::Radius { s, r } => { let cc = sk::ref_points(&self.sk_shapes[s])[0]; tag([cc[0] + r * 0.7, cc[1] + r * 0.7], format!("R{r:.2}"), dim, &mut stack); }
+                Con::Distance { a, b, d } | Con::HDistance { a, b, d } | Con::VDistance { a, b, d } => {
+                    let (pa, pb) = (self.pt(a), self.pt(b));
+                    if let (Some(x), Some(y)) = (self.spos(v, pa), self.spos(v, pb)) { p.add(Shape::dashed_line(&[x, y], Stroke::new(1.0, dim), 4.0, 3.0)); }
+                    tag([(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0], format!("{d:.2}"), dim, &mut stack);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn sketch_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading(if self.editing.is_some() { "Editing sketch" } else { "New sketch" });
+        match self.sk_info {
+            Some(s) if !s.ok => { ui.colored_label(Color32::from_rgb(240, 90, 70), "Constraints conflict"); }
+            Some(s) if s.dof == 0 => { ui.colored_label(Color32::from_rgb(110, 210, 110), "Fully constrained ✔"); }
+            Some(s) => { ui.colored_label(Color32::from_rgb(240, 190, 60), format!("{} degrees of freedom left", s.dof)); }
+            None => { ui.weak("Draw shapes, then constrain them."); }
+        }
+        if self.beginner { ui.weak("Use ⌖ Constrain: click points, lines or circles to select them, then a constraint. Drag points to move them; constraints keep holding."); }
+        ui.separator();
+        let ps: Vec<[usize; 2]> = self.sel.iter().filter_map(|e| if let Ent::P(p) = e { Some(*p) } else { None }).collect();
+        let ls: Vec<[usize; 2]> = self.sel.iter().filter_map(|e| if let Ent::L(l) = e { Some(*l) } else { None }).collect();
+        let cs: Vec<usize> = self.sel.iter().filter_map(|e| if let Ent::C(c) = e { Some(*c) } else { None }).collect();
+        let (np, nl, nc) = (ps.len(), ls.len(), cs.len());
+        let only = |p: usize, l: usize, c: usize| np == p && nl == l && nc == c;
+        ui.label(format!("Selected: {np} points, {nl} lines, {nc} circles"));
+        let mut add: Option<Con> = None;
+        ui.horizontal_wrapped(|ui| {
+            let mut b = |ui: &mut egui::Ui, on: bool, label: &str, tip: &str, c: &dyn Fn() -> Con| { if ui.add_enabled(on, egui::Button::new(label)).on_hover_text(tip).clicked() { add = Some(c()); } };
+            let dist = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            let ang = |(a, b): ([f64; 2], [f64; 2]), (c, d): ([f64; 2], [f64; 2])| {
+                let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+                (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs().to_degrees()
+            };
+            b(ui, only(0, 1, 0), "— Horizontal", "1 line", &|| Con::Horizontal { l: ls[0] });
+            b(ui, only(0, 1, 0), "| Vertical", "1 line", &|| Con::Vertical { l: ls[0] });
+            b(ui, only(0, 1, 0), "↔ Length", "1 line: dimension", &|| { let (a, c) = self.line(ls[0]); Con::Length { l: ls[0], d: (dist(a, c) * 100.0).round() / 100.0 } });
+            b(ui, only(0, 2, 0), "∥ Parallel", "2 lines", &|| Con::Parallel { a: ls[0], b: ls[1] });
+            b(ui, only(0, 2, 0), "⊥ Perpendicular", "2 lines", &|| Con::Perpendicular { a: ls[0], b: ls[1] });
+            b(ui, only(0, 2, 0), "= Equal", "2 lines: same length", &|| Con::Equal { a: ls[0], b: ls[1] });
+            b(ui, only(0, 2, 0), "∠ Angle", "2 lines: angle dimension", &|| Con::Angle { a: ls[0], b: ls[1], deg: ang(self.line(ls[0]), self.line(ls[1])).round() });
+            b(ui, only(2, 0, 0), "● Coincident", "2 points", &|| Con::Coincident { a: ps[0], b: ps[1] });
+            b(ui, only(2, 0, 0), "↕ Distance", "2 points: dimension", &|| Con::Distance { a: ps[0], b: ps[1], d: (dist(self.pt(ps[0]), self.pt(ps[1])) * 100.0).round() / 100.0 });
+            b(ui, only(2, 0, 0), "⇿ H distance", "2 points: horizontal dimension", &|| Con::HDistance { a: ps[0], b: ps[1], d: ((self.pt(ps[1])[0] - self.pt(ps[0])[0]).abs() * 100.0).round() / 100.0 });
+            b(ui, only(2, 0, 0), "⇳ V distance", "2 points: vertical dimension", &|| Con::VDistance { a: ps[0], b: ps[1], d: ((self.pt(ps[1])[1] - self.pt(ps[0])[1]).abs() * 100.0).round() / 100.0 });
+            b(ui, only(1, 0, 0), "⚓ Fix", "1 point: lock in place", &|| Con::Fix { p: ps[0], at: self.pt(ps[0]) });
+            b(ui, only(1, 1, 0), "⋯ On line", "point + line", &|| Con::PointOnLine { p: ps[0], l: ls[0] });
+            b(ui, only(1, 1, 0), "⊹ Midpoint", "point + line", &|| Con::Midpoint { p: ps[0], l: ls[0] });
+            b(ui, only(0, 0, 1), "R Radius", "1 circle: dimension", &|| Con::Radius { s: cs[0], r: (self.radius(cs[0]) * 100.0).round() / 100.0 });
+            b(ui, only(0, 0, 2), "= Equal radius", "2 circles", &|| Con::EqualRadius { a: cs[0], b: cs[1] });
+            b(ui, only(0, 0, 2), "◎ Concentric", "2 circles", &|| Con::Coincident { a: [cs[0], 0], b: [cs[1], 0] });
+            b(ui, only(0, 1, 1), "◡ Tangent", "line + circle", &|| Con::Tangent { l: ls[0], s: cs[0] });
+        });
+        if let Some(c) = add { self.add_con(c); }
+        let shapes_sel: Vec<usize> = { let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect(); v.sort(); v.dedup(); v };
+        if ui.add_enabled(!shapes_sel.is_empty(), egui::Button::new("🗑 Delete selected shapes")).clicked() { self.delete_shapes(&shapes_sel); }
+        ui.separator();
+        ui.label(format!("Constraints ({})", self.sk_cons.len()));
+        let mut change: Option<Vec<Con>> = None;
+        egui::ScrollArea::vertical().id_salt("cons").show(ui, |ui| {
+            for i in 0..self.sk_cons.len() {
+                ui.horizontal(|ui| {
+                    let mut c = self.sk_cons[i];
+                    ui.label(format!("{}. {}", i + 1, c.name()));
+                    if let Some(v) = c.value_mut() {
+                        if ui.add(egui::DragValue::new(v).speed(0.2).max_decimals(3)).changed() {
+                            let mut all = self.sk_cons.clone();
+                            all[i] = c;
+                            change = Some(all);
+                        }
+                    }
+                    if ui.small_button("✖").on_hover_text("Remove").clicked() {
+                        let mut all = self.sk_cons.clone();
+                        all.remove(i);
+                        change = Some(all);
+                    }
+                });
+            }
+        });
+        if let Some(c) = change { self.try_cons(c, "That value"); }
+        ui.separator();
+        if ui.button(RichText::new("✔ Finish sketch").color(Color32::from_rgb(120, 220, 120))).clicked() { self.finish_sketch(); }
     }
 
     fn fit(&mut self) {
@@ -319,11 +558,12 @@ impl App {
             ui.label(RichText::new("SKETCH").small().weak());
             let mut p = self.sk_plane;
             egui::ComboBox::from_id_salt("skp").width(50.0).selected_text(format!("{p:?}")).show_ui(ui, |ui| { for o in [PlaneSel::XY, PlaneSel::XZ, PlaneSel::YZ] { ui.selectable_value(&mut p, o, format!("{o:?}")); } });
-            if p != self.sk_plane { self.sk_plane = p; self.sk_shapes.clear(); }
+            if p != self.sk_plane { self.sk_plane = p; self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_info = None; }
             ui.add(egui::DragValue::new(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5));
-            for (t, n, h) in [(Tool::Rect, "▭ Rectangle", "Drag corner to corner"), (Tool::Circle, "◯ Circle", "Drag from centre"), (Tool::Polygon, "⬡ Polygon", "Drag from centre"), (Tool::Slot, "⊂⊃ Slot", "Drag end to end")] {
+            for (t, n, h) in [(Tool::Line, "╱ Line", "Click points; click the first point again to close"), (Tool::Rect, "▭ Rectangle", "Drag corner to corner"), (Tool::Circle, "◯ Circle", "Drag from centre"), (Tool::Polygon, "⬡ Polygon", "Drag from centre"), (Tool::Slot, "⊂⊃ Slot", "Drag end to end")] {
                 if ui.selectable_label(self.tool == t, n).on_hover_text(h).clicked() { self.tool = t; }
             }
+            if ui.selectable_label(self.tool == Tool::SkSelect, "⌖ Constrain").on_hover_text("Select points/lines/circles to constrain or dimension them; drag points").clicked() { self.tool = Tool::SkSelect; self.sk_solve(); }
             if self.tool == Tool::Polygon { let mut k = self.poly_n as f64; ui.add(egui::DragValue::new(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; }
             if self.sketching() && ui.button(RichText::new("✔ Finish sketch").color(Color32::from_rgb(120, 220, 120))).clicked() { self.finish_sketch(); }
             ui.separator();
@@ -377,6 +617,10 @@ impl App {
         ui.separator();
         if let Some(i) = self.selected.filter(|&i| i < self.doc.items.len()) {
             ui.heading(format!("{}. {}", i + 1, self.doc.items[i].f.name()));
+            if let Feature::Sketch { constraints, .. } = &self.doc.items[i].f {
+                ui.label(format!("{} constraints", constraints.len()));
+                if ui.button("✎ Edit sketch (constraints, dimensions)").clicked() { self.start_edit(i); return; }
+            }
             let mut f = self.doc.items[i].f.clone();
             let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
             if changed { self.exec(Command::Edit { index: i, feature: f }); }
@@ -566,24 +810,92 @@ impl App {
 
         // Sketching.
         if self.sketching() {
-            let at = |s: Pos2| v.on_plane(s, self.sk_plane, self.sk_off).map(snap);
-            if resp.drag_started_by(egui::PointerButton::Primary) { if let Some(a) = resp.interact_pointer_pos().and_then(at) { self.drag = Some((a, a)); } }
-            if resp.dragged_by(egui::PointerButton::Primary) { if let (Some(d), Some(b)) = (self.drag.as_mut(), resp.interact_pointer_pos().and_then(at)) { d.1 = b; } }
+            let (skp, sko) = (self.sk_plane, self.sk_off);
+            let at = |s: Pos2| v.on_plane(s, skp, sko).map(snap);
+            let draw_tool = matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot);
+            if draw_tool && resp.drag_started_by(egui::PointerButton::Primary) { if let Some(a) = resp.interact_pointer_pos().and_then(at) { self.drag = Some((a, a)); } }
+            if draw_tool && resp.dragged_by(egui::PointerButton::Primary) { if let (Some(d), Some(b)) = (self.drag.as_mut(), resp.interact_pointer_pos().and_then(at)) { d.1 = b; } }
+            // Line tool: click points, click the first one again to close.
+            if self.tool == Tool::Line && resp.clicked() {
+                if let Some(q) = resp.interact_pointer_pos().and_then(at) {
+                    let first = self.poly_pts.first().and_then(|f| v.project(to3(self.sk_plane, self.sk_off, *f))).map(|x| x.0);
+                    let close = self.poly_pts.len() >= 3 && first.zip(resp.interact_pointer_pos()).is_some_and(|(f, h)| (f - h).length() < 10.0);
+                    if close {
+                        let pts = std::mem::take(&mut self.poly_pts);
+                        let s = self.sk_shapes.len();
+                        let mut cons = self.sk_cons.clone();
+                        for j in 0..pts.len() {
+                            let (a, b) = (pts[j], pts[(j + 1) % pts.len()]);
+                            if (a[1] - b[1]).abs() < 1e-9 { cons.push(Con::Horizontal { l: [s, j] }); } else if (a[0] - b[0]).abs() < 1e-9 { cons.push(Con::Vertical { l: [s, j] }); }
+                        }
+                        self.sk_shapes.push(Shape2::Poly { pts });
+                        self.try_cons(cons, "Auto constraint");
+                    } else if self.poly_pts.last() != Some(&q) {
+                        self.poly_pts.push(q);
+                    }
+                }
+            }
+            // Constrain tool: click to select, drag points (the solver keeps every constraint).
+            if self.tool == Tool::SkSelect {
+                let hit = hover.and_then(|h| self.sk_pick(&v, h));
+                if resp.clicked() {
+                    match hit {
+                        Some(e) => { if let Some(k) = self.sel.iter().position(|x| *x == e) { self.sel.remove(k); } else { self.sel.push(e); } }
+                        None => self.sel.clear(),
+                    }
+                }
+                if resp.drag_started_by(egui::PointerButton::Primary) {
+                    if let Some(Ent::P(p)) = resp.interact_pointer_pos().and_then(|h| self.sk_pick(&v, h)) { self.drag_pt = Some(p); }
+                }
+                if let (Some(p), true) = (self.drag_pt, resp.dragged_by(egui::PointerButton::Primary)) {
+                    if let Some(q) = resp.interact_pointer_pos().and_then(|h| v.on_plane(h, self.sk_plane, self.sk_off)) {
+                        let q = [(q[0] * 10.0).round() / 10.0, (q[1] * 10.0).round() / 10.0];
+                        let mut sh = self.sk_shapes.clone();
+                        let mut cons = self.sk_cons.clone();
+                        cons.push(Con::Fix { p, at: q });
+                        if sk::solve(&mut sh, &cons).is_ok_and(|s| s.ok) { self.sk_shapes = sh; }
+                    }
+                }
+                if resp.drag_stopped() && self.drag_pt.take().is_some() { self.sk_solve(); }
+                if let Some(e) = hit { self.draw_ent(&p, &v, e, Color32::from_rgb(255, 220, 120)); }
+                for e in self.sel.clone() { self.draw_ent(&p, &v, e, Color32::from_rgb(90, 220, 255)); }
+            }
+            if !self.poly_pts.is_empty() {
+                let mut pts: Vec<Pos2> = self.poly_pts.iter().filter_map(|q| v.project(to3(self.sk_plane, self.sk_off, *q)).map(|x| x.0)).collect();
+                for q in &pts { p.rect_filled(Rect::from_center_size(*q, Vec2::splat(6.0)), 0.0, Color32::WHITE); }
+                if let Some(h) = hover.and_then(at).and_then(|h| v.project(to3(self.sk_plane, self.sk_off, h))) { pts.push(h.0); }
+                p.add(Shape::line(pts, Stroke::new(2.0, Color32::from_rgb(255, 190, 60))));
+            }
             if resp.drag_stopped() {
                 if let Some((a, b)) = self.drag.take() {
                     let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
                     let s = match self.tool {
-                        Tool::Rect => Shape2::Rect { x0: a[0], y0: a[1], x1: b[0], y1: b[1] },
+                        // A rectangle is a closed line with its sides held horizontal/vertical, so it stays constrainable.
+                        Tool::Rect => Shape2::Poly { pts: vec![a, [b[0], a[1]], b, [a[0], b[1]]] },
                         Tool::Circle => Shape2::Circle { cx: a[0], cy: a[1], r },
                         Tool::Polygon => Shape2::Polygon { cx: a[0], cy: a[1], r, n: self.poly_n },
                         _ => Shape2::Slot { x0: a[0], y0: a[1], x1: b[0], y1: b[1], r: 5.0 },
                     };
-                    if r > 0.5 { self.sk_shapes.push(s); }
+                    let big = if self.tool == Tool::Rect { (b[0] - a[0]).abs() > 0.5 && (b[1] - a[1]).abs() > 0.5 } else { r > 0.5 };
+                    if big {
+                        let k = self.sk_shapes.len();
+                        let rect = self.tool == Tool::Rect;
+                        self.sk_shapes.push(s);
+                        if rect {
+                            let mut cons = self.sk_cons.clone();
+                            cons.extend([Con::Horizontal { l: [k, 0] }, Con::Vertical { l: [k, 1] }, Con::Horizontal { l: [k, 2] }, Con::Vertical { l: [k, 3] }]);
+                            self.try_cons(cons, "Rectangle");
+                        } else {
+                            self.sk_solve();
+                        }
+                    }
                 }
             }
             if let Some(h) = hover.and_then(at) { if let Some((q, _)) = v.project(to3(self.sk_plane, self.sk_off, h)) { p.circle_stroke(q, 4.0, Stroke::new(1.5, Color32::WHITE)); p.text(q + Vec2::new(10.0, 10.0), egui::Align2::LEFT_TOP, format!("{:.0}, {:.0}", h[0], h[1]), egui::FontId::proportional(12.0), Color32::from_gray(200)); } }
         }
-        let mut draw_shapes: Vec<(PlaneSel, f64, Shape2, Color32)> = self.sk_shapes.iter().map(|s| (self.sk_plane, self.sk_off, s.clone(), Color32::from_rgb(255, 190, 60))).collect();
+        let sk_col = match self.sk_info { Some(s) if s.ok && s.dof == 0 => Color32::from_rgb(110, 220, 120), _ => Color32::from_rgb(255, 190, 60) };
+        let mut draw_shapes: Vec<(PlaneSel, f64, Shape2, Color32)> = self.sk_shapes.iter().map(|s| (self.sk_plane, self.sk_off, s.clone(), sk_col)).collect();
+        if self.sketching() { self.draw_glyphs(&p, &v); }
         if let Some((a, b)) = self.drag {
             let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
             let s = match self.tool { Tool::Rect => Shape2::Rect { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }, Tool::Circle => Shape2::Circle { cx: a[0], cy: a[1], r }, Tool::Polygon => Shape2::Polygon { cx: a[0], cy: a[1], r, n: self.poly_n }, _ => Shape2::Slot { x0: a[0], y0: a[1], x1: b[0], y1: b[1], r: 5.0 } };
@@ -591,7 +903,7 @@ impl App {
             if let Some((q, _)) = v.project(to3(self.sk_plane, self.sk_off, b)) { p.text(q + Vec2::new(10.0, -10.0), egui::Align2::LEFT_BOTTOM, label, egui::FontId::proportional(14.0), Color32::WHITE); }
             draw_shapes.push((self.sk_plane, self.sk_off, s, Color32::WHITE));
         }
-        if let Some(i) = self.selected { if let Some(Feature::Sketch { plane, offset, shapes }) = self.doc.items.get(i).map(|it| &it.f) { for s in shapes { draw_shapes.push((*plane, *offset, s.clone(), Color32::from_rgb(90, 200, 255))); } } }
+        if let Some(i) = self.selected.filter(|i| self.editing != Some(*i)) { if let Some(Feature::Sketch { plane, offset, shapes, .. }) = self.doc.items.get(i).map(|it| &it.f) { for s in shapes { draw_shapes.push((*plane, *offset, s.clone(), Color32::from_rgb(90, 200, 255))); } } }
         for (pl, off, s, c) in draw_shapes {
             let pts: Vec<Pos2> = s.points().iter().filter_map(|q| v.project(to3(pl, off, *q)).map(|x| x.0)).collect();
             p.add(Shape::line(pts, Stroke::new(2.0, c)));
@@ -613,6 +925,8 @@ impl App {
             let hint = match self.tool {
                 Tool::Select => "Left-drag: orbit · Middle-drag: pan · Scroll: zoom · Double-click: fit",
                 Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot => "Drag on the grid to draw (snaps to 1 mm). Shapes inside shapes become holes. Then Finish or Extrude.",
+                Tool::Line => "Click to place points (snaps to 1 mm); click the first point to close. Backspace: undo point. Straight sides get H/V automatically.",
+                Tool::SkSelect => "Click points, lines or circles to select (Esc clears), then pick a constraint on the left. Drag points to move. Green = fully constrained.",
                 Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply. Apply with none picked = all edges.",
                 Tool::PickFaces => "Click faces to leave open, then Apply. Right-drag orbits.",
                 Tool::Hole => "Click a face to drill a hole through the part.",
@@ -624,7 +938,18 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
+        let typing = ui.ctx().egui_wants_keyboard_input();
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
+            else if !self.sel.is_empty() { self.sel.clear(); }
+            else { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
+        }
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); }
+        if !typing && self.tool == Tool::SkSelect && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+            let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect();
+            v.dedup();
+            if !v.is_empty() { self.delete_shapes(&v); }
+        }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { self.exec(Command::Undo); }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) { self.exec(Command::Redo); }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
@@ -637,7 +962,7 @@ impl eframe::App for App {
                 if !self.error.is_empty() { ui.separator(); ui.colored_label(Color32::from_rgb(240, 90, 70), &self.error); }
             });
         });
-        egui::Panel::left("side").default_size(290.0).show(ui, |ui| if self.tab == Tab::Design { self.timeline(ui) } else { self.sim_panel(ui) });
+        egui::Panel::left("side").default_size(290.0).show(ui, |ui| if self.tab == Tab::Simulate { self.sim_panel(ui) } else if self.sketching() { self.sketch_panel(ui) } else { self.timeline(ui) });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.viewport(ui));
     }
 }

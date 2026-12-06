@@ -20,7 +20,11 @@ cuba-studio                          # open the window
 cuba-studio run examples/bracket.json  # headless: JSON list of commands
 cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp add cuba-studio -- cuba-studio mcp)
 ```
-- **Sketch** on XY/XZ/YZ at any offset: rectangle, circle, polygon, slot (snap 1 mm; shapes inside shapes become holes).
+- **Sketch** on XY/XZ/YZ at any offset: line (closed polyline), rectangle, circle, polygon, slot (snap 1 mm; shapes inside shapes become holes).
+- **Sketch constraints and dimensions**: horizontal, vertical, parallel, perpendicular, equal, coincident, concentric,
+  point-on-line, midpoint, tangent, fix; length, distance (also horizontal/vertical), radius, angle. Own
+  Levenberg–Marquardt solver: drag points and the sketch keeps its constraints; live degrees-of-freedom count
+  (green = fully constrained); conflicting constraints are refused. Reopen any sketch with ✎ Edit sketch.
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, box, cylinder, sphere, torus, hole (click a face).
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
@@ -44,7 +48,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: sketch constraints and dimensions, sweep/loft, assemblies, drawings, browser (WASM) build, stress colours on the model.
+3. Studio: sweep/loft, sketch arcs and trims, assemblies, drawings, browser (WASM) build, stress colours on the model.
 
 ---
 

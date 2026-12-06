@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::{Body, BoolOp};
 use std::f64::consts::{PI, TAU};
+pub use crate::sketch::Con;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum PlaneSel { #[default] XY, XZ, YZ }
@@ -22,12 +23,14 @@ pub enum Shape2 {
     Circle { cx: f64, cy: f64, r: f64 },
     Polygon { cx: f64, cy: f64, r: f64, n: u32 },
     Slot { x0: f64, y0: f64, x1: f64, y1: f64, r: f64 },
+    /// Closed polyline (any number of straight sides), the shape sketch constraints work on best.
+    Poly { pts: Vec<[f64; 2]> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Feature {
-    Sketch { plane: PlaneSel, #[serde(default)] offset: f64, shapes: Vec<Shape2> },
+    Sketch { plane: PlaneSel, #[serde(default)] offset: f64, shapes: Vec<Shape2>, #[serde(default)] constraints: Vec<Con> },
     Extrude { sketch: usize, distance: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op },
     Revolve { sketch: usize, #[serde(default)] axis_x: bool, angle_deg: f64, #[serde(default)] op: Op },
     Box { corner: [f64; 3], size: [f64; 3], #[serde(default)] op: Op },
@@ -136,6 +139,7 @@ impl Shape2 {
             Shape2::Rect { x0, y0, x1, y1 } => [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
             Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => [cx - r, cy - r, cx + r, cy + r],
             Shape2::Slot { x0, y0, x1, y1, r } => [x0.min(x1) - r, y0.min(y1) - r, x0.max(x1) + r, y0.max(y1) + r],
+            Shape2::Poly { ref pts } => pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]),
         }
     }
     /// Counter-clockwise boundary.
@@ -145,6 +149,13 @@ impl Shape2 {
             return Err("sketch shape has zero size".into());
         }
         Ok(match *self {
+            Shape2::Poly { ref pts } => {
+                if pts.len() < 3 { return Err("a closed sketch line needs at least 3 points".into()); }
+                let area: f64 = (0..pts.len()).map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
+                let mut v: Vec<Vec2> = pts.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+                if area < 0.0 { v.reverse(); }
+                Loop2::polygon(&v)
+            }
             Shape2::Rect { .. } => Loop2::polygon(&[Vec2::new(b[0], b[1]), Vec2::new(b[2], b[1]), Vec2::new(b[2], b[3]), Vec2::new(b[0], b[3])]),
             Shape2::Circle { cx, cy, r } => Loop2::circle(Vec2::new(cx, cy), r),
             Shape2::Polygon { cx, cy, r, n } => {
@@ -178,6 +189,7 @@ impl Shape2 {
                 v.push(v[0]);
                 v
             }
+            Shape2::Poly { ref pts } => { let mut v = pts.clone(); if let Some(f) = v.first().copied() { v.push(f); } v }
             _ => {
                 let mut v: Vec<[f64; 2]> = self.outline().map(|l| l.segs.iter().filter_map(|s| match s { Seg2::Line { a, .. } => Some([a.x, a.y]), _ => None }).collect()).unwrap_or_default();
                 if let Some(f) = v.first().copied() { v.push(f); }
@@ -239,7 +251,7 @@ fn need(b: &Option<Body>) -> Result<&Body, String> { b.as_ref().ok_or_else(|| "n
 fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
     let sketch = |k: usize| -> Result<(Plane, Vec<Region2>), String> {
         match items.get(k).map(|it| &it.f) {
-            Some(Feature::Sketch { plane, offset, shapes }) if k < i => Ok((plane_of(*plane, *offset), regions(shapes)?)),
+            Some(Feature::Sketch { plane, offset, shapes, .. }) if k < i => Ok((plane_of(*plane, *offset), regions(shapes)?)),
             _ => Err(format!("feature {} is not an earlier sketch", k + 1)),
         }
     };
@@ -316,6 +328,11 @@ impl Doc {
     }
 
     pub fn run(&mut self, cmd: Command) -> Result<Value, String> {
+        let cmd = match cmd {
+            Command::Add { mut feature } => { solve_feature(&mut feature)?; Command::Add { feature } }
+            Command::Edit { index, mut feature } => { solve_feature(&mut feature)?; Command::Edit { index, feature } }
+            c => c,
+        };
         match cmd {
             Command::Add { feature } => { self.snapshot(); self.items.push(Item { f: feature, off: false }); self.rebuild(); }
             Command::Edit { index, feature } => {
@@ -371,7 +388,10 @@ impl Doc {
 
     pub fn info(&self) -> Value {
         json!({
-            "features": self.items.iter().enumerate().map(|(i, it)| json!({"index": i, "feature": it, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone())})).collect::<Vec<_>>(),
+            "features": self.items.iter().enumerate().map(|(i, it)| {
+                let dof = match &it.f { Feature::Sketch { shapes, constraints, .. } => crate::sketch::solve(&mut shapes.clone(), constraints).ok().map(|s| s.dof), _ => None };
+                json!({"index": i, "feature": it, "dof": dof, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone())})
+            }).collect::<Vec<_>>(),
             "material": self.material,
             "volume_mm3": (self.volume * 1000.0).round() / 1000.0,
             "mass_kg": (self.volume * 1e-9 * density(&self.material) * 1e6).round() / 1e6,
@@ -447,6 +467,17 @@ impl Doc {
         self.status = "Simulation done".into();
         Ok(v)
     }
+}
+
+/// Solve a sketch's constraints in place; refuse a sketch whose constraints conflict.
+pub fn solve_feature(f: &mut Feature) -> Result<(), String> {
+    if let Feature::Sketch { shapes, constraints, .. } = f {
+        if !constraints.is_empty() {
+            let s = crate::sketch::solve(shapes, constraints)?;
+            if !s.ok { return Err("sketch constraints conflict (over-constrained)".into()); }
+        }
+    }
+    Ok(())
 }
 
 fn sim_exe() -> std::path::PathBuf {

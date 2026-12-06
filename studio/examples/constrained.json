@@ -1,0 +1,20 @@
+[
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY",
+    "shapes": [
+      {"shape": "Poly", "pts": [[1, -2], [57, 3], [62, 33], [-3, 28]]},
+      {"shape": "Circle", "cx": 12, "cy": 18, "r": 3}
+    ],
+    "constraints": [
+      {"c": "Fix", "p": [0, 0], "at": [0, 0]},
+      {"c": "Horizontal", "l": [0, 0]},
+      {"c": "Vertical", "l": [0, 1]},
+      {"c": "Horizontal", "l": [0, 2]},
+      {"c": "Vertical", "l": [0, 3]},
+      {"c": "Length", "l": [0, 0], "d": 60},
+      {"c": "Length", "l": [0, 1], "d": 30},
+      {"c": "Radius", "s": 1, "r": 5},
+      {"c": "HDistance", "a": [0, 0], "b": [1, 0], "d": 15},
+      {"c": "VDistance", "a": [0, 0], "b": [1, 0], "d": 15}
+    ]}},
+  {"cmd": "add", "feature": {"type": "Extrude", "sketch": 0, "distance": 10}}
+]
