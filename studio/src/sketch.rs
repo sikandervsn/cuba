@@ -95,6 +95,7 @@ pub fn params(s: &Shape2) -> Vec<f64> {
         Shape2::Rect { x0, y0, x1, y1 } => vec![*x0, *y0, *x1, *y1],
         Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => vec![*cx, *cy, *r],
         Shape2::Slot { x0, y0, x1, y1, r } => vec![*x0, *y0, *x1, *y1, *r],
+        Shape2::Spline { pts, .. } => pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
         Shape2::Poly { pts, bulge, closed } => {
             // Only arc sides have a free bulge: a straight side stays straight.
             let mut v: Vec<f64> = pts.iter().flat_map(|p| [p[0], p[1]]).collect();
@@ -109,6 +110,7 @@ fn set_params(s: &mut Shape2, v: &[f64]) {
         Shape2::Rect { x0, y0, x1, y1 } => { *x0 = v[0]; *y0 = v[1]; *x1 = v[2]; *y1 = v[3]; }
         Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => { *cx = v[0]; *cy = v[1]; *r = v[2].abs(); }
         Shape2::Slot { x0, y0, x1, y1, r } => { *x0 = v[0]; *y0 = v[1]; *x1 = v[2]; *y1 = v[3]; *r = v[4].abs(); }
+        Shape2::Spline { pts, .. } => { for (i, p) in pts.iter_mut().enumerate() { *p = [v[2 * i], v[2 * i + 1]]; } }
         Shape2::Poly { pts, bulge, closed } => {
             let n = pts.len();
             for (i, p) in pts.iter_mut().enumerate() { *p = [v[2 * i], v[2 * i + 1]]; }
@@ -129,7 +131,7 @@ pub fn ref_points(s: &Shape2) -> Vec<[f64; 2]> {
     match s {
         Shape2::Rect { x0, y0, x1, y1 } | Shape2::Slot { x0, y0, x1, y1, .. } => vec![[*x0, *y0], [*x1, *y1]],
         Shape2::Circle { cx, cy, .. } | Shape2::Polygon { cx, cy, .. } => vec![[*cx, *cy]],
-        Shape2::Poly { pts, .. } => pts.clone(),
+        Shape2::Poly { pts, .. } | Shape2::Spline { pts, .. } => pts.clone(),
     }
 }
 

@@ -27,6 +27,8 @@ pub enum Shape2 {
     /// Polyline of lines and arcs (`bulge[j]` = tan(sweep/4) of side j, 0 = straight). Open ones
     /// are construction/trim leftovers and are not extruded.
     Poly { pts: Vec<[f64; 2]>, #[serde(default)] bulge: Vec<f64>, #[serde(default = "yes")] closed: bool },
+    /// Smooth curve through the points (exact cubic Béziers in the solid).
+    Spline { pts: Vec<[f64; 2]>, #[serde(default = "yes")] closed: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -188,7 +190,7 @@ impl Shape2 {
             Shape2::Rect { x0, y0, x1, y1 } => [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
             Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => [cx - r, cy - r, cx + r, cy + r],
             Shape2::Slot { x0, y0, x1, y1, r } => [x0.min(x1) - r, y0.min(y1) - r, x0.max(x1) + r, y0.max(y1) + r],
-            Shape2::Poly { .. } => self.points().iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]),
+            Shape2::Poly { .. } | Shape2::Spline { .. } => self.points().iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]),
         }
     }
     /// Counter-clockwise boundary.
@@ -203,6 +205,17 @@ impl Shape2 {
                 let s = crate::geom2::segs(self);
                 if pts.len() < 2 || (pts.len() == 2 && s.iter().all(|g| !g.is_arc())) { return Err("a closed sketch line needs at least 3 points".into()); }
                 crate::geom2::to_loop(&s)
+            }
+            Shape2::Spline { ref pts, closed } => {
+                if !closed { return Err("open sketch curve".into()); }
+                if pts.len() < 3 { return Err("a closed spline needs at least 3 points".into()); }
+                let bz = crate::geom2::spline_bez(pts, true);
+                let s = self.points();
+                let area: f64 = (0..s.len()).map(|i| { let (a, b) = (s[i], s[(i + 1) % s.len()]); a[0] * b[1] - b[0] * a[1] }).sum();
+                let v = |p: [f64; 2]| Vec2::new(p[0], p[1]);
+                let segs: Vec<Seg2> = if area >= 0.0 { bz.iter().map(|b| Seg2::Cubic { p0: v(b[0]), p1: v(b[1]), p2: v(b[2]), p3: v(b[3]) }).collect() }
+                    else { bz.iter().rev().map(|b| Seg2::Cubic { p0: v(b[3]), p1: v(b[2]), p2: v(b[1]), p3: v(b[0]) }).collect() };
+                Loop2 { segs }
             }
             Shape2::Rect { .. } => Loop2::polygon(&[Vec2::new(b[0], b[1]), Vec2::new(b[2], b[1]), Vec2::new(b[2], b[3]), Vec2::new(b[0], b[3])]),
             Shape2::Circle { cx, cy, r } => Loop2::circle(Vec2::new(cx, cy), r),
@@ -238,6 +251,7 @@ impl Shape2 {
                 v
             }
             Shape2::Poly { .. } => crate::geom2::sample_path(&crate::geom2::segs(self)),
+            Shape2::Spline { ref pts, closed } => crate::geom2::spline_points(pts, closed),
             _ => {
                 let mut v: Vec<[f64; 2]> = self.outline().map(|l| l.segs.iter().filter_map(|s| match s { Seg2::Line { a, .. } => Some([a.x, a.y]), _ => None }).collect()).unwrap_or_default();
                 if let Some(f) = v.first().copied() { v.push(f); }
@@ -263,7 +277,7 @@ pub fn regions(shapes: &[Shape2]) -> Result<Vec<Region2>, String> {
     let mut out: Vec<(Region2, [f64; 4])> = Vec::new();
     for i in idx {
         let s = &shapes[i];
-        if matches!(s, Shape2::Poly { closed: false, .. }) { continue; }
+        if matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. }) { continue; }
         let b = s.bbox();
         let lp = s.outline()?;
         if let Some(r) = out.iter_mut().find(|(_, o)| b[0] > o[0] && b[1] > o[1] && b[2] < o[2] && b[3] < o[3]) {

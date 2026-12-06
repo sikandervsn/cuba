@@ -93,6 +93,123 @@ pub fn segs(s: &Shape2) -> Vec<Seg> {
             ring(&p, &|i| if i % 2 == 1 { 1.0 } else { 0.0 }, true)
         }
         Shape2::Poly { pts, bulge, closed } => ring(pts, &|i| bulge.get(i).copied().unwrap_or(0.0), *closed),
+        Shape2::Spline { pts, closed } => { let mut p = spline_points(pts, *closed); if *closed { p.pop(); } ring(&p, &|_| 0.0, *closed) }
+    }
+}
+
+/// Catmull–Rom spline through the points as cubic Bézier spans [p0, c1, c2, p3].
+pub fn spline_bez(p: &[P2], closed: bool) -> Vec<[P2; 4]> {
+    let n = p.len();
+    if n < 2 { return vec![]; }
+    let at = |i: isize| -> P2 { if closed { p[i.rem_euclid(n as isize) as usize] } else { p[i.clamp(0, n as isize - 1) as usize] } };
+    let m = if closed { n } else { n - 1 };
+    (0..m as isize).map(|i| {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        [b, [b[0] + (c[0] - a[0]) / 6.0, b[1] + (c[1] - a[1]) / 6.0], [c[0] - (d[0] - b[0]) / 6.0, c[1] - (d[1] - b[1]) / 6.0], c]
+    }).collect()
+}
+
+pub fn spline_points(p: &[P2], closed: bool) -> Vec<P2> {
+    let mut v: Vec<P2> = Vec::new();
+    for b in spline_bez(p, closed) {
+        for i in 0..=16 {
+            if i == 0 && !v.is_empty() { continue; }
+            let t = i as f64 / 16.0;
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            v.push([0, 1].map(|k| w[0] * b[0][k] + w[1] * b[1][k] + w[2] * b[2][k] + w[3] * b[3][k]));
+        }
+    }
+    v
+}
+
+/// Offset a shape by `d` (positive = outward for closed shapes, to the right for open lines).
+pub fn offset(s: &Shape2, d: f64) -> Result<Shape2, String> {
+    let bad = || "offset is too large for this shape".to_string();
+    Ok(match s {
+        Shape2::Circle { cx, cy, r } => { if r + d <= 1e-9 { return Err(bad()); } Shape2::Circle { cx: *cx, cy: *cy, r: r + d } }
+        Shape2::Slot { x0, y0, x1, y1, r } => { if r + d <= 1e-9 { return Err(bad()); } Shape2::Slot { x0: *x0, y0: *y0, x1: *x1, y1: *y1, r: r + d } }
+        Shape2::Spline { pts, closed } => {
+            // Move each point along the curve's normal there (exact for circles, close for smooth curves).
+            let n = pts.len();
+            let area: f64 = if *closed { (0..n).map(|i| { let (a, b) = (pts[i], pts[(i + 1) % n]); a[0] * b[1] - b[0] * a[1] }).sum() } else { 1.0 };
+            let s = if area >= 0.0 { 1.0 } else { -1.0 };
+            let at = |i: isize| if *closed { pts[i.rem_euclid(n as isize) as usize] } else { pts[i.clamp(0, n as isize - 1) as usize] };
+            let out = (0..n as isize).map(|i| { let t = sub(at(i + 1), at(i - 1)); let l = len(t).max(1e-12); [at(i)[0] + s * d * t[1] / l, at(i)[1] - s * d * t[0] / l] }).collect();
+            Shape2::Spline { pts: out, closed: *closed }
+        }
+        _ => {
+            let (closed, sg) = match s { Shape2::Poly { closed, .. } => (*closed, segs(s)), _ => (true, segs(s)) };
+            let pts = sample_path(&sg);
+            let area: f64 = if closed { (0..pts.len()).map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); a[0] * b[1] - b[0] * a[1] }).sum() } else { 1.0 };
+            let sd = if area >= 0.0 { d } else { -d };
+            // Offset carriers: a line (point, direction) or a circle (centre, radius).
+            let car: Vec<(P2, P2, f64, bool)> = sg.iter().map(|g| {
+                if g.is_arc() { let (c, r, ..) = g.arc(); let r2 = if g.k > 0.0 { r + sd } else { r - sd }; (c, [0.0; 2], r2, true) }
+                else { let t = sub(g.b, g.a); let l = len(t).max(1e-12); ([g.a[0] + sd * t[1] / l, g.a[1] - sd * t[0] / l], [t[0] / l, t[1] / l], 0.0, false) }
+            }).collect();
+            if car.iter().any(|c| c.3 && c.2 <= 1e-9) { return Err(bad()); }
+            let ends = |i: usize| -> (P2, P2) {
+                let (g, c) = (&sg[i], &car[i]);
+                if c.3 { let u = |p: P2| { let v = sub(p, c.0); let l = len(v).max(1e-12); [c.0[0] + c.2 * v[0] / l, c.0[1] + c.2 * v[1] / l] }; (u(g.a), u(g.b)) }
+                else { let shift = sub(c.0, g.a); (c.0, [g.b[0] + shift[0], g.b[1] + shift[1]]) }
+            };
+            let n = sg.len();
+            let mut out: Vec<P2> = Vec::new();
+            for j in 0..n {
+                let (start, _) = ends(j);
+                if !closed && j == 0 { out.push(start); continue; }
+                let i = (j + n - 1) % n;
+                let (_, end) = ends(i);
+                if near(end, start) { out.push(start); continue; }
+                let want = [(end[0] + start[0]) / 2.0, (end[1] + start[1]) / 2.0];
+                let best = carrier_hits(&car[i], &car[j]).into_iter().min_by(|a, b| len(sub(*a, want)).total_cmp(&len(sub(*b, want)))).unwrap_or(want);
+                out.push(best);
+            }
+            if !closed { out.push(ends(n - 1).1); }
+            let m = out.len();
+            let bulge = (0..n).map(|i| {
+                if !car[i].3 { return 0.0; }
+                let (a, b, c) = (out[i], out[(i + 1) % m], car[i].0);
+                let (ta, tb) = ((a[1] - c[1]).atan2(a[0] - c[0]), (b[1] - c[1]).atan2(b[0] - c[0]));
+                let mut w = tb - ta;
+                let tau = std::f64::consts::TAU;
+                if sg[i].k > 0.0 { while w <= 1e-12 { w += tau; } } else { while w >= -1e-12 { w -= tau; } }
+                (w / 4.0).tan()
+            }).collect();
+            Shape2::Poly { pts: out, bulge, closed }
+        }
+    })
+}
+
+fn carrier_hits(a: &(P2, P2, f64, bool), b: &(P2, P2, f64, bool)) -> Vec<P2> {
+    let line_circle = |p: P2, t: P2, c: P2, r: f64| -> Vec<P2> {
+        let f = sub(p, c);
+        let (bb, cc) = (2.0 * (f[0] * t[0] + f[1] * t[1]), f[0] * f[0] + f[1] * f[1] - r * r);
+        let disc = bb * bb - 4.0 * cc;
+        if disc < -1e-9 { return vec![]; }
+        let q = disc.max(0.0).sqrt();
+        [(-bb - q) / 2.0, (-bb + q) / 2.0].iter().map(|s| [p[0] + t[0] * s, p[1] + t[1] * s]).collect()
+    };
+    match (a.3, b.3) {
+        (false, false) => {
+            let den = a.1[0] * b.1[1] - a.1[1] * b.1[0];
+            if den.abs() < 1e-12 { return vec![]; }
+            let f = sub(b.0, a.0);
+            let s = (f[0] * b.1[1] - f[1] * b.1[0]) / den;
+            vec![[a.0[0] + a.1[0] * s, a.0[1] + a.1[1] * s]]
+        }
+        (false, true) => line_circle(a.0, a.1, b.0, b.2),
+        (true, false) => line_circle(b.0, b.1, a.0, a.2),
+        (true, true) => {
+            let dd = sub(b.0, a.0);
+            let d = len(dd);
+            if d < 1e-12 || d > a.2 + b.2 + 1e-9 || d < (a.2 - b.2).abs() - 1e-9 { return vec![]; }
+            let x = (a.2 * a.2 - b.2 * b.2 + d * d) / (2.0 * d);
+            let h = (a.2 * a.2 - x * x).max(0.0).sqrt();
+            let m = [a.0[0] + x * dd[0] / d, a.0[1] + x * dd[1] / d];
+            vec![[m[0] - h * dd[1] / d, m[1] + h * dd[0] / d], [m[0] + h * dd[1] / d, m[1] - h * dd[0] / d]]
+        }
     }
 }
 
@@ -324,6 +441,18 @@ pub fn round_corner(s: &Shape2, i: usize, r: f64) -> Result<Shape2, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offset_rect_and_rounded() {
+        let r = Shape2::Poly { pts: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], bulge: vec![0.0; 4], closed: true };
+        assert!((area(&offset(&r, 2.0).unwrap()) - 24.0 * 14.0).abs() < 1e-6);
+        assert!((area(&offset(&r, -2.0).unwrap()) - 16.0 * 6.0).abs() < 1e-6);
+        let k = (std::f64::consts::PI / 4.0).tan();
+        let st = Shape2::Poly { pts: vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]], bulge: vec![0.0, k, 0.0, k], closed: true };
+        let o = offset(&st, 3.0).unwrap();
+        let want = 40.0 * 26.0 + std::f64::consts::PI * 13.0 * 13.0;
+        assert!((area(&o) - want).abs() < 0.05, "{} vs {want}", area(&o));
+    }
+
     fn rect() -> Shape2 { Shape2::Poly { pts: vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0]], bulge: vec![0.0; 4], closed: true } }
 
     #[test]
