@@ -397,7 +397,18 @@ fn sheet_of(items: &[Item], i: usize) -> Result<(Plane, Shape2, f64), String> {
 
 fn need(b: &Option<Body>) -> Result<&Body, String> { b.as_ref().ok_or_else(|| "needs a solid first".to_string()) }
 
+/// Imported meshes become real solids the first time a feature needs to change them.
 fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
+    let body = match body {
+        Some(b) if b.is_mesh() && !matches!(items[i].f, Feature::Sketch { .. } | Feature::Move { .. }) => Some(crate::meshio::solidify(&b).ok_or(MESH_ONLY)?),
+        b => b,
+    };
+    apply_feature(items, i, body)
+}
+
+const MESH_ONLY: &str = "this imported mesh is not one clean closed solid (open edges, or parts touching), so it can be viewed, moved, measured and exported but not edited";
+
+fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
     let sketch = |k: usize| -> Result<(Plane, Vec<Region2>), String> {
         match items.get(k).map(|it| &it.f) {
             Some(Feature::Sketch { plane, offset, shapes, .. }) if k < i => Ok((plane_of(*plane, *offset), regions(shapes)?)),
@@ -537,10 +548,15 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
             Some(join_all(keep).map_err(|_| "the plane does not cut the part (nothing on that side)".to_string())?)
         }
         Feature::Import { path, op } => {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
             let low = path.to_ascii_lowercase();
+            let bodies: Vec<Body> = if low.ends_with(".stl") || low.ends_with(".3mf") {
+                let m = crate::meshio::body(&crate::meshio::read_triangles(path)?)?;
+                vec![if body.is_some() { crate::meshio::solidify(&m).ok_or(MESH_ONLY)? } else { m }]
+            } else {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
             let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
-            let bodies: Vec<Body> = imp.bodies.into_iter().map(|b| b.body).collect();
+            imp.bodies.into_iter().map(|b| b.body).collect()
+            };
             if bodies.is_empty() { return Err(format!("no solids in {path}")); }
             combine(body, join_all(bodies)?, *op)?
         }
@@ -990,7 +1006,7 @@ impl Doc {
 
     fn derive(&mut self) {
         let t0 = std::time::Instant::now();
-        let mut lap = |what: &str, t: &mut std::time::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = std::time::Instant::now(); };
+        let lap = |what: &str, t: &mut std::time::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = std::time::Instant::now(); };
         let mut t = t0;
         self.mesh = TriMesh::default();
         self.edges.clear();

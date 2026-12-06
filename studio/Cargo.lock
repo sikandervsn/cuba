@@ -416,6 +416,7 @@ name = "cuba-studio"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "miniz_oxide 0.8.9",
  "rfd",
  "serde",
  "serde_json",

@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 pub fn run(open: Option<String>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba Studio").with_maximized(true),
+        depth_buffer: 24,
+        multisampling: 4,
         ..Default::default()
     };
     eframe::run_native("Cuba Studio", opts, Box::new(move |cc| {
@@ -154,6 +156,8 @@ struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3] }
 struct Sim { analysis: usize, fix: usize, load: usize, force: [f64; 3], watts: f64, res: u32 }
 
 struct App {
+    r3d: crate::gl3d::Renderer,
+    geo: std::sync::Arc<crate::gl3d::Geometry>,
     doc: Doc,
     tab: Tab,
     tool: Tool,
@@ -486,6 +490,7 @@ impl App {
         let mut doc = Doc::new();
         doc.rebuild();
         App {
+            r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
@@ -874,7 +879,7 @@ impl App {
             ui.add_space(8.0);
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
                 if ui.button("🗋  New").clicked() { self.exec(Command::New); self.selected = None; self.path = None; ui.close(); }
-                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("Cuba design or script", &["cuba", "json"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p, ui.ctx()); } ui.close(); }
+                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).add_filter("Cuba design or script", &["cuba", "json"]).add_filter("Mesh (STL, 3MF)", &["stl", "3mf"]).add_filter("CAD (STEP, IGES)", &["step", "stp", "igs", "iges"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p, ui.ctx()); } ui.close(); }
                 if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.save(false); ui.close(); }
                 if ui.button("💾  Save as…").clicked() { self.save(true); ui.close(); }
                 ui.separator();
@@ -940,6 +945,17 @@ impl App {
         let path = p.clone();
         std::thread::spawn(move || {
             let mut d = Doc::new();
+            let ext = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if matches!(ext.as_str(), "stl" | "3mf" | "step" | "stp" | "igs" | "iges") {
+                // A mesh or CAD exchange file opens as a new design whose first feature imports it.
+                let abs = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(path.clone());
+                let stem = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let cmds = json!([{"cmd": "set_part", "index": 0, "name": stem, "fixed": true}, {"cmd": "add", "feature": {"type": "Import", "path": abs, "op": "Join"}}]);
+                let r = crate::run_all(&mut d, cmds).map(|_| None).and_then(|x| match d.part_fail(d.active) { Some((_, e)) => Err(e.clone()), None => Ok(x) });
+                let _ = tx.send((d, r));
+                c.request_repaint();
+                return;
+            }
             let script = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
             let r = match script {
                 Some(Value::Array(list)) => {
@@ -1376,17 +1392,7 @@ impl App {
     /// Assembly view: part edges, picking faces for mates, selecting and dragging parts.
     fn asm_view(&mut self, p: &egui::Painter, v: &View, zb: &ZBuf, owner: &[(usize, u32, Vec<V3>)], resp: &egui::Response, hover: Option<Pos2>, _rect: Rect) {
         use crate::asm::{apply, unapply, Mate};
-        for (pi, _, _) in owner {
-            let m = self.doc.parts[*pi].matrix();
-            for e in self.doc.part_edges(*pi) {
-                for w in e.windows(2) {
-                    let Some((a, b)) = clip_seg(f3(apply(&m, w[0].map(|x| x as f64))), f3(apply(&m, w[1].map(|x| x as f64))), self.section) else { continue };
-                    if let (Some((a, za)), Some((b, zb2))) = (v.project(a), v.project(b)) {
-                        if zb.visible(a + (b - a) * 0.5, (za + zb2) / 2.0) { p.line_segment([a, b], Stroke::new(1.2, Color32::from_rgb(15, 18, 24))); }
-                    }
-                }
-            }
-        }
+        // Part edges are drawn by the GPU view.
         let found = hover.and_then(|h| zb.at(h)).map(|k| zb.id[k]).filter(|&id| id != u32::MAX)
             .and_then(|id| owner.iter().rev().find(|o| id >= o.1).map(|o| (o, (id - o.1) as usize)));
         if let (Some(((pi, _, pos), ti)), Some(h)) = (found, hover) {
@@ -1497,41 +1503,63 @@ impl App {
         let light = norm([0.35, -0.45, 0.85]);
         let mut zb = ZBuf::new(rect, 2.0);
         let sec = self.section;
-        let mut tris: Vec<(f32, [Pos2; 3], Color32)> = Vec::new();
         let mut owner: Vec<(usize, u32, Vec<V3>)> = Vec::new();
         let mut gid = 0u32;
         let hl_part = if assy { self.move_part.or(self.mate_a.map(|x| x.0)) } else { None };
+        let heat = self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty();
+        // GPU geometry is rebuilt only when what is shown changes (not when the camera moves).
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (assy, heat, hl_part, self.asm_sel, self.tool == Tool::Select, self.doc.sim_tri.as_ptr() as usize, self.doc.sim_tri.len()).hash(&mut h);
+            for &pi in &show {
+                let (mm, ed) = (self.doc.part_mesh(pi), self.doc.part_edges(pi));
+                (pi, mm.pos.as_ptr() as usize, mm.pos.len(), mm.tris.len(), ed.as_ptr() as usize, ed.len()).hash(&mut h);
+                for r in self.doc.parts[pi].matrix() { for x in r { x.to_bits().hash(&mut h); } }
+            }
+            for q in &self.picked { for x in q { x.to_bits().hash(&mut h); } }
+            h.finish()
+        };
+        let rebuild = key != self.geo.gen;
+        let (mut gt, mut gl_lines) = (Vec::new(), Vec::new());
         for &pi in &show {
             let mm = self.doc.part_mesh(pi);
             let place = self.doc.parts[pi].matrix();
             let pos: Vec<V3> = if assy { mm.pos.iter().map(|q| f3(crate::asm::apply(&place, q.map(|x| x as f64)))).collect() } else { mm.pos.clone() };
-            let base = if assy { PALETTE[pi % PALETTE.len()] } else { PALETTE[0] };
-            let heat = self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty() && self.doc.sim_tri.len() == mm.tris.len();
-            let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.15 } else { 1.0 };
-            for (ti, t) in mm.tris.iter().enumerate() {
-              let [a0, b0, c0] = t.map(|i| pos[i as usize]);
-              for [a, b, c] in clip_tri([a0, b0, c0], sec) {
-                let mut n = norm(cross(sub(b, a), sub(c, a)));
-                let inside = dot(n, sub(v.eye, a)) <= 0.0;
-                if inside && self.section.is_none() { continue; }
-                if inside { n = [-n[0], -n[1], -n[2]]; }
-                if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) {
-                    zb.tri([pa, pb, pc], gid + ti as u32);
-                    let k = (0.3 + 0.55 * dot(n, light).max(0.0) + 0.15 * dot(n, norm(sub(v.eye, a))).max(0.0)) * lift;
-                    let base = if inside { [200.0, 70.0, 60.0] } else if heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
-                    let k = if heat { 0.55 + 0.45 * k } else { k };
-                    let col = Color32::from_rgb((base[0] * k + 30.0).min(255.0) as u8, (base[1] * k + 30.0).min(255.0) as u8, (base[2] * k + 30.0).min(255.0) as u8);
-                    tris.push(((pa.1 + pb.1 + pc.1) / 3.0, [pa.0, pb.0, pc.0], col));
+            if rebuild {
+                let base = if assy { PALETTE[pi % PALETTE.len()] } else { PALETTE[0] };
+                let part_heat = heat && self.doc.sim_tri.len() == mm.tris.len();
+                let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.18 } else { 1.0 };
+                let cn = crate::gl3d::corner_normals(&pos, &mm.tris);
+                gt.reserve(mm.tris.len() * 27);
+                for (ti, t) in mm.tris.iter().enumerate() {
+                    let c = if part_heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
+                    let c = [c[0] * lift / 255.0, c[1] * lift / 255.0, c[2] * lift / 255.0].map(|x: f32| x.min(1.0));
+                    for (k, &vi) in t.iter().enumerate() { let q = pos[vi as usize]; let n = cn[ti * 3 + k]; gt.extend_from_slice(&[q[0], q[1], q[2], n[0], n[1], n[2], c[0], c[1], c[2]]); }
                 }
-              }
+                let ed = self.doc.part_edges(pi);
+                for (ei, e) in ed.iter().enumerate() {
+                    let picked = !assy && self.doc.edge_mids.get(ei).is_some_and(|m| self.picked.iter().any(|q| (q[0] - m[0]).abs() + (q[1] - m[1]).abs() + (q[2] - m[2]).abs() < 1e-6));
+                    let col = if picked { [1.0, 0.67, 0.16] } else { [0.06, 0.07, 0.09] };
+                    for w in e.windows(2) {
+                        for q in [w[0], w[1]] { let q = if assy { f3(crate::asm::apply(&place, q.map(|x| x as f64))) } else { q }; gl_lines.extend_from_slice(&[q[0], q[1], q[2], col[0], col[1], col[2]]); }
+                    }
+                }
+            }
+            // CPU depth buffer: only for picking faces/parts under the mouse.
+            for (ti, t) in mm.tris.iter().enumerate() {
+                let [a0, b0, c0] = t.map(|i| pos[i as usize]);
+                for [a, b, c] in clip_tri([a0, b0, c0], sec) {
+                    if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) { zb.tri([pa, pb, pc], gid + ti as u32); }
+                }
             }
             owner.push((pi, gid, pos));
             gid += mm.tris.len() as u32;
         }
-        tris.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut mesh = egui::Mesh::default();
-        for (_, pts, col) in tris { let i = mesh.vertices.len() as u32; for q in pts { mesh.colored_vertex(q, col); } mesh.add_triangle(i, i + 1, i + 2); }
-        p.add(Shape::mesh(mesh));
+        if rebuild { self.geo = std::sync::Arc::new(crate::gl3d::Geometry { gen: key, tris: gt, lines: gl_lines }); }
+        let clip = match sec { Some((k, o, flip)) => { let s = if flip { -1.0 } else { 1.0 }; let mut n = [0.0f32; 4]; n[k] = s; n[3] = s * o; n } None => [0.0, 0.0, 0.0, 1e30] };
+        let cam3 = crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip };
+        p.add(Shape::Callback(self.r3d.callback(rect, self.geo.clone(), cam3, light)));
         if self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty() {
             let (lo, hi, what) = &self.doc.sim_range;
             let r0 = Rect::from_min_size(rect.left_bottom() + Vec2::new(16.0, -64.0), Vec2::new(220.0, 14.0));
@@ -1555,8 +1583,7 @@ impl App {
                 if let (Some((a, za)), Some((b, zb2))) = (v.project(w0), v.project(w1)) {
                     let mid = a + (b - a) * 0.5;
                     if !zb.visible(mid, (za + zb2) / 2.0) { continue; }
-                    let col = if picked { Color32::from_rgb(255, 170, 40) } else { Color32::from_rgb(15, 18, 24) };
-                    p.line_segment([a, b], Stroke::new(if picked { 3.0 } else { 1.2 }, col));
+                    if picked { p.line_segment([a, b], Stroke::new(2.5, Color32::from_rgb(255, 170, 40))); }
                     if let (Tool::PickEdges(_), Some(h)) = (self.tool, hover) {
                         let ab = b - a;
                         let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
@@ -1820,6 +1847,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.sim_poll(&ui.ctx().clone());
         self.load_poll(&ui.ctx().clone());
+        // Drag a design, STL, 3MF or STEP file onto the window to open it.
+        if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.open(f.to_string_lossy().into_owned(), &ui.ctx().clone()); }
         let typing = ui.ctx().egui_wants_keyboard_input();
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }

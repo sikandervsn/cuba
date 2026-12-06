@@ -7,6 +7,8 @@
 mod asm;
 mod drawing;
 mod geom2;
+mod gl3d;
+mod meshio;
 mod model;
 mod sketch;
 #[cfg(feature = "gui")]
