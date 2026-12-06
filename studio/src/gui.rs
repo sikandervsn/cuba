@@ -21,7 +21,7 @@ pub fn run(open: Option<String>) -> Result<(), String> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tool { Select, Spline, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole, Mate(u8), Move }
+enum Tool { Select, Spline, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole, Mate(u8), Move, Measure }
 
 const PALETTE: [[f32; 3]; 8] = [[150.0, 175.0, 205.0], [215.0, 160.0, 90.0], [130.0, 200.0, 140.0], [200.0, 130.0, 190.0], [220.0, 200.0, 110.0], [110.0, 190.0, 210.0], [210.0, 120.0, 110.0], [170.0, 160.0, 220.0]];
 const MATES: [(&str, &str); 3] = [("⊟ Planar", "Click a flat face on one part, then a flat face on another: they touch face to face"), ("⊞ Flush", "Click two flat faces: they line up facing the same way"), ("◎ Concentric", "Click a round face (pin, hole) on one part, then on another: they share an axis")];
@@ -67,6 +67,7 @@ struct App {
     mate_a: Option<(usize, [f64; 3])>,
     move_part: Option<usize>,
     offset_d: f64,
+    meas: Vec<[f64; 3]>,
     interf: Option<Value>,
 }
 
@@ -315,7 +316,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![],
         }
     }
 
@@ -870,6 +871,7 @@ impl App {
                 self.tool = Tool::Select;
                 self.add(f);
             }
+            if ui.selectable_label(self.tool == Tool::Measure, "📏 Measure").on_hover_text("Click two points for a distance; hover a face for its area").clicked() { self.tool = Tool::Measure; self.meas.clear(); }
             if ui.button("⋯ Pattern").clicked() { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0] }); }
             if ui.button("✲ Circular").clicked() { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0 }); }
             if ui.button("⇋ Mirror").clicked() { self.add(Feature::Mirror { plane: PlaneSel::YZ }); }
@@ -1177,6 +1179,37 @@ impl App {
             for c in &self.picked { if let Some((q, _)) = v.project(f3(*c)) { p.circle_filled(q, 5.0, Color32::from_rgb(255, 170, 40)); } }
         }
 
+        // Measure: points snap to corners within 10 px.
+        if self.tool == Tool::Measure {
+            let m = &self.doc.mesh;
+            if let Some(h) = hover {
+                if let Some(ti) = zb.at(h).map(|k| zb.id[k]).filter(|&id| id != u32::MAX).map(|x| x as usize) {
+                    let t = m.tris[ti];
+                    let [a, b, c] = t.map(|i| m.pos[i as usize]);
+                    let n = norm(cross(sub(b, a), sub(c, a)));
+                    let d = v.ray(h);
+                    let s = dot(sub(a, v.eye), n) / dot(d, n);
+                    let mut hit = [v.eye[0] + d[0] * s, v.eye[1] + d[1] * s, v.eye[2] + d[2] * s];
+                    for q in [a, b, c] { if v.project(q).is_some_and(|(sp, _)| (sp - h).length() < 10.0) { hit = q; } }
+                    let face = m.tri_face.get(ti).copied();
+                    let area: f32 = m.tris.iter().zip(&m.tri_face).filter(|(_, f)| Some(**f) == face).map(|(t, _)| { let [a, b, c] = t.map(|i| m.pos[i as usize]); let x = cross(sub(b, a), sub(c, a)); dot(x, x).sqrt() / 2.0 }).sum();
+                    if let Some((q, _)) = v.project(hit) {
+                        p.circle_stroke(q, 5.0, Stroke::new(2.0, Color32::from_rgb(120, 230, 255)));
+                        p.text(q + Vec2::new(12.0, 12.0), egui::Align2::LEFT_TOP, format!("face area {area:.2} mm²"), egui::FontId::proportional(13.0), Color32::from_rgb(120, 230, 255));
+                    }
+                    if resp.clicked() { if self.meas.len() >= 2 { self.meas.clear(); } self.meas.push(hit.map(|x| x as f64)); }
+                }
+            }
+            let pts: Vec<Pos2> = self.meas.iter().filter_map(|q| v.project(f3(*q)).map(|x| x.0)).collect();
+            for q in &pts { p.circle_filled(*q, 5.0, Color32::from_rgb(120, 230, 255)); }
+            if let ([a, b], [pa, pb]) = (&self.meas[..], &pts[..]) {
+                p.line_segment([*pa, *pb], Stroke::new(2.0, Color32::from_rgb(120, 230, 255)));
+                let dd = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let l = (dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2]).sqrt();
+                p.text(*pa + (*pb - *pa) * 0.5 + Vec2::new(0.0, -16.0), egui::Align2::CENTER_BOTTOM, format!("{l:.3} mm  (dx {:.2}, dy {:.2}, dz {:.2})", dd[0], dd[1], dd[2]), egui::FontId::proportional(15.0), Color32::WHITE);
+            }
+        }
+
         // Sketching.
         if self.sketching() {
             let (skp, sko) = (self.sk_plane, self.sk_off);
@@ -1327,6 +1360,7 @@ impl App {
                 Tool::Mate(_) if self.mate_a.is_some() => "Now click the matching face on another part. Click empty space to cancel.",
                 Tool::Mate(2) => "Click a round face (pin, shaft or hole) on one part.",
                 Tool::Mate(_) => "Click a flat face on one part.",
+                Tool::Measure => "Click two points on the part (they snap to corners) to measure; hover a face to see its area. Esc to stop.",
                 Tool::Move => "Drag a part to move it; mates keep it on its axis/face. Drag empty space to orbit.",
             };
             p.text(rect.left_bottom() + Vec2::new(12.0, -10.0), egui::Align2::LEFT_BOTTOM, hint, egui::FontId::proportional(14.0), Color32::from_gray(190));

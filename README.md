@@ -36,6 +36,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
 - **Files**: `.cuba` (JSON), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration with a coloured result picture and a safe/marginal/fail verdict.
+- **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
 - Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
