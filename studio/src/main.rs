@@ -1,40 +1,82 @@
-//! Cuba Studio. With arguments it runs headless commands (`rect 0 0 40 20 extrude 10 stl out.stl`);
-//! without, it opens the window.
+//! Cuba Studio.
+//!   cuba-studio                 open the window
+//!   cuba-studio part.cuba       open a design in the window
+//!   cuba-studio run cmds.json   run a JSON array of commands headless, print the result
+//!   cuba-studio mcp             MCP server (stdio) for AI agents
 
 mod model;
 #[cfg(feature = "gui")]
 mod gui;
 
+use model::{Command, Doc};
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+
+const TOOL_DOC: &str = "Run Cuba CAD commands in order on the open design and return its state. \
+Each command is an object with \"cmd\": add{feature} | edit{index,feature} | delete{index} | suppress{index,off} | undo | redo | new | \
+material{name: steel|stainless|aluminum|titanium|copper|pla|petg|abs|nylon} | export_stl{path} | export_step{path} | save{path} | load{path} | \
+simulate{spec:{analysis: static|thermal|modal, fix:[\"xmin\"...], loads:[{region,force:[fx,fy,fz]}], heat, temps, modes, resolution}} | info. \
+Features (\"type\"): Sketch{plane: XY|XZ|YZ, offset, shapes:[{shape: Rect{x0,y0,x1,y1} | Circle{cx,cy,r} | Polygon{cx,cy,r,n} | Slot{x0,y0,x1,y1,r}}]} \
+(shapes inside others become holes); Extrude{sketch: feature index, distance, symmetric, op: Join|Cut|Intersect}; Revolve{sketch, axis_x, angle_deg, op}; \
+Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth}; \
+Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \
+Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}. Units mm, degrees.";
+
+fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
+    let list: Vec<Command> = serde_json::from_value(if cmds.is_array() { cmds } else { json!([cmds]) }).map_err(|e| e.to_string())?;
+    let mut last = doc.info();
+    for c in list {
+        last = doc.run(c)?;
+    }
+    Ok(last)
+}
+
+fn mcp() {
+    let mut doc = Doc::new();
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(req) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}')) else { continue };
+        let Some(id) = req.get("id").cloned() else { continue };
+        let result = match req["method"].as_str().unwrap_or("") {
+            "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "cuba-studio", "version": env!("CARGO_PKG_VERSION")}}),
+            "tools/list" => json!({"tools": [{"name": "cuba", "description": TOOL_DOC, "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}}, "required": ["commands"]}}]}),
+            "tools/call" => {
+                let r = run_all(&mut doc, req["params"]["arguments"]["commands"].clone());
+                let (text, err) = match r { Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false), Err(e) => (e, true) };
+                json!({"content": [{"type": "text", "text": text}], "isError": err})
+            }
+            "ping" => json!({}),
+            m => {
+                let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("unknown method {m}")}}));
+                let _ = out.flush();
+                continue;
+            }
+        };
+        let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        let _ = out.flush();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        #[cfg(feature = "gui")]
-        {
-            if let Err(e) = gui::run() {
-                eprintln!("cuba-studio: {e}");
-                std::process::exit(1);
+    match args.first().map(String::as_str) {
+        Some("mcp") => mcp(),
+        Some("run") => {
+            let src = args.get(1).map(|a| std::fs::read_to_string(a).unwrap_or_else(|_| a.clone())).unwrap_or_default();
+            let mut doc = Doc::new();
+            match serde_json::from_str::<Value>(&src).map_err(|e| e.to_string()).and_then(|v| run_all(&mut doc, v)) {
+                Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+                Err(e) => { eprintln!("cuba-studio: {e}"); std::process::exit(1); }
             }
-            return;
         }
-        #[cfg(not(feature = "gui"))]
-        {
-            eprintln!("usage: cuba-studio rect X0 Y0 X1 Y1 extrude D stl OUT.stl");
-            std::process::exit(2);
+        Some("--help" | "-h") => println!("cuba-studio [file.cuba] | run <cmds.json | json> | mcp\n\n{TOOL_DOC}"),
+        _ => {
+            #[cfg(feature = "gui")]
+            if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba-studio: {e}"); std::process::exit(1); }
+            #[cfg(not(feature = "gui"))]
+            eprintln!("built without GUI; use: cuba-studio run <cmds.json> | mcp");
         }
-    }
-    let mut doc = model::Doc::default();
-    let cmds = match model::parse(&args) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("cuba-studio: {e}");
-            std::process::exit(2);
-        }
-    };
-    for c in cmds {
-        if let Err(e) = doc.run(c) {
-            eprintln!("cuba-studio: {e}");
-            std::process::exit(1);
-        }
-        println!("{}", doc.status);
     }
 }

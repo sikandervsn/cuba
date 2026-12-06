@@ -8,8 +8,27 @@ sheet metal, STEP/STL/3MF) from the lite [SolidCraft](https://github.com/tangenc
 
 | Part | Size | Status |
 |---|---|---|
-| `cuba` (simulation + unified MCP + launcher) | ~0.7 MB, ~15 MB RAM | working, validated |
-| CAD engine (`solidcraft-cli`, lite build: no GPU stack, no plugin JIT) | measuring | [fork, `lite` branch](https://github.com/sikandervsn/solidcraft/tree/lite) |
+| **Cuba Studio** (`studio/`: GUI + CLI + MCP, full modelling) | ~46 MB single exe | working |
+| `cuba` (simulation + unified MCP + launcher) | ~0.5 MB, ~15 MB RAM | working, validated |
+
+Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba Studio + simulator: **under 50 MB**, no install, no account, runs on integrated graphics.
+
+## Cuba Studio
+```bash
+cd studio && cargo build --release   # target/release/cuba-studio(.exe); put cuba(.exe) beside it for Simulate
+cuba-studio                          # open the window
+cuba-studio run examples/bracket.json  # headless: JSON list of commands
+cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp add cuba-studio -- cuba-studio mcp)
+```
+- **Sketch** on XY/XZ/YZ at any offset: rectangle, circle, polygon, slot (snap 1 mm; shapes inside shapes become holes).
+- **Solid**: extrude (join/cut/intersect, symmetric), revolve, box, cylinder, sphere, torus, hole (click a face).
+- **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
+- **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
+- **Files**: `.cuba` (JSON), STEP export (other CAD), STL export (3D printing). Material + live mass/volume.
+- **Simulate tab**: stress / heat / vibration with a coloured result picture and a safe/marginal/fail verdict.
+- **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
+- Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
+- The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
 
 ```bash
 cuba mcp                 # one MCP server: every CAD tool + fea_simulate
@@ -25,7 +44,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. A tiny GUI that runs on old/integrated graphics.
+3. Studio: sketch constraints and dimensions, sweep/loft, assemblies, drawings, browser (WASM) build, stress colours on the model.
 
 ---
 

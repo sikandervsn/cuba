@@ -1,0 +1,17 @@
+[
+  {"cmd": "material", "name": "aluminum"},
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "shapes": [
+    {"shape": "Rect", "x0": 0, "y0": 0, "x1": 80, "y1": 40},
+    {"shape": "Circle", "cx": 15, "cy": 20, "r": 5},
+    {"shape": "Slot", "x0": 50, "y0": 20, "x1": 65, "y1": 20, "r": 4}]}},
+  {"cmd": "add", "feature": {"type": "Extrude", "sketch": 0, "distance": 8}},
+  {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 8], "size": [10, 40, 30]}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [10, 20, 28], "axis": "X", "diameter": 6, "depth": 10}},
+  {"cmd": "add", "feature": {"type": "Cylinder", "base": [40, 20, 8], "axis": "Z", "radius": 6, "height": 12}},
+  {"cmd": "add", "feature": {"type": "Fillet", "radius": 1.0, "edges": [[40, 0, 4]]}},
+  {"cmd": "add", "feature": {"type": "Chamfer", "distance": 1.0, "edges": [[80, 20, 8]]}},
+  {"cmd": "save", "path": "bracket.cuba"},
+  {"cmd": "export_stl", "path": "bracket.stl"},
+  {"cmd": "export_step", "path": "bracket.step"},
+  {"cmd": "simulate", "spec": {"analysis": "static", "fix": ["xmin"], "loads": [{"region": "xmax", "force": [0, 0, -200]}], "resolution": 40}}
+]
