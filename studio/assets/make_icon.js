@@ -1,51 +1,46 @@
-// Draws the Cuba mark: an extruded, machined letter C with a CAD radius dimension inside it
-// (centre mark -> dashed line -> sketch node in the C's opening). "A sketch becoming a solid."
+// The Cuba mark: an isometric part caught mid-build. Two faces are already solid; the third is
+// still being traced by a glowing pen tip, its last edge a dashed construction line.
+// "An AI agent drawing real CAD, live."
 // Writes cuba.ico (16-256 px), icon-256.png, icon-512.png, icon-64.rgba (window icon), cuba.svg.
 // Run: node make_icon.js   (no dependencies)
 const fs = require('fs'), zlib = require('zlib');
 
-const C = [0.47, 0.49], R0 = 0.215, R1 = 0.345, GAP = 38 * Math.PI / 180; // C ring, opening half-angle (to the right)
-const DEPTH = 0.055, DIR = [0.55, 0.83];                                     // extrusion: down-right
-const NODE = [C[0] + (R0 + R1) / 2, C[1]];                                   // sketch node in the opening
-const BG0 = [24, 31, 52], BG1 = [11, 15, 28];
+const CX = 0.5, CY = 0.53, S = 0.30, K = Math.cos(Math.PI / 6);
+const V = { T: [CX, CY - S], UL: [CX - S * K, CY - S / 2], UR: [CX + S * K, CY - S / 2], C: [CX, CY], LL: [CX - S * K, CY + S / 2], LR: [CX + S * K, CY + S / 2], B: [CX, CY + S] };
+const TIP_T = 0.42;                                    // pen position along LR -> B
+const TIP = [V.LR[0] + (V.B[0] - V.LR[0]) * TIP_T, V.LR[1] + (V.B[1] - V.LR[1]) * TIP_T];
+const GAP = 0.011;                                     // hairline gap between faces
+const BG0 = [22, 30, 56], BG1 = [9, 13, 27];
+const INK = [232, 246, 255], PEN = [255, 159, 67];
 
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-function inC(x, y) {
-  const dx = x - C[0], dy = y - C[1], r = Math.hypot(dx, dy);
-  if (r < R0 || r > R1) return false;
-  return Math.abs(Math.atan2(dy, dx)) > GAP;
-}
-function frontCol(x, y) { // cyan (top-left) to violet (bottom-right), with a soft top highlight on the rim
-  const t = Math.min(1, Math.max(0, ((x - 0.12) + (y - 0.12)) / 0.85));
-  let c = mix([56, 214, 255], [124, 92, 255], t);
-  const r = Math.hypot(x - C[0], y - C[1]);
-  if (r > R1 - 0.018) c = mix(c, [235, 250, 255], 0.35);       // outer bevel
-  if (r < R0 + 0.014) c = mix(c, [20, 30, 70], 0.25);          // inner bevel
-  return c;
-}
-function sideCol(k) { return mix([46, 62, 150], [26, 32, 86], k); }
-function segDist(px, py, a, b) {
-  const vx = b[0] - a[0], vy = b[1] - a[1];
-  const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy)));
-  return [Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t), t];
-}
+function inside(p, x, y) { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+function shrink(p, g) { const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]); return p.map(([x, y]) => { const dx = x - c[0], dy = y - c[1], l = Math.hypot(dx, dy); return [x - dx / l * g, y - dy / l * g]; }); }
+function seg(px, py, a, b) { const vx = b[0] - a[0], vy = b[1] - a[1]; const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy))); return [Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t), t]; }
+
+const TOP = shrink([V.T, V.UR, V.C, V.UL], GAP), LEFT = shrink([V.UL, V.C, V.B, V.LL], GAP), RIGHT = [V.C, V.UR, V.LR, V.B];
+const topCol = (x, y) => mix([168, 236, 255], [76, 205, 255], Math.min(1, Math.max(0, (y - (CY - S)) / S)));
+const leftCol = (x, y) => mix([124, 104, 255], [72, 52, 205], Math.min(1, Math.max(0, (y - (CY - S / 2)) / (S * 1.5))));
+
+// Colour (rgb) and coverage at a point, painted back to front.
 function shade(x, y) {
-  // background: rounded square with a vertical gradient
   let col = mix(BG0, BG1, y);
-  // extrusion side walls (sampled back to front)
-  for (let k = 1; k >= 0; k -= 0.125) {
-    const d = DEPTH * k;
-    if (inC(x - DIR[0] * d, y - DIR[1] * d)) { col = sideCol(k); }
-  }
-  if (inC(x, y)) col = frontCol(x, y);
-  // radius dimension: dashed line from centre to the node, centre cross, node square
-  const [dl, t] = segDist(x, y, C, NODE);
-  const s = 0.5 / 512;
-  if (dl < 0.0085 + s && Math.floor(t * 7) % 2 === 0 && t < 0.86) col = [255, 159, 67];
-  const cx = Math.abs(x - C[0]), cy = Math.abs(y - C[1]);
-  if ((cx < 0.008 && cy < 0.04) || (cy < 0.008 && cx < 0.04)) col = [255, 159, 67];
-  const nx = Math.abs(x - NODE[0]), ny = Math.abs(y - NODE[1]);
-  if (Math.max(nx, ny) < 0.045) col = Math.max(nx, ny) < 0.022 ? [255, 244, 230] : [255, 159, 67];
+  const over = (c, a) => { col = mix(col, c, a); };
+  if (inside(RIGHT, x, y)) over([76, 205, 255], 0.07);                       // the face to come
+  const g = Math.hypot(x - TIP[0], y - TIP[1]);
+  if (g < 0.16) over(PEN, 0.30 * (1 - g / 0.16) ** 2);                        // pen glow
+  if (inside(TOP, x, y)) col = topCol(x, y);
+  if (inside(LEFT, x, y)) col = leftCol(x, y);
+  // traced outline of the right face: done up to the pen, then dashed construction line
+  const W = 0.0135;
+  const solid = [[V.C, V.UR], [V.UR, V.LR], [V.LR, TIP]];
+  for (const [a, b] of solid) if (seg(x, y, a, b)[0] < W) col = INK;
+  const [dd, t] = seg(x, y, TIP, V.B);
+  if (dd < W * 0.62 && t > 0.12 && Math.floor(t * 5.5) % 2 === 0) col = mix(INK, BG0, 0.35);
+  const [dc] = seg(x, y, V.B, V.C);
+  if (dc < W * 0.62 && Math.floor(seg(x, y, V.B, V.C)[1] * 6.5) % 2 === 1 && !inside(LEFT, x, y)) col = mix(INK, BG0, 0.35);
+  // pen tip
+  if (g < 0.034) col = g < 0.016 ? [255, 246, 232] : PEN;
   return col;
 }
 function inRound(x, y, r) { const cx = Math.min(Math.max(x, r), 1 - r), cy = Math.min(Math.max(y, r), 1 - r); return (x - cx) ** 2 + (y - cy) ** 2 <= r * r; }
@@ -82,24 +77,24 @@ fs.writeFileSync('icon-256.png', pngs[6]);
 fs.writeFileSync('icon-512.png', png(512, render(512)));
 fs.writeFileSync('icon-64.rgba', render(64));
 
-// SVG for the web (same geometry, 512 units).
-const U = (v) => (v * 512).toFixed(1);
-function cPath(dx, dy) {
-  const a0 = GAP, a1 = 2 * Math.PI - GAP, p = (r, a) => `${U(C[0] + dx + r * Math.cos(a))} ${U(C[1] + dy + r * Math.sin(a))}`;
-  return `M${p(R1, a0)} A${U(R1)} ${U(R1)} 0 1 1 ${p(R1, a1)} L${p(R0, a1)} A${U(R0)} ${U(R0)} 0 1 0 ${p(R0, a0)} Z`;
-}
-const layers = [];
-for (let k = 1; k > 0; k -= 0.125) { const c = sideCol(k).map(Math.round); layers.push(`<path d="${cPath(DIR[0] * DEPTH * k, DIR[1] * DEPTH * k)}" fill="rgb(${c})"/>`); }
+// SVG for the web.
+const U = (v) => (v * 512).toFixed(1), P = (p) => p.map(([x, y]) => `${U(x)},${U(y)}`).join(' ');
 fs.writeFileSync('cuba.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(${BG0})"/><stop offset="1" stop-color="rgb(${BG1})"/></linearGradient>
-<linearGradient id="fc" x1="0.12" y1="0.12" x2="0.97" y2="0.97" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#38d6ff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient></defs>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(${BG0})"/><stop offset="1" stop-color="rgb(${BG1})"/></linearGradient>
+<linearGradient id="top" x1="0" y1="${U(CY - S)}" x2="0" y2="${U(CY)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a8ecff"/><stop offset="1" stop-color="#4ccdff"/></linearGradient>
+<linearGradient id="left" x1="0" y1="${U(CY - S / 2)}" x2="0" y2="${U(CY + S)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7c68ff"/><stop offset="1" stop-color="#4834cd"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff9f43" stop-opacity=".45"/><stop offset="1" stop-color="#ff9f43" stop-opacity="0"/></radialGradient>
+</defs>
 <rect width="512" height="512" rx="115" fill="url(#bg)"/>
-${layers.join('\n')}
-<path d="${cPath(0, 0)}" fill="url(#fc)"/>
-<line x1="${U(C[0])}" y1="${U(C[1])}" x2="${U(NODE[0] - 0.05)}" y2="${U(C[1])}" stroke="#ff9f43" stroke-width="${U(0.017)}" stroke-dasharray="${U(0.032)} ${U(0.032)}"/>
-<path d="M${U(C[0] - 0.04)} ${U(C[1])}H${U(C[0] + 0.04)}M${U(C[0])} ${U(C[1] - 0.04)}V${U(C[1] + 0.04)}" stroke="#ff9f43" stroke-width="${U(0.016)}"/>
-<rect x="${U(NODE[0] - 0.045)}" y="${U(NODE[1] - 0.045)}" width="${U(0.09)}" height="${U(0.09)}" fill="#ff9f43"/>
-<rect x="${U(NODE[0] - 0.022)}" y="${U(NODE[1] - 0.022)}" width="${U(0.044)}" height="${U(0.044)}" fill="#fff4e6"/>
+<polygon points="${P(RIGHT)}" fill="#4ccdff" fill-opacity=".07"/>
+<circle cx="${U(TIP[0])}" cy="${U(TIP[1])}" r="${U(0.16)}" fill="url(#glow)"/>
+<polygon points="${P(TOP)}" fill="url(#top)"/>
+<polygon points="${P(LEFT)}" fill="url(#left)"/>
+<polyline points="${P([V.C, V.UR, V.LR, TIP])}" fill="none" stroke="#e8f6ff" stroke-width="${U(0.027)}" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="${U(TIP[0])}" y1="${U(TIP[1])}" x2="${U(V.B[0])}" y2="${U(V.B[1])}" stroke="#e8f6ff" stroke-opacity=".6" stroke-width="${U(0.017)}" stroke-dasharray="${U(0.03)} ${U(0.03)}" stroke-dashoffset="${U(-0.02)}"/>
+<circle cx="${U(TIP[0])}" cy="${U(TIP[1])}" r="${U(0.034)}" fill="#ff9f43"/>
+<circle cx="${U(TIP[0])}" cy="${U(TIP[1])}" r="${U(0.016)}" fill="#fff6e8"/>
 </svg>
 `);
 console.log('icons written');

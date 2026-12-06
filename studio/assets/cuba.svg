@@ -1,18 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(24,31,52)"/><stop offset="1" stop-color="rgb(11,15,28)"/></linearGradient>
-<linearGradient id="fc" x1="0.12" y1="0.12" x2="0.97" y2="0.97" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#38d6ff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient></defs>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(22,30,56)"/><stop offset="1" stop-color="rgb(9,13,27)"/></linearGradient>
+<linearGradient id="top" x1="0" y1="117.8" x2="0" y2="271.4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a8ecff"/><stop offset="1" stop-color="#4ccdff"/></linearGradient>
+<linearGradient id="left" x1="0" y1="194.6" x2="0" y2="425.0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7c68ff"/><stop offset="1" stop-color="#4834cd"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ff9f43" stop-opacity=".45"/><stop offset="1" stop-color="#ff9f43" stop-opacity="0"/></radialGradient>
+</defs>
 <rect width="512" height="512" rx="115" fill="url(#bg)"/>
-<path d="M395.3 383.0 A176.6 176.6 0 1 1 395.3 165.5 L342.9 206.5 A110.1 110.1 0 1 0 342.9 342.0 Z" fill="rgb(26,32,86)"/>
-<path d="M393.4 380.1 A176.6 176.6 0 1 1 393.4 162.6 L340.9 203.6 A110.1 110.1 0 1 0 340.9 339.1 Z" fill="rgb(29,36,94)"/>
-<path d="M391.5 377.2 A176.6 176.6 0 1 1 391.5 159.7 L339.0 200.6 A110.1 110.1 0 1 0 339.0 336.2 Z" fill="rgb(31,40,102)"/>
-<path d="M389.5 374.2 A176.6 176.6 0 1 1 389.5 156.7 L337.1 197.7 A110.1 110.1 0 1 0 337.1 333.3 Z" fill="rgb(34,43,110)"/>
-<path d="M387.6 371.3 A176.6 176.6 0 1 1 387.6 153.8 L335.1 194.8 A110.1 110.1 0 1 0 335.1 330.3 Z" fill="rgb(36,47,118)"/>
-<path d="M385.6 368.4 A176.6 176.6 0 1 1 385.6 150.9 L333.2 191.9 A110.1 110.1 0 1 0 333.2 327.4 Z" fill="rgb(39,51,126)"/>
-<path d="M383.7 365.5 A176.6 176.6 0 1 1 383.7 148.0 L331.3 189.0 A110.1 110.1 0 1 0 331.3 324.5 Z" fill="rgb(41,55,134)"/>
-<path d="M381.8 362.6 A176.6 176.6 0 1 1 381.8 145.1 L329.3 186.0 A110.1 110.1 0 1 0 329.3 321.6 Z" fill="rgb(44,58,142)"/>
-<path d="M379.8 359.6 A176.6 176.6 0 1 1 379.8 142.1 L327.4 183.1 A110.1 110.1 0 1 0 327.4 318.7 Z" fill="url(#fc)"/>
-<line x1="240.6" y1="250.9" x2="358.4" y2="250.9" stroke="#ff9f43" stroke-width="8.7" stroke-dasharray="16.4 16.4"/>
-<path d="M220.2 250.9H261.1M240.6 230.4V271.4" stroke="#ff9f43" stroke-width="8.2"/>
-<rect x="361.0" y="227.8" width="46.1" height="46.1" fill="#ff9f43"/>
-<rect x="372.7" y="239.6" width="22.5" height="22.5" fill="#fff4e6"/>
+<polygon points="256.0,271.4 389.0,194.6 389.0,348.2 256.0,425.0" fill="#4ccdff" fill-opacity=".07"/>
+<circle cx="333.2" cy="380.4" r="81.9" fill="url(#glow)"/>
+<polygon points="256.0,123.4 383.4,194.6 256.0,265.7 128.6,194.6" fill="url(#top)"/>
+<polygon points="125.8,199.4 251.1,274.2 253.2,420.1 127.9,345.3" fill="url(#left)"/>
+<polyline points="256.0,271.4 389.0,194.6 389.0,348.2 333.2,380.4" fill="none" stroke="#e8f6ff" stroke-width="13.8" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="333.2" y1="380.4" x2="256.0" y2="425.0" stroke="#e8f6ff" stroke-opacity=".6" stroke-width="8.7" stroke-dasharray="15.4 15.4" stroke-dashoffset="-10.2"/>
+<circle cx="333.2" cy="380.4" r="17.4" fill="#ff9f43"/>
+<circle cx="333.2" cy="380.4" r="8.2" fill="#fff6e8"/>
 </svg>
