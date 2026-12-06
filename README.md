@@ -8,7 +8,7 @@ sheet metal, STEP/STL/3MF) from the lite [SolidCraft](https://github.com/tangenc
 
 | Part | Size | Status |
 |---|---|---|
-| **Cuba Studio** (`studio/`: GUI + CLI + MCP, full modelling) | ~46 MB single exe | working |
+| **Cuba Studio** (`studio/`: GUI + CLI + MCP, full modelling) | ~45 MB single exe | working |
 | `cuba` (simulation + unified MCP + launcher) | ~0.5 MB, ~15 MB RAM | working, validated |
 
 Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba Studio + simulator: **under 50 MB**, no install, no account, runs on integrated graphics.
@@ -38,6 +38,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Files**: `.cuba` (JSON), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
+- **Section view**: cut the model open along X, Y or Z with a slider; cut faces show red inside.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
 - Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.

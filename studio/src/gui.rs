@@ -70,6 +70,7 @@ struct App {
     meas: Vec<[f64; 3]>,
     sim_pic: bool,
     face_op: u8,
+    section: Option<(usize, f32, bool)>,
     hole_kind: HoleKind,
     hole_thread: String,
     interf: Option<Value>,
@@ -367,7 +368,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, face_op: 0, hole_kind: HoleKind::Simple, hole_thread: String::new(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(),
         }
     }
 
@@ -763,6 +764,21 @@ impl App {
         if self.tab == Tab::Assembly { ui.separator(); self.asm_ribbon(ui); }
     }
 
+    /// Section view: hide everything past a plane across X, Y or Z; cut faces show red inside.
+    fn section_ui(&mut self, ui: &mut egui::Ui) {
+        let mut on = self.section.is_some();
+        if ui.toggle_value(&mut on, "◧ Section").on_hover_text("Cut the view open with a plane to see inside").changed() {
+            let bb = if self.tab == Tab::Assembly { self.doc.asm_bbox() } else { self.doc.bbox };
+            self.section = on.then(|| (0, ((bb[0][0] + bb[1][0]) / 2.0) as f32, false));
+        }
+        if let Some((k, o, f)) = &mut self.section {
+            egui::ComboBox::from_id_salt("secax").width(36.0).selected_text(["X", "Y", "Z"][*k]).show_ui(ui, |ui| { for (i, n) in ["X", "Y", "Z"].iter().enumerate() { ui.selectable_value(k, i, *n); } });
+            let bb = if self.tab == Tab::Assembly { self.doc.asm_bbox() } else { self.doc.bbox };
+            ui.add(egui::Slider::new(o, (bb[0][*k] as f32 - 1.0)..=(bb[1][*k] as f32 + 1.0)).suffix(" mm"));
+            ui.checkbox(f, "flip");
+        }
+    }
+
     fn asm_ribbon(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("PARTS").small().weak());
@@ -776,6 +792,8 @@ impl App {
                 if ui.selectable_label(self.tool == Tool::Mate(k as u8), *n).on_hover_text(*h).clicked() { self.tool = Tool::Mate(k as u8); self.mate_a = None; }
             }
             if ui.selectable_label(self.tool == Tool::Move, "✥ Move").on_hover_text("Drag a part; mates keep it where they must").clicked() { self.tool = Tool::Move; }
+            ui.separator();
+            self.section_ui(ui);
             ui.separator();
             if ui.button("⚠ Check interference").on_hover_text("Find parts that overlap").clicked() {
                 match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => self.error = e }
@@ -942,6 +960,8 @@ impl App {
             if ui.button("⋯ Pattern").clicked() { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0] }); }
             if ui.button("✲ Circular").clicked() { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0 }); }
             if ui.button("⇋ Mirror").clicked() { self.add(Feature::Mirror { plane: PlaneSel::YZ }); }
+            ui.separator();
+            self.section_ui(ui);
         });
     }
 
@@ -1026,6 +1046,7 @@ impl App {
             for e in self.doc.part_edges(*pi) {
                 for w in e.windows(2) {
                     let (a, b) = (f3(apply(&m, w[0].map(|x| x as f64))), f3(apply(&m, w[1].map(|x| x as f64))));
+                    if let Some((k, o, flip)) = self.section { if ((a[k] + b[k]) / 2.0 - o) * if flip { -1.0 } else { 1.0 } > 0.0 { continue; } }
                     if let (Some((a, za)), Some((b, zb2))) = (v.project(a), v.project(b)) {
                         if zb.visible(a + (b - a) * 0.5, (za + zb2) / 2.0) { p.line_segment([a, b], Stroke::new(1.2, Color32::from_rgb(15, 18, 24))); }
                     }
@@ -1141,6 +1162,8 @@ impl App {
         let show: Vec<usize> = if assy { (0..self.doc.parts.len()).filter(|&i| !self.doc.parts[i].hidden).collect() } else { vec![self.doc.active] };
         let light = norm([0.35, -0.45, 0.85]);
         let mut zb = ZBuf::new(rect, 2.0);
+        let sec = self.section;
+        let cut = move |q: V3| sec.is_some_and(|(k, o, flip)| (q[k] - o) * if flip { -1.0 } else { 1.0 } > 0.0);
         let mut tris: Vec<(f32, [Pos2; 3], Color32)> = Vec::new();
         let mut owner: Vec<(usize, u32, Vec<V3>)> = Vec::new();
         let mut gid = 0u32;
@@ -1154,12 +1177,15 @@ impl App {
             let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.15 } else { 1.0 };
             for (ti, t) in mm.tris.iter().enumerate() {
                 let [a, b, c] = t.map(|i| pos[i as usize]);
-                let n = norm(cross(sub(b, a), sub(c, a)));
-                if dot(n, sub(v.eye, a)) <= 0.0 { continue; }
+                if cut([(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, (a[2] + b[2] + c[2]) / 3.0]) { continue; }
+                let mut n = norm(cross(sub(b, a), sub(c, a)));
+                let inside = dot(n, sub(v.eye, a)) <= 0.0;
+                if inside && self.section.is_none() { continue; }
+                if inside { n = [-n[0], -n[1], -n[2]]; }
                 if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) {
                     zb.tri([pa, pb, pc], gid + ti as u32);
                     let k = (0.3 + 0.55 * dot(n, light).max(0.0) + 0.15 * dot(n, norm(sub(v.eye, a))).max(0.0)) * lift;
-                    let base = if heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
+                    let base = if inside { [200.0, 70.0, 60.0] } else if heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
                     let k = if heat { 0.55 + 0.45 * k } else { k };
                     let col = Color32::from_rgb((base[0] * k + 30.0).min(255.0) as u8, (base[1] * k + 30.0).min(255.0) as u8, (base[2] * k + 30.0).min(255.0) as u8);
                     tris.push(((pa.1 + pb.1 + pc.1) / 3.0, [pa.0, pb.0, pc.0], col));
@@ -1191,6 +1217,7 @@ impl App {
         for (ei, e) in self.doc.edges.iter().enumerate().filter(|_| !assy) {
             let picked = self.picked.iter().any(|q| (q[0] - self.doc.edge_mids[ei][0]).abs() + (q[1] - self.doc.edge_mids[ei][1]).abs() + (q[2] - self.doc.edge_mids[ei][2]).abs() < 1e-6);
             for w in e.windows(2) {
+                if cut([(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0, (w[0][2] + w[1][2]) / 2.0]) { continue; }
                 if let (Some((a, za)), Some((b, zb2))) = (v.project(w[0]), v.project(w[1])) {
                     let mid = a + (b - a) * 0.5;
                     if !zb.visible(mid, (za + zb2) / 2.0) { continue; }
