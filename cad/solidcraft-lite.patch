@@ -1,0 +1,304 @@
+From 447177299e1dce9c631c680ffaa134bf3de9ca61 Mon Sep 17 00:00:00 2001
+From: sikandervsn <292755679+sikandervsn@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 16:23:35 +0530
+Subject: [PATCH] Lite headless CLI: make GPU stack and WASM plugins optional
+ features
+
+solidcraft-cli gains features gpu (wgpu snapshots/renders) and plugins
+(wasmtime); --no-default-features builds a headless engine without them
+(671 -> 544 crates). solidcraft-mcp's GPU viewport moves to dev-deps.
+Workspace engine dep is default-features=false; apps that had plugins
+enable them explicitly. Adds profile.lite and docs/lite.md.
+
+UNVERIFIED: the lite build has not yet finished compiling (stopped by
+session restarts, no errors seen in the first ~150 crates).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.toml                        |  9 ++++++++-
+ apps/solidcraft-cli/Cargo.toml    | 14 ++++++++++----
+ apps/solidcraft-cli/src/lib.rs    | 24 ++++++++++++++++++++++++
+ apps/solidcraft-cli/src/render.rs |  6 ++++++
+ apps/solidcraft-web/Cargo.toml    |  2 +-
+ apps/solidcraft/Cargo.toml        |  2 +-
+ crates/gpu/Cargo.toml             |  2 +-
+ crates/mcp/Cargo.toml             |  7 ++++++-
+ crates/ui-egui/Cargo.toml         |  2 +-
+ docs/lite.md                      | 18 ++++++++++++++++++
+ 10 files changed, 76 insertions(+), 10 deletions(-)
+ create mode 100644 docs/lite.md
+
+diff --git a/Cargo.toml b/Cargo.toml
+index a777ff7d..f593ee66 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -56,7 +56,7 @@ solidcraft-exchange = { path = "crates/exchange" }
+ # A saved design's picture and summary for file browsers, without the kernel (apps/solidcraft-quicklook)
+ solidcraft-design-preview = { path = "crates/design-preview" }
+ solidcraft-icon-svg = { path = "crates/icon-svg" }
+-solidcraft-engine = { path = "crates/engine" }
++solidcraft-engine = { path = "crates/engine", default-features = false }
+ # Without its default features, so an app built with `--no-default-features` leaves out what
+ # they bring (usage statistics); each app turns them on in its own defaults.
+ solidcraft-ui-egui = { path = "crates/ui-egui", default-features = false }
+@@ -268,6 +268,13 @@ debug = "line-tables-only"
+ # drops from 1.5-2 minutes to 3-10 seconds (the thin LTO link of the app was most of it), for
+ # about 4-7% more CPU time when running. Measure with it while iterating, and take the final numbers with
+ # --release. See docs/perf.md.
++# Lite headless build for cheap hardware (see docs/lite.md): one codegen unit, fat LTO, stripped.
++[profile.lite]
++inherits = "release"
++lto = "fat"
++codegen-units = 1
++strip = true
++
+ [profile.profiling]
+ inherits = "release"
+ lto = false
+diff --git a/apps/solidcraft-cli/Cargo.toml b/apps/solidcraft-cli/Cargo.toml
+index dc0ad748..66d7a771 100644
+--- a/apps/solidcraft-cli/Cargo.toml
++++ b/apps/solidcraft-cli/Cargo.toml
+@@ -28,7 +28,13 @@ name = "solidcraft-cli-bundle"
+ path = "src/bundle_stub.rs"
+ 
+ [features]
+-default = ["raytrace-cpu", "profile"]
++default = ["raytrace-cpu", "profile", "gpu", "plugins"]
++# GPU pictures (snapshots, MCP screenshots, GPU render jobs) through wgpu.
++gpu = ["dep:solidcraft-gpu", "dep:solidcraft-viewport-gpu"]
++# WebAssembly plugins (wasmtime + HTTP for plugin installs).
++plugins = ["solidcraft-engine/plugins", "solidcraft-mcp/plugins"]
++# Lite headless build for cheap hardware: `cargo build --profile lite -p solidcraft-cli --no-default-features --features lite`
++lite = []
+ bundled-render-library = ["solidcraft-engine/bundled-render-library"]
+ raytrace-cpu = ["solidcraft-engine/raytrace-cpu"]
+ # The probe kernel (crates/kernel-probe) compiled in, chosen with SOLIDCRAFT_KERNEL=probe: for
+@@ -41,12 +47,12 @@ profile = ["solidcraft-engine/profile"]
+ solidcore-profile = ["solidcraft-engine/solidcore-profile"]
+ 
+ [dependencies]
+-solidcraft-viewport-gpu = { workspace = true }
++solidcraft-viewport-gpu = { workspace = true, optional = true }
+ solidcraft-viewport = { workspace = true }
+ solidcraft-engine = { workspace = true }
+ solidcraft-exchange = { workspace = true }
+-solidcraft-gpu = { workspace = true }
+-solidcraft-mcp = { workspace = true }
++solidcraft-gpu = { workspace = true, optional = true }
++solidcraft-mcp = { workspace = true, default-features = false }
+ solidcraft-kernel-probe = { workspace = true, optional = true }
+ log = { workspace = true }
+ serde = { workspace = true }
+diff --git a/apps/solidcraft-cli/src/lib.rs b/apps/solidcraft-cli/src/lib.rs
+index 28047a2b..363ea589 100644
+--- a/apps/solidcraft-cli/src/lib.rs
++++ b/apps/solidcraft-cli/src/lib.rs
+@@ -354,6 +354,7 @@ pub fn run() -> ExitCode {
+     }
+     // The device that drew this run's pictures closes before the process exits: with it open, a
+     // driver's exit handler can crash after the work is done (#19431).
++    #[cfg(feature = "gpu")]
+     solidcraft_viewport_gpu::capture::close_shared_before_exit();
+     match r {
+         Ok(()) => ExitCode::SUCCESS,
+@@ -1668,7 +1669,17 @@ fn cmd_export_snapshot(args: &[String]) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// `gpu` in the lite build: there is no GPU stack.
++#[cfg(not(feature = "gpu"))]
++fn cmd_gpu(_args: &[String]) -> Result<(), String> {
++    Err(NO_GPU.into())
++}
++
++#[cfg(not(feature = "gpu"))]
++const NO_GPU: &str = "this solidcraft-cli is the lite build (no GPU stack): pictures and GPU renders are unavailable; rebuild with the `gpu` feature";
++
+ /// `gpu`: the headless adapter survey and the policy's pick.
++#[cfg(feature = "gpu")]
+ fn cmd_gpu(args: &[String]) -> Result<(), String> {
+     use solidcraft_viewport_gpu::select::{Policy, survey};
+     let policy = match args {
+@@ -1706,8 +1717,10 @@ fn cmd_gpu(args: &[String]) -> Result<(), String> {
+ /// picture; under `auto` with no qualifying adapter (or `cpu`), the CPU rasterizer, and the
+ /// picture says so. Under `hardware` or `software` with no such adapter a picture fails with an
+ /// error that names the policy.
++#[cfg(feature = "gpu")]
+ struct CliSequence(solidcraft_viewport_gpu::capture::CaptureSequence);
+ 
++#[cfg(feature = "gpu")]
+ impl solidcraft_engine::capture::Sequence for CliSequence {
+     fn render(
+         &mut self,
+@@ -1723,6 +1736,11 @@ impl solidcraft_engine::capture::Sequence for CliSequence {
+     }
+ }
+ 
++/// Lite build: no renderer is installed, so a picture request reports that none is available.
++#[cfg(not(feature = "gpu"))]
++fn install_renderer() {}
++
++#[cfg(feature = "gpu")]
+ fn install_renderer() {
+     solidcraft_engine::capture::install(std::sync::Arc::new(|scene, cam, w, h| {
+         let (rgba, renderer) = solidcraft_gpu::env::headless_rgba(scene, cam, w, h)?;
+@@ -2018,6 +2036,10 @@ fn cmd_mcp(args: &[String]) -> Result<(), String> {
+         .collect();
+     known_args("mcp", &normalized_args, MCP_VALUED_FLAGS, MCP_SWITCH_FLAGS, false)?;
+     let render_gpu = args.iter().any(|arg| arg == "--render-gpu");
++    #[cfg(not(feature = "gpu"))]
++    if render_gpu {
++        return Err(NO_GPU.into());
++    }
+     if render_gpu && flag(args, "--connect").is_some() {
+         return Err("mcp: --render-gpu installs a headless image host; a connected application owns its own device".into());
+     }
+@@ -2076,6 +2098,7 @@ fn cmd_mcp(args: &[String]) -> Result<(), String> {
+         }
+         (None, Some(path)) => {
+             let mut headless = solidcraft_mcp::Headless::new(load_checked(path, param_check)?);
++            #[cfg(feature = "gpu")]
+             if render_gpu {
+                 headless.session.register_render_job_host(solidcraft_gpu::path::host().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+             }
+@@ -2092,6 +2115,7 @@ fn cmd_mcp(args: &[String]) -> Result<(), String> {
+             } else {
+                 let mut headless = solidcraft_mcp::Headless::default();
+                 headless.session.param_check = param_check;
++                #[cfg(feature = "gpu")]
+                 if render_gpu {
+                     headless.session.register_render_job_host(solidcraft_gpu::path::host().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                 }
+diff --git a/apps/solidcraft-cli/src/render.rs b/apps/solidcraft-cli/src/render.rs
+index 86afa1ba..bbee490b 100644
+--- a/apps/solidcraft-cli/src/render.rs
++++ b/apps/solidcraft-cli/src/render.rs
+@@ -141,6 +141,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
+     let cpu_host = CpuHost::for_platform().map_err(|e| e.to_string())?;
+     cpu_host.set_native_memory_policy(memory_policy);
+     session.set_render_job_host(Some(cpu_host)).map_err(|e| e.to_string())?;
++    #[cfg(not(feature = "gpu"))]
++    if needs_gpu {
++        return Err("this render needs the GPU; the lite solidcraft-cli has no GPU stack".into());
++    }
++    #[cfg(feature = "gpu")]
+     let gpu_host = if needs_gpu {
+         let gpu_host = solidcraft_gpu::path::host().map_err(|e| e.to_string())?;
+         gpu_host.set_native_memory_policy(memory_policy);
+@@ -152,6 +157,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
+     let rendered = render(&mut session, params, setup.is_none(), &out, overwrite, timeout);
+     // The process exits next: a worker still dropping a GPU job, cancelled at the timeout or
+     // done, races the driver's exit handlers (a crash on Linux with NVIDIA, #26384).
++    #[cfg(feature = "gpu")]
+     if let Some(host) = gpu_host
+         && !host.close(std::time::Duration::from_secs(5))
+     {
+diff --git a/apps/solidcraft-web/Cargo.toml b/apps/solidcraft-web/Cargo.toml
+index 8c0ae4a3..ccf94f56 100644
+--- a/apps/solidcraft-web/Cargo.toml
++++ b/apps/solidcraft-web/Cargo.toml
+@@ -28,7 +28,7 @@ bundled-render-library = ["solidcraft-engine/bundled-render-library"]
+ profile = ["solidcraft-engine/profile"]
+ 
+ [dependencies]
+-solidcraft-engine = { workspace = true }
++solidcraft-engine = { workspace = true, features = ["plugins"] }
+ solidcraft-control = { workspace = true }
+ solidcraft-ui-egui = { workspace = true }
+ # The window device's request (`window_device_request`).
+diff --git a/apps/solidcraft/Cargo.toml b/apps/solidcraft/Cargo.toml
+index eeb76940..1430b8b1 100644
+--- a/apps/solidcraft/Cargo.toml
++++ b/apps/solidcraft/Cargo.toml
+@@ -54,7 +54,7 @@ solidcraft-viewport-gpu = { workspace = true }
+ # Our own window runner, when asked for (`own_runner`).
+ solidcraft-window-gpu = { workspace = true }
+ solidcraft-viewport = { workspace = true }
+-solidcraft-engine = { workspace = true }
++solidcraft-engine = { workspace = true, features = ["plugins"] }
+ solidcraft-control = { workspace = true }
+ # The D3D12 shader compiler the window starts with (#6756).
+ solidcraft-gpu = { workspace = true }
+diff --git a/crates/gpu/Cargo.toml b/crates/gpu/Cargo.toml
+index 2e8feba9..f08ee788 100644
+--- a/crates/gpu/Cargo.toml
++++ b/crates/gpu/Cargo.toml
+@@ -41,7 +41,7 @@ solidcraft-render = { workspace = true, features = ["test-support"] }
+ solidcraft-kernel = { workspace = true }
+ # Headless pictures of real designs (capture tests), built by the real kernel, solidcore, as in the
+ # apps.
+-solidcraft-engine = { workspace = true, features = ["bundled-render-library"] }
++solidcraft-engine = { workspace = true, features = ["bundled-render-library", "plugins"] }
+ solidcraft-io = { workspace = true }
+ serde_json = { workspace = true }
+ # The HLSL the D3D12 backend compiles (tests check it suits FXC).
+diff --git a/crates/mcp/Cargo.toml b/crates/mcp/Cargo.toml
+index f6c2843e..84e48477 100644
+--- a/crates/mcp/Cargo.toml
++++ b/crates/mcp/Cargo.toml
+@@ -11,7 +11,6 @@ license.workspace = true
+ workspace = true
+ 
+ [dependencies]
+-solidcraft-viewport-gpu = { workspace = true }
+ solidcraft-viewport = { workspace = true }
+ solidcraft-engine = { workspace = true }
+ solidcraft-control = { workspace = true }
+@@ -19,6 +18,7 @@ solidcraft-mcp-server = { workspace = true }
+ serde_json = { workspace = true }
+ 
+ [dev-dependencies]
++solidcraft-viewport-gpu = { workspace = true }
+ # The renderer `solidcraft-cli mcp` installs, so the tests' screenshots are drawn as the server's.
+ solidcraft-gpu = { workspace = true }
+ # Synthetic reference pictures for the compare_picture test.
+@@ -28,3 +28,8 @@ tempfile = "3.27"
+ 
+ [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ wat = "1"
++
++[features]
++default = ["plugins"]
++# WebAssembly plugin tools (wasmtime). Off in the lite build.
++plugins = ["solidcraft-engine/plugins"]
+diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
+index ca455e59..0339bda5 100644
+--- a/crates/ui-egui/Cargo.toml
++++ b/crates/ui-egui/Cargo.toml
+@@ -38,7 +38,7 @@ solidcraft-viewport = { workspace = true }
+ solidcraft-views = { workspace = true }
+ solidcore-record = { workspace = true }
+ solidcraft-kernel = { workspace = true }
+-solidcraft-engine = { workspace = true }
++solidcraft-engine = { workspace = true, features = ["plugins"] }
+ solidcraft-control = { workspace = true }
+ solidcraft-control-egui = { workspace = true }
+ # The UI kit and its components (ribbon, app bar, history bar, navigation bar, view compass,
+diff --git a/docs/lite.md b/docs/lite.md
+new file mode 100644
+index 00000000..b22b4ae3
+--- /dev/null
++++ b/docs/lite.md
+@@ -0,0 +1,18 @@
++# Lite headless build
++
++A `solidcraft-cli` for cheap hardware and AI agents: the full modeling engine, command registry and
++MCP server, without the GPU stack (wgpu/naga backends) or the WebAssembly plugin runtime (wasmtime).
++
++```bash
++cargo build --profile lite -p solidcraft-cli --no-default-features
++claude mcp add solidcraft -- target/lite/solidcraft-cli mcp --headless
++```
++
++| Feature (CLI) | Default build | Lite (`--no-default-features`) |
++|---|---|---|
++| `gpu` | snapshots, MCP screenshots, GPU renders | off: picture commands report it |
++| `plugins` | WebAssembly plugins | off |
++| `raytrace-cpu`, `profile` | on | off |
++
++Everything else — sketching, features, assemblies, STEP/STL/3MF export — is unchanged.
++For simulation, export STL (`file.export_stl`) and run [solidsim](https://github.com/sikandervsn/solidsim).
+-- 
+2.53.0
+

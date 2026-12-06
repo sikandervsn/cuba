@@ -20,6 +20,8 @@ claude mcp add cuba -- /path/to/cuba mcp
 Cuba finds the CAD engine via `$CUBA_CAD`, beside the `cuba` binary, or on `PATH`.
 Without it, `cuba mcp` serves simulation only.
 
+**Continuing this project? Start with [docs/HANDOFF.md](docs/HANDOFF.md).** CAD engine setup: `scripts/setup-cad.sh`.
+
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
