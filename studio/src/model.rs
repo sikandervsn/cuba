@@ -953,32 +953,71 @@ impl Doc {
         self.sim_range = (lo, hi, f["what"].as_str().unwrap_or("").to_string());
     }
 
-    fn simulate(&mut self, mut spec: Value) -> Result<Value, String> {
+    fn simulate(&mut self, spec: Value) -> Result<Value, String> {
+        let job = self.sim_job(spec)?;
+        self.sim_done(job.0, job.1)
+    }
+
+    /// Write the mesh and spec for the simulator; returns the process to run (on any thread) and the spec.
+    pub fn sim_job(&self, mut spec: Value) -> Result<(std::process::Command, Value), String> {
         if self.mesh.tris.is_empty() { return Err("model a part first".into()); }
+        let n = pieces(&self.mesh);
+        if n > 1 { return Err(format!("the part is {n} separate pieces; pieces not touching the fixed side would float away. Join them (overlap them) or delete the extras, then run again")); }
         let dir = std::env::temp_dir();
         let stl = dir.join("cuba-sim.stl");
-        let png = dir.join("cuba-sim.png");
         std::fs::write(&stl, stl_binary(&self.mesh)).map_err(ke)?;
         if !spec.is_object() { spec = json!({}); }
         spec["model"] = json!(stl.to_string_lossy());
-        spec["png"] = json!(png.to_string_lossy());
+        spec["png"] = json!(dir.join("cuba-sim.png").to_string_lossy());
         let field = dir.join("cuba-sim-field.json");
         let _ = std::fs::remove_file(&field);
+        let _ = std::fs::remove_file(dir.join("cuba-sim.png"));
         spec["field"] = json!(field.to_string_lossy());
         if spec.get("material").is_none() { spec["material"] = json!(self.material); }
-        let out = std::process::Command::new(sim_exe()).arg("run").arg(spec.to_string()).output().map_err(|e| format!("simulator not found ({e}); put cuba.exe next to cuba-studio"))?;
+        let mut c = std::process::Command::new(sim_exe());
+        c.arg("run").arg(spec.to_string());
+        #[cfg(windows)]
+        { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+        Ok((c, spec))
+    }
+
+    /// Read the simulator's results (run the job from sim_job first).
+    pub fn sim_done(&mut self, mut job: std::process::Command, spec: Value) -> Result<Value, String> {
+        let out = job.output().map_err(|e| format!("simulator not found ({e}); put cuba.exe next to cuba-studio"))?;
+        self.sim_read(out, &spec)
+    }
+
+    pub fn sim_read(&mut self, out: std::process::Output, spec: &Value) -> Result<Value, String> {
         if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()); }
         let v: Value = serde_json::from_slice(&out.stdout).map_err(ke)?;
         self.sim = Some(v.clone());
-        self.sim_png = png.exists().then(|| png.to_string_lossy().into_owned());
+        let png = spec["png"].as_str().unwrap_or_default().to_string();
+        self.sim_png = std::path::Path::new(&png).exists().then_some(png);
         self.sim_tri.clear();
-        if let Some(f) = std::fs::read_to_string(&field).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) { self.colour_from(&f); }
+        if let Some(f) = spec["field"].as_str().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) { self.colour_from(&f); }
         self.status = "Simulation done".into();
         let mut v = v;
         v["coloured_triangles"] = json!(self.sim_tri.iter().filter(|x| !x.is_nan()).count());
         v["triangles"] = json!(self.mesh.tris.len());
         Ok(v)
     }
+}
+
+/// Number of separate pieces in a mesh (triangles joined by shared vertex positions).
+fn pieces(m: &TriMesh) -> usize {
+    let mut id = std::collections::HashMap::new();
+    let key = |p: [f32; 3]| p.map(|x| (x * 1000.0).round() as i64);
+    let vk: Vec<usize> = m.pos.iter().map(|&p| { let n = id.len(); *id.entry(key(p)).or_insert(n) }).collect();
+    let mut par: Vec<usize> = (0..id.len()).collect();
+    fn root(p: &mut Vec<usize>, mut x: usize) -> usize { while p[x] != x { p[x] = p[p[x]]; x = p[x]; } x }
+    for t in &m.tris {
+        let a = root(&mut par, vk[t[0] as usize]);
+        for &i in &t[1..] { let b = root(&mut par, vk[i as usize]); par[b] = a; }
+    }
+    let used: std::collections::HashSet<usize> = m.tris.iter().flat_map(|t| t.iter().map(|&i| vk[i as usize])).collect();
+    let mut roots = std::collections::HashSet::new();
+    for u in used { roots.insert(root(&mut par, u)); }
+    roots.len()
 }
 
 /// Solve a sketch's constraints in place; refuse a sketch whose constraints conflict.
@@ -1004,6 +1043,7 @@ fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
         if parts.is_empty() { return Err("file has no parts".into()); }
         return Ok((parts, mates));
     }
+    if v.get("features").is_none() { return Err(format!("{path} is not a Cuba design (no parts or features)")); }
     let features: Vec<Item> = serde_json::from_value(v["features"].clone()).map_err(ke)?;
     let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
     Ok((vec![Part { features, material: v["material"].as_str().unwrap_or("steel").into(), fixed: true, ..Part::new(name) }], vec![]))

@@ -20,6 +20,7 @@ cuba-studio                          # open the window
 cuba-studio run examples/bracket.json  # headless: JSON list of commands
 cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp add cuba-studio -- cuba-studio mcp)
 ```
+- **Layout** like other CAD tools: File menu, ribbon tabs SKETCH · SOLID · MODIFY · INSPECT · ASSEMBLE · SIMULATE with labelled tool buttons, Browser (left), Properties (right), Timeline (bottom). Shortcuts: L line, R rectangle, C circle, P polygon, T trim, D constrain, E extrude, F fillet, Q push/pull, H hole, M measure, Ctrl+S save. File › Open also runs the JSON example scripts. Simulation runs in the background.
 - **Sketch** on XY/XZ/YZ at any offset: line (polyline with tangent arcs, key A), rectangle, circle, polygon, slot, spline (smooth curve through clicked points)
   (snap 1 mm; shapes inside shapes become holes). **Trim**: click the piece between crossings to delete it, the rest
   rejoins into one outline. **Offset** any shape (sharp corners kept, arcs stay arcs), **round corner** (sketch fillet), bend any side into an arc.
