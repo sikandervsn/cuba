@@ -100,6 +100,13 @@ fn tri_dist(q: V, a: V, b: V, c: V) -> f64 {
     }).fold(f64::MAX, f64::min)
 }
 
+/// Index of the face of `m` nearest to `q`.
+pub fn face_at(m: &TriMesh, q: V) -> Option<u32> {
+    let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
+    let (ti, _) = m.tris.iter().enumerate().map(|(i, t)| (i, tri_dist(q, p(t[0]), p(t[1]), p(t[2])))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    m.tri_face.get(ti).copied()
+}
+
 /// The face of `m` nearest to `q` (part coordinates), as a plane or, if curved, its axis.
 pub fn face_geo(m: &TriMesh, q: V) -> Option<Geo> {
     let p = |i: u32| m.pos[i as usize].map(|x| x as f64);

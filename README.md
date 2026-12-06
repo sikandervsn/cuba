@@ -30,12 +30,12 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path with rounded bends (pipes; twist, end scale),
   loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole (click a face).
 - **Sheet metal**: bend an open line into a sheet (thickness, inside bend radius, width) with the flat-pattern length from a K-factor.
-- **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
+- **Modify**: fillet, chamfer (click edges), shell (click faces to open), push/pull faces, draft, delete face (defeature), split with a plane, linear/circular pattern, mirror.
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
   flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),
   hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
-- **Files**: `.cuba` (JSON), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
+- **Files**: `.cuba` (JSON), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.

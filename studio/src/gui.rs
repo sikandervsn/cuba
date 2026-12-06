@@ -69,6 +69,7 @@ struct App {
     offset_d: f64,
     meas: Vec<[f64; 3]>,
     sim_pic: bool,
+    face_op: u8,
     interf: Option<Value>,
 }
 
@@ -284,6 +285,10 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             c
         }
         Feature::Import { path, op } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
+        Feature::PushPull { faces, distance } => { ui.label(format!("{} faces", faces.len())); num(ui, "Distance (+ out, − in)", distance) }
+        Feature::Draft { faces, angle_deg, pull, neutral } => { ui.label(format!("{} faces", faces.len())); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
+        Feature::DeleteFace { faces } => { ui.label(format!("{} faces removed", faces.len())); false }
+        Feature::Split { plane, offset, flip } => plane_ui(ui, plane) | num(ui, "Offset", offset) | ui.checkbox(flip, "Keep the other side").changed(),
         Feature::Shell { thickness, open } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
         Feature::CircularPattern { count, axis, angle_deg } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
@@ -332,7 +337,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, face_op: 0,
         }
     }
 
@@ -886,12 +891,16 @@ impl App {
             if self.tool == Tool::Hole { ui.add(egui::DragValue::new(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
             ui.separator();
             ui.label(RichText::new("MODIFY").small().weak());
-            for (t, n) in [(Tool::PickEdges(true), "◜ Fillet"), (Tool::PickEdges(false), "◸ Chamfer"), (Tool::PickFaces, "☐ Shell")] {
-                if ui.selectable_label(self.tool == t, n).on_hover_text("Click edges/faces, then Apply (none = all edges / closed shell)").clicked() { self.tool = t; self.picked.clear(); }
+            for (t, n) in [(Tool::PickEdges(true), "◜ Fillet"), (Tool::PickEdges(false), "◸ Chamfer")] {
+                if ui.selectable_label(self.tool == t, n).on_hover_text("Click edges, then Apply (none = all edges)").clicked() { self.tool = t; self.picked.clear(); }
             }
+            for (k, n, h) in [(0u8, "☐ Shell", "Hollow the part: click faces to leave open, then Apply"), (1, "⇕ Push/pull", "Move faces in or out: click faces, Apply, then set the distance"), (2, "⟋ Draft", "Tilt side faces for moulding: click faces, Apply, set the angle"), (3, "⌫ Delete face", "Remove a feature by deleting its faces (the neighbours grow to close the gap)")] {
+                if ui.selectable_label(self.tool == Tool::PickFaces && self.face_op == k, n).on_hover_text(h).clicked() { self.tool = Tool::PickFaces; self.face_op = k; self.picked.clear(); }
+            }
+            if ui.button("✂ Split").on_hover_text("Cut the part with a plane and keep one side").clicked() { let c = (self.doc.bbox[0][0] + self.doc.bbox[1][0]) / 2.0; self.add(Feature::Split { plane: PlaneSel::YZ, offset: (c * 10.0).round() / 10.0, flip: false }); }
             if matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) && ui.button(RichText::new(format!("Apply ({})", self.picked.len())).color(Color32::from_rgb(120, 220, 120))).clicked() {
                 let e = std::mem::take(&mut self.picked);
-                let f = match self.tool { Tool::PickEdges(true) => Feature::Fillet { radius: 2.0, edges: e }, Tool::PickEdges(false) => Feature::Chamfer { distance: 1.5, edges: e }, _ => Feature::Shell { thickness: 2.0, open: e } };
+                let f = match self.tool { Tool::PickEdges(true) => Feature::Fillet { radius: 2.0, edges: e }, Tool::PickEdges(false) => Feature::Chamfer { distance: 1.5, edges: e }, _ => match self.face_op { 1 => Feature::PushPull { faces: e, distance: 5.0 }, 2 => Feature::Draft { faces: e, angle_deg: 5.0, pull: Axis::Z, neutral: self.doc.bbox[0][2] }, 3 => Feature::DeleteFace { faces: e }, _ => Feature::Shell { thickness: 2.0, open: e } } };
                 self.tool = Tool::Select;
                 self.add(f);
             }
@@ -1189,7 +1198,12 @@ impl App {
                         p.add(Shape::mesh(hl));
                         if resp.clicked() {
                             if self.tool == Tool::PickFaces {
-                                if let Some(c) = self.doc.face_pts.get(face) { self.picked.push(*c); }
+                                let [a, b, c] = m.tris[ti].map(|i| m.pos[i as usize]);
+                                let n = norm(cross(sub(b, a), sub(c, a)));
+                                let d = v.ray(h);
+                                let s = dot(sub(a, v.eye), n) / dot(d, n);
+                                let _ = face;
+                                self.picked.push([(v.eye[0] + d[0] * s) as f64, (v.eye[1] + d[1] * s) as f64, (v.eye[2] + d[2] * s) as f64].map(|x| (x * 1e3).round() / 1e3));
                             } else {
                                 // Hole: hit point on the face, drilled against the face normal's main axis.
                                 let t = m.tris[ti];

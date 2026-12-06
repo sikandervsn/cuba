@@ -29,7 +29,7 @@ Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, bend (corner r
 Coil{sketch, origin, axis, pitch, turns, op} (helix sweep: springs, threads); \
 Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth}; \
 Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \
-Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}; Import{path of .step/.stp/.igs/.iges, op}; SheetMetal{sketch (with an open Poly line = the sheet middle), thickness, bend_radius (inside), width, k_factor (default 0.44), op} (info gives flat_length_mm). \
+Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}; PushPull{faces:[points on faces], distance}; Draft{faces, angle_deg, pull: X|Y|Z, neutral (plane height along pull)}; DeleteFace{faces}; Split{plane, offset, flip} (keep one side); Import{path of .step/.stp/.igs/.iges, op}; SheetMetal{sketch (with an open Poly line = the sheet middle), thickness, bend_radius (inside), width, k_factor (default 0.44), op} (info gives flat_length_mm). \
 Assemblies: feature commands edit the active part. add_part{name} (new part, becomes active) | select_part{index} | \
 set_part{index, name, at:[x,y,z] mm, rot:[rx,ry,rz] degrees about X then Y then Z, fixed (grounded), hidden} | copy_part{index} | delete_part{index} | \
 import_part{path of a .cuba} | add_mate{mate} | edit_mate{index,mate} | delete_mate{index} | interference (overlap volume per pair of parts). \

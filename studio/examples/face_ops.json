@@ -1,0 +1,8 @@
+[
+  {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [40, 30, 20]}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [20, 15, 20], "diameter": 8, "depth": 20}},
+  {"cmd": "add", "feature": {"type": "PushPull", "faces": [[40, 15, 10]], "distance": 10}},
+  {"cmd": "add", "feature": {"type": "DeleteFace", "faces": [[24, 15, 10]]}},
+  {"cmd": "add", "feature": {"type": "Split", "plane": "YZ", "offset": 30}},
+  {"cmd": "add", "feature": {"type": "Draft", "faces": [[50, 15, 10]], "angle_deg": 5, "pull": "Z", "neutral": 0}}
+]

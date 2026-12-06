@@ -56,6 +56,14 @@ pub enum Feature {
     Mirror { plane: PlaneSel },
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
     /// width (extruded from the sketch plane) and K-factor for the flat length.
+    /// Move faces (points on them) along their normals; the neighbours stretch to follow.
+    PushPull { faces: Vec<[f64; 3]>, distance: f64 },
+    /// Tilt faces by an angle away from the pull direction, hinged on the neutral plane (moulding draft).
+    Draft { faces: Vec<[f64; 3]>, angle_deg: f64, #[serde(default)] pull: Axis, #[serde(default)] neutral: f64 },
+    /// Delete faces and heal the gap by growing the neighbours (remove a hole, a fillet, a boss).
+    DeleteFace { faces: Vec<[f64; 3]> },
+    /// Cut the solid with a plane (perpendicular to the chosen plane's normal at offset) and keep one side.
+    Split { plane: PlaneSel, #[serde(default)] offset: f64, #[serde(default)] flip: bool },
     /// Solids from a STEP (.step/.stp) or IGES (.igs/.iges) file made in other CAD.
     Import { path: String, #[serde(default)] op: Op },
     SheetMetal { sketch: usize, thickness: f64, #[serde(default)] bend_radius: f64, width: f64, #[serde(default = "kfac")] k_factor: f64, #[serde(default)] op: Op },
@@ -73,7 +81,7 @@ impl Feature {
             Feature::Box { .. } => "Box", Feature::Cylinder { .. } => "Cylinder", Feature::Sphere { .. } => "Sphere",
             Feature::Torus { .. } => "Torus", Feature::Hole { .. } => "Hole", Feature::Fillet { .. } => "Fillet",
             Feature::Chamfer { .. } => "Chamfer", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
-            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import",
+            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import", Feature::PushPull { .. } => "Push/pull", Feature::Draft { .. } => "Draft", Feature::DeleteFace { .. } => "Delete face", Feature::Split { .. } => "Split",
         }
     }
 }
@@ -449,6 +457,33 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
                 v.push(solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)?);
             }
             Some(join_all(v)?)
+        }
+        Feature::PushPull { faces, distance } => {
+            if faces.is_empty() { return Err("pick faces to move".into()); }
+            Some(solidcraft_kernel::offset_faces(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), *distance).map_err(ke)?)
+        }
+        Feature::Draft { faces, angle_deg, pull, neutral } => {
+            if faces.is_empty() { return Err("pick faces to draft".into()); }
+            let pl = plane_of(match pull { Axis::Z => PlaneSel::XY, Axis::Y => PlaneSel::XZ, Axis::X => PlaneSel::YZ }, *neutral);
+            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(ke)?)
+        }
+        Feature::DeleteFace { faces } => {
+            let b = need(&body)?;
+            let m = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }).map_err(ke)?;
+            let tm = TriMesh { pos: m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(), tris: m.triangles.clone(), tri_face: m.tri_face.clone() };
+            let mut idx: Vec<usize> = faces.iter().filter_map(|p| asm::face_at(&tm, *p)).map(|f| f as usize).collect();
+            idx.sort();
+            idx.dedup();
+            if idx.is_empty() { return Err("pick faces to delete".into()); }
+            Some(solidcraft_kernel::delete_faces(b, &idx).map_err(ke)?)
+        }
+        Feature::Split { plane, offset, flip } => {
+            let pl = plane_of(*plane, *offset);
+            let n = Vec3::new(pl.x.y * pl.y.z - pl.x.z * pl.y.y, pl.x.z * pl.y.x - pl.x.x * pl.y.z, pl.x.x * pl.y.y - pl.x.y * pl.y.x);
+            let side = |b: &Body| b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.5, angle: None }).map(|m| { let k = m.positions.len().max(1) as f64; m.positions.iter().map(|p| (p.x - pl.origin.x) * n.x + (p.y - pl.origin.y) * n.y + (p.z - pl.origin.z) * n.z).sum::<f64>() / k }).unwrap_or(0.0);
+            let parts = solidcraft_kernel::split_by_plane(need(&body)?, &pl).map_err(ke)?;
+            let keep: Vec<Body> = parts.into_iter().filter(|b| (side(b) > 0.0) != *flip).collect();
+            Some(join_all(keep).map_err(|_| "the plane does not cut the part (nothing on that side)".to_string())?)
         }
         Feature::Import { path, op } => {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
