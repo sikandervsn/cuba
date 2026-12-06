@@ -277,6 +277,12 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Hole { at, axis, diameter, depth } => vec3(ui, "Top point", at) | axis_ui(ui, axis) | num(ui, "Diameter", diameter) | num(ui, "Depth", depth),
         Feature::Fillet { radius, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
         Feature::Chamfer { distance, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Distance", distance) }
+        Feature::SheetMetal { sketch, thickness, bend_radius, width, k_factor, op } => {
+            let mut k = *sketch as f64 + 1.0;
+            let c = num(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | num(ui, "Bend radius (inside)", bend_radius) | num(ui, "Width", width) | num(ui, "K-factor", k_factor) | op_ui(ui, op);
+            *sketch = (k.max(1.0) as usize) - 1;
+            c
+        }
         Feature::Shell { thickness, open } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
         Feature::CircularPattern { count, axis, angle_deg } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
@@ -863,6 +869,10 @@ impl App {
             if ui.add_enabled(ls.is_some(), egui::Button::new("➰ Coil")).on_hover_text("Sweep the last sketch along a helix: springs and threads (sketch a small circle on XZ away from the Z axis)").clicked() {
                 self.finish_sketch();
                 if let Some(k) = self.last_sketch() { self.add(Feature::Coil { sketch: k, origin: [0.0; 3], axis: Axis::Z, pitch: 10.0, turns: 5.0, op: Op::Join }); }
+            }
+            if ui.add_enabled(ls.is_some(), egui::Button::new("⌐ Sheet metal")).on_hover_text("Bend an open line (Line tool, Enter) into a sheet: thickness, bend radius, width; shows the flat length").clicked() {
+                self.finish_sketch();
+                if let Some(k) = self.last_sketch() { self.add(Feature::SheetMetal { sketch: k, thickness: 2.0, bend_radius: 2.0, width: 30.0, k_factor: 0.44, op: Op::Join }); }
             }
             if ui.button("▣ Box").clicked() { self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], op: Op::Join }); }
             if ui.button("⛁ Cylinder").clicked() { self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, radius: 10.0, height: 30.0, op: Op::Join }); }

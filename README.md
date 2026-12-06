@@ -29,6 +29,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
   (green = fully constrained); conflicting constraints are refused. Reopen any sketch with ✎ Edit sketch.
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path with rounded bends (pipes; twist, end scale),
   loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole (click a face).
+- **Sheet metal**: bend an open line into a sheet (thickness, inside bend radius, width) with the flat-pattern length from a K-factor.
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
   flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),

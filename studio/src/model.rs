@@ -54,7 +54,11 @@ pub enum Feature {
     Pattern { count: u32, step: [f64; 3] },
     CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64 },
     Mirror { plane: PlaneSel },
+    /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
+    /// width (extruded from the sketch plane) and K-factor for the flat length.
+    SheetMetal { sketch: usize, thickness: f64, #[serde(default)] bend_radius: f64, width: f64, #[serde(default = "kfac")] k_factor: f64, #[serde(default)] op: Op },
 }
+fn kfac() -> f64 { 0.44 }
 fn full() -> f64 { 360.0 }
 fn one() -> f64 { 1.0 }
 fn yes() -> bool { true }
@@ -67,7 +71,7 @@ impl Feature {
             Feature::Box { .. } => "Box", Feature::Cylinder { .. } => "Cylinder", Feature::Sphere { .. } => "Sphere",
             Feature::Torus { .. } => "Torus", Feature::Hole { .. } => "Hole", Feature::Fillet { .. } => "Fillet",
             Feature::Chamfer { .. } => "Chamfer", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
-            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror",
+            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal",
         }
     }
 }
@@ -351,6 +355,15 @@ fn bent_path(p: &[[f64; 3]], r: f64) -> Result<Vec<solidcraft_kernel::PathSeg>, 
     Ok(out)
 }
 
+/// The cross-section and flat length of sheet metal feature `i`.
+fn sheet_of(items: &[Item], i: usize) -> Result<(Plane, Shape2, f64), String> {
+    let Feature::SheetMetal { sketch, thickness, bend_radius, k_factor, .. } = &items[i].f else { return Err("not sheet metal".into()) };
+    let Some(Feature::Sketch { plane, offset, shapes, .. }) = items.get(*sketch).filter(|_| *sketch < i).map(|it| &it.f) else { return Err(format!("feature {} is not an earlier sketch", sketch + 1)) };
+    let line = shapes.iter().find(|s| matches!(s, Shape2::Poly { closed: false, .. })).ok_or("sheet metal needs an open line in its sketch (Line tool, Enter to finish)")?;
+    let (prof, flat) = crate::geom2::sheet_profile(line, *thickness, *bend_radius, *k_factor)?;
+    Ok((plane_of(*plane, *offset), prof, flat))
+}
+
 fn need(b: &Option<Body>) -> Result<&Body, String> { b.as_ref().ok_or_else(|| "needs a solid first".to_string()) }
 
 fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
@@ -361,7 +374,7 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         }
     };
     Ok(match &items[i].f {
-        Feature::Sketch { shapes, .. } => { regions(shapes)?; body }
+        Feature::Sketch { shapes, .. } => { if shapes.iter().any(|s| !matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })) { regions(shapes)?; } body }
         Feature::Extrude { sketch: k, distance, symmetric, op } => {
             let (pl, rg) = sketch(*k)?;
             if distance.abs() < 1e-6 { return Err("distance is zero".into()); }
@@ -434,6 +447,12 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
                 v.push(solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)?);
             }
             Some(join_all(v)?)
+        }
+        Feature::SheetMetal { width, op, .. } => {
+            let (pl, prof, _) = sheet_of(items, i)?;
+            if width.abs() < 1e-6 { return Err("width is zero".into()); }
+            let (s, e) = if *width > 0.0 { (0.0, *width) } else { (*width, 0.0) };
+            combine(body, join_all(solidcraft_kernel::extrude(&pl, &regions(&[prof])?, s, e).map_err(ke)?)?, *op)?
         }
         Feature::Mirror { plane } => {
             let b = need(&body)?;
@@ -555,7 +574,7 @@ impl Doc {
                 self.items.remove(index);
                 for it in &mut self.items {
                     match &mut it.f {
-                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } => {
+                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => {
                             if *sketch > index { *sketch -= 1; }
                         }
                         Feature::Loft { sketches, .. } => { for s in sketches.iter_mut() { if *s > index { *s -= 1; } } }
@@ -705,7 +724,8 @@ impl Doc {
         json!({
             "features": self.items.iter().enumerate().map(|(i, it)| {
                 let dof = match &it.f { Feature::Sketch { shapes, constraints, .. } => crate::sketch::solve(&mut shapes.clone(), constraints).ok().map(|s| s.dof), _ => None };
-                json!({"index": i, "feature": it, "dof": dof, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone())})
+                let flat = matches!(it.f, Feature::SheetMetal { .. }).then(|| sheet_of(&self.items, i).ok().map(|x| (x.2 * 1000.0).round() / 1000.0)).flatten();
+                json!({"index": i, "feature": it, "dof": dof, "flat_length_mm": flat, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone())})
             }).collect::<Vec<_>>(),
             "material": self.material,
             "volume_mm3": (self.volume * 1000.0).round() / 1000.0,

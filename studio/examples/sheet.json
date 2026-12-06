@@ -1,0 +1,4 @@
+[
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XZ", "shapes": [{"shape": "Poly", "pts": [[0, 30], [0, 0], [50, 0], [50, 20]], "closed": false}]}},
+  {"cmd": "add", "feature": {"type": "SheetMetal", "sketch": 0, "thickness": 2, "bend_radius": 3, "width": 40}}
+]
