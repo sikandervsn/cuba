@@ -43,8 +43,12 @@ pub enum Feature {
     Loft { sketches: Vec<usize>, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a helix (springs, threads).
     Coil { sketch: usize, #[serde(default)] origin: [f64; 3], #[serde(default)] axis: Axis, pitch: f64, turns: f64, #[serde(default)] op: Op },
-    Box { corner: [f64; 3], size: [f64; 3], #[serde(default)] op: Op },
-    Cylinder { base: [f64; 3], #[serde(default)] axis: Axis, radius: f64, height: f64, #[serde(default)] op: Op },
+    /// Box from `corner` by `size`, then turned by `rot` (degrees about X, then Y, then Z) around `corner`.
+    Box { corner: [f64; 3], size: [f64; 3], #[serde(default, skip_serializing_if = "zero3")] rot: [f64; 3], #[serde(default)] op: Op },
+    /// Cylinder from `base` along `axis`, or along any direction `dir` when given.
+    Cylinder { base: [f64; 3], #[serde(default)] axis: Axis, #[serde(default, skip_serializing_if = "Option::is_none")] dir: Option<[f64; 3]>, radius: f64, height: f64, #[serde(default)] op: Op },
+    /// Move the whole part so far: turn by `rot` (degrees about X, then Y, then Z, around the origin), then shift by `at`.
+    Move { #[serde(default)] at: [f64; 3], #[serde(default)] rot: [f64; 3] },
     Sphere { center: [f64; 3], radius: f64, #[serde(default)] op: Op },
     Torus { center: [f64; 3], major: f64, minor: f64, #[serde(default)] op: Op },
     /// Hole drilled from `at` against `axis`; `thread` (M2..M24) sets the tap drill size; `kind` adds a counterbore/countersink.
@@ -90,7 +94,7 @@ impl Feature {
             Feature::Box { .. } => "Box", Feature::Cylinder { .. } => "Cylinder", Feature::Sphere { .. } => "Sphere",
             Feature::Torus { .. } => "Torus", Feature::Hole { .. } => "Hole", Feature::Fillet { .. } => "Fillet",
             Feature::Chamfer { .. } => "Chamfer", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
-            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import", Feature::PushPull { .. } => "Push/pull", Feature::Draft { .. } => "Draft", Feature::DeleteFace { .. } => "Delete face", Feature::Split { .. } => "Split",
+            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import", Feature::PushPull { .. } => "Push/pull", Feature::Draft { .. } => "Draft", Feature::DeleteFace { .. } => "Delete face", Feature::Split { .. } => "Split", Feature::Move { .. } => "Move",
         }
     }
 }
@@ -190,6 +194,14 @@ pub struct Doc {
     pub sim_range: (f64, f64, String),
     undo: Vec<Snap>,
     redo: Vec<Snap>,
+    /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
+    /// an edit replays only from the first changed feature.
+    steps: Vec<(u64, Option<Body>, bool)>,
+    /// Batch mode (scripts): skip meshing and measuring between commands; `refresh` catches up.
+    pub defer: bool,
+    /// Batched booleans allowed (switched off for a replay after a failure, so results never get worse).
+    no_batch: bool,
+    stale: bool,
 }
 
 pub fn density(material: &str) -> f64 {
@@ -427,11 +439,16 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
             let r = rg.into_iter().next().ok_or("empty sketch")?;
             combine(body, solidcraft_kernel::sweep_helix(&pl, &r, v3(*origin), axis_v(*axis), *pitch, *turns).map_err(ke)?, *op)?
         }
-        Feature::Box { corner, size, op } => {
-            let b = [corner[0] + size[0], corner[1] + size[1], corner[2] + size[2]];
-            combine(body, solidcraft_kernel::box_solid(v3(*corner), v3(b)).map_err(ke)?, *op)?
+        Feature::Box { corner, size, rot, op } => {
+            let s = solidcraft_kernel::box_solid(Vec3::new(0.0, 0.0, 0.0), v3(*size)).map_err(ke)?;
+            let s = solidcraft_kernel::transform_matrix(&s, asm::kernel(&asm::matrix(*corner, rot.map(f64::to_radians)))).map_err(ke)?;
+            combine(body, s, *op)?
         }
-        Feature::Cylinder { base, axis, radius, height, op } => combine(body, solidcraft_kernel::cylinder(v3(*base), axis_v(*axis), *radius, *height).map_err(ke)?, *op)?,
+        Feature::Cylinder { base, axis, dir, radius, height, op } => {
+            let d = match dir { Some(d) => { let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(); if l < 1e-12 { return Err("cylinder dir is zero".into()); } Vec3::new(d[0] / l, d[1] / l, d[2] / l) } None => axis_v(*axis) };
+            combine(body, solidcraft_kernel::cylinder(v3(*base), d, *radius, *height).map_err(ke)?, *op)?
+        }
+        Feature::Move { at, rot } => Some(solidcraft_kernel::transform_matrix(need(&body)?, asm::kernel(&asm::matrix(*at, rot.map(f64::to_radians)))).map_err(ke)?),
         Feature::Sphere { center, radius, op } => combine(body, solidcraft_kernel::sphere(v3(*center), *radius).map_err(ke)?, *op)?,
         Feature::Torus { center, major, minor, op } => combine(body, solidcraft_kernel::torus(v3(*center), *major, *minor).map_err(ke)?, *op)?,
         Feature::Hole { at, axis, diameter, depth, kind, thread } => {
@@ -571,6 +588,7 @@ impl Doc {
     fn switch(&mut self, i: usize) {
         self.sync();
         if i == self.active || i >= self.parts.len() { return; }
+        self.refresh();
         let old = self.active;
         self.cache.resize_with(self.parts.len(), Default::default);
         self.cache[old] = PartCache {
@@ -861,6 +879,7 @@ impl Doc {
     /// Rebuild the edited part, any other part whose features changed, then re-solve the mates.
     pub fn rebuild(&mut self) {
         self.rebuild_part();
+        if !self.mates.is_empty() { self.refresh(); }
         self.sync();
         self.cache.resize_with(self.parts.len(), Default::default);
         for i in 0..self.parts.len() {
@@ -881,16 +900,98 @@ impl Doc {
 
     /// Replay the edited part's history through the kernel; stop at the first failing feature.
     fn rebuild_part(&mut self) {
+        if self.defer { self.stale = true; self.status = format!("{} features", self.items.len()); return; }
+        self.replay();
+        self.stale = false;
+        self.derive();
+    }
+
+    /// Apply the history to the kernel, reusing the stored solid of the unchanged prefix.
+    fn replay(&mut self) {
+        use std::hash::{Hash, Hasher};
         self.fail = None;
-        let mut body: Option<Body> = None;
-        for i in 0..self.items.len() {
-            if self.items[i].off { continue; }
-            match apply(&self.items, i, body.clone()) {
-                Ok(b) => body = b,
-                Err(e) => { self.fail = Some((i, e)); break; }
+        let mut h = 0u64;
+        let hs: Vec<u64> = self.items.iter().map(|it| {
+            let mut s = std::collections::hash_map::DefaultHasher::new();
+            h.hash(&mut s);
+            serde_json::to_string(it).unwrap_or_default().hash(&mut s);
+            h = s.finish();
+            h
+        }).collect();
+        let mut keep = self.steps.iter().zip(&hs).take_while(|(st, h)| st.0 == **h).count();
+        while keep > 0 && !self.steps[keep - 1].2 { keep -= 1; } // resume only from a stored solid
+        self.steps.truncate(keep);
+        let mut body: Option<Body> = if keep > 0 { self.steps[keep - 1].1.clone() } else { None };
+        let n = self.items.len();
+        let mut i = keep;
+        while i < n {
+            let t0 = std::time::Instant::now();
+            // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
+            // but the complex body is processed once instead of once per tool.
+            if let Some(end) = body.as_ref().and_then(|b| self.group(i, b)).map(|(end, b)| { body = Some(b); end }) {
+                if prof() { eprintln!("[prof] group #{i}..#{} {:>8.1} ms", end - 1, t0.elapsed().as_secs_f64() * 1e3); }
+                for k in i..end { self.steps.push((hs[k], if k + 1 == end { body.clone() } else { None }, k + 1 == end)); }
+                i = end;
+                continue;
             }
+            if !self.items[i].off {
+                let res = apply(&self.items, i, body.clone());
+                if prof() { eprintln!("[prof] apply #{i:<3} {:<16} {:>8.1} ms", self.items[i].f.name(), t0.elapsed().as_secs_f64() * 1e3); }
+                match res {
+                    Ok(b) => body = b,
+                    Err(e) => { self.fail = Some((i, e)); break; }
+                }
+            }
+            self.steps.push((hs[i], body.clone(), true));
+            i += 1;
         }
         self.body = body;
+        if self.fail.is_some() && !self.no_batch && self.steps.iter().any(|s| !s.2) {
+            // Something failed after a batched step: replay this part one feature at a time.
+            self.no_batch = true;
+            self.steps.clear();
+            self.replay();
+            self.no_batch = false;
+        }
+    }
+
+    /// Features i.. that form one batched boolean (two or more tools with the same Join/Cut, sketches in between):
+    /// the end index and the result. None = not batchable here, or it failed (replay one by one for the exact error).
+    fn group(&self, i: usize, body: &Body) -> Option<(usize, Body)> {
+        if self.no_batch { return None; }
+        let op = tool_op(&self.items[i].f).filter(|o| *o == Op::Cut)?;
+        if self.items[i].off { return None; }
+        let mut members = Vec::new();
+        let mut j = i;
+        while j < self.items.len() {
+            let it = &self.items[j];
+            if it.off || matches!(it.f, Feature::Sketch { .. }) { j += 1; continue; }
+            if tool_op(&it.f) != Some(op) { break; }
+            members.push(j);
+            j += 1;
+        }
+        if members.len() < 2 { return None; }
+        let end = members[members.len() - 1] + 1;
+        for k in i..end { if matches!(self.items[k].f, Feature::Sketch { .. }) && !self.items[k].off && apply(&self.items, k, None).is_err() { return None; } }
+        let mut tmp = self.items.clone();
+        let mut tools = Vec::with_capacity(members.len());
+        for &m in &members {
+            set_op(&mut tmp[m].f, Op::Join);
+            match apply(&tmp, m, None) { Ok(Some(t)) => tools.push(t), r => { if prof() { eprintln!("[prof] group #{i}: tool #{m} {:?}", r.err()); } return None; } }
+        }
+        let tool = match join_all(tools) { Ok(t) => t, Err(e) => { if prof() { eprintln!("[prof] group #{i}: union {e}"); } return None; } };
+        match combine(Some(body.clone()), tool, op) { Ok(Some(b)) => Some((end, b)), r => { if prof() { eprintln!("[prof] group #{i}: boolean {:?}", r.err()); } None } }
+    }
+
+    /// Mesh, edges, volume and box of the edited part (skipped in batch mode until needed).
+    pub fn refresh(&mut self) {
+        if self.stale { self.stale = false; self.replay(); self.derive(); }
+    }
+
+    fn derive(&mut self) {
+        let t0 = std::time::Instant::now();
+        let mut lap = |what: &str, t: &mut std::time::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = std::time::Instant::now(); };
+        let mut t = t0;
         self.mesh = TriMesh::default();
         self.edges.clear();
         self.edge_mids.clear();
@@ -898,23 +999,31 @@ impl Doc {
         self.volume = 0.0;
         self.bbox = [[0.0; 3]; 2];
         if let Some(b) = &self.body {
+            lap("start", &mut t);
+            // Exact volume is the slowest query: run it on its own thread while we mesh.
+            let vb = b.clone();
+            let vol = std::thread::spawn(move || vb.volume_at(0.01).unwrap_or(0.0));
             if let Ok(m) = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }) {
                 self.mesh.pos = m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect();
                 self.mesh.tris = m.triangles.clone();
                 self.mesh.tri_face = m.tri_face.clone();
             }
+            lap("mesh", &mut t);
             if let Ok(es) = b.edges(0.05) {
                 for e in es {
                     self.edges.push(e.points.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect());
                     self.edge_mids.push([e.mid.x, e.mid.y, e.mid.z]);
                 }
             }
+            lap("edges", &mut t);
             if let Ok(fs) = b.faces(0.05) {
                 let mut pts = vec![[0.0; 3]; fs.len()];
                 for f in fs { if let Some(p) = pts.get_mut(f.index) { *p = [f.centroid.x, f.centroid.y, f.centroid.z]; } }
                 self.face_pts = pts;
             }
-            self.volume = b.volume_at(0.01).unwrap_or(0.0);
+            lap("faces", &mut t);
+            self.volume = vol.join().unwrap_or(0.0);
+            lap("volume", &mut t);
             let mut lo = [f64::MAX; 3];
             let mut hi = [f64::MIN; 3];
             for p in &self.mesh.pos { for k in 0..3 { lo[k] = lo[k].min(p[k] as f64); hi[k] = hi[k].max(p[k] as f64); } }
@@ -1030,6 +1139,26 @@ pub fn solve_feature(f: &mut Feature) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The Join/Cut/Intersect of a feature that adds a stand-alone tool shape (not one made from the body).
+fn tool_op(f: &Feature) -> Option<Op> {
+    match f {
+        Feature::Extrude { op, .. } | Feature::Revolve { op, .. } | Feature::Sweep { op, .. } | Feature::Loft { op, .. } | Feature::Coil { op, .. }
+        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } => Some(*op),
+        _ => None,
+    }
+}
+fn set_op(f: &mut Feature, o: Op) {
+    match f {
+        Feature::Extrude { op, .. } | Feature::Revolve { op, .. } | Feature::Sweep { op, .. } | Feature::Loft { op, .. } | Feature::Coil { op, .. }
+        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } => *op = o,
+        _ => {}
+    }
+}
+
+fn prof() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var_os("CUBA_PROFILE").is_some()) }
+
+fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
 
 fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
 

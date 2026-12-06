@@ -27,7 +27,7 @@ slot/rect ends i=0,1), a line ref l=[shape,j] (Poly side j from vertex j to j+1;
 the solver moves geometry minimally to satisfy them (shapes inside others become holes); Extrude{sketch: feature index, distance, symmetric, op: Join|Cut|Intersect}; Revolve{sketch, axis_x, angle_deg, op}; \
 Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, bend (corner radius, 0 = sharp), twist_deg, scale (end size factor), op}; Loft{sketches:[indices], op}; \
 Coil{sketch, origin, axis, pitch, turns, op} (helix sweep: springs, threads); \
-Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth, thread: M2..M24 (tap drill size), kind:{style: Simple | Counterbore{head_d,head_depth} | Countersink{head_d,angle_deg}}}; \
+Box{corner,size,rot:[rx,ry,rz] degrees about X then Y then Z around corner (optional),op}; Cylinder{base,axis: X|Y|Z,dir:[x,y,z] (optional, any direction),radius,height,op}; Move{at:[dx,dy,dz],rot:[rx,ry,rz]} (turn the part so far about the origin, then shift); Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth, thread: M2..M24 (tap drill size), kind:{style: Simple | Counterbore{head_d,head_depth} | Countersink{head_d,angle_deg}}}; \
 Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \
 Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}; PushPull{faces:[points on faces], distance}; Draft{faces, angle_deg, pull: X|Y|Z, neutral (plane height along pull)}; DeleteFace{faces}; Split{plane, offset, flip} (keep one side); Import{path of .step/.stp/.igs/.iges, op}; SheetMetal{sketch (with an open Poly line = the sheet middle), thickness, bend_radius (inside), width, k_factor (default 0.44), op} (info gives flat_length_mm). \
 Assemblies: feature commands edit the active part. add_part{name} (new part, becomes active) | select_part{index} | \
@@ -37,12 +37,24 @@ Mates (\"mate\"): Planar{a,fa,b,fb,offset,flip} (flat faces touch, gap offset; f
 a,b = part indices, fa,fb = a point on the face in that part's own coordinates. The solver moves unfixed parts minimally; info reports mates_ok and assembly_dof. \
 export_stl/export_step write every visible part, placed. Units mm, degrees.";
 
-fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
+pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     let list: Vec<Command> = serde_json::from_value(if cmds.is_array() { cmds } else { json!([cmds]) }).map_err(|e| e.to_string())?;
     let mut last = doc.info();
+    let mut stale_result = false;
+    // Modelling commands run in batch mode (no meshing between them); anything that reads
+    // the model (info, export, simulate, measure...) first brings the mesh up to date.
     for c in list {
-        last = doc.run(c)?;
+        let modelling = matches!(c, Command::Add { .. } | Command::Edit { .. } | Command::Delete { .. } | Command::Suppress { .. } | Command::Material { .. }
+            | Command::AddPart { .. } | Command::SelectPart { .. } | Command::SetPart { .. } | Command::CopyPart { .. } | Command::DeletePart { .. } | Command::Undo | Command::Redo | Command::New);
+        doc.defer = modelling;
+        if !modelling { doc.refresh(); }
+        let r = doc.run(c);
+        doc.defer = false;
+        last = r?;
+        stale_result = modelling;
     }
+    doc.refresh();
+    if stale_result { last = doc.info(); }
     Ok(last)
 }
 

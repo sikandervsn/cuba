@@ -16,6 +16,7 @@ Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba Studio + s
 ## Cuba Studio
 ```bash
 cd studio && cargo build --release   # target/release/cuba-studio(.exe); put cuba(.exe) beside it for Simulate
+# while developing: cargo build --profile fast  (full-speed code, rebuilds in seconds)
 cuba-studio                          # open the window
 cuba-studio run examples/bracket.json  # headless: JSON list of commands
 cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp add cuba-studio -- cuba-studio mcp)
@@ -31,16 +32,18 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path with rounded bends (pipes; twist, end scale),
   loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole wizard (click a face; plain, tapped M2–M24 with drill sizes, counterbore, countersink).
 - **Sheet metal**: bend an open line into a sheet (thickness, inside bend radius, width) with the flat-pattern length from a K-factor.
+- **Primitives and transforms**: box (optionally turned to any angle), cylinder along X/Y/Z or any direction, sphere, torus; Move turns/shifts the whole part so far (build one arm, pattern it, swing it into place).
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), push/pull faces, draft, delete face (defeature), split with a plane, linear/circular pattern, mirror.
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
   flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),
   hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
-- **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
+- **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y). The solid after every step is cached, so editing a late step replays only from there; scripts replay once at the end and batch consecutive cuts into one boolean; the exact volume runs on its own thread while the part is meshed. Big designs open in the background.
 - **Files**: `.cuba` (JSON), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Section view**: cut the model open along X, Y or Z with a slider; cut faces show red inside.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
+- **Real-world test**: `examples/interceptor_drone.json` rebuilds a 4-part bayonet-locked drone frame (237 commands: ogive nose, battery rails, trussed arm hub with motor pads, skirt) in about 16 s; every part matches the reference STLs within 0.25 % of volume with identical bounding boxes.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
 - Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.

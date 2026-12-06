@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 pub fn run(open: Option<String>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba Studio"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba Studio").with_maximized(true),
         ..Default::default()
     };
     eframe::run_native("Cuba Studio", opts, Box::new(move |cc| {
@@ -17,7 +17,7 @@ pub fn run(open: Option<String>) -> Result<(), String> {
         system_fonts(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
         let mut app = App::new();
-        if let Some(p) = open { app.open(p); }
+        if let Some(p) = open { app.open(p, &cc.egui_ctx); }
         Ok(Box::new(app))
     })).map_err(|e| e.to_string())
 }
@@ -82,7 +82,7 @@ fn ficon(f: &Feature) -> &'static str {
         Feature::Coil { .. } => "➰", Feature::Box { .. } => "▣", Feature::Cylinder { .. } => "⛁", Feature::Sphere { .. } => "●", Feature::Torus { .. } => "◎",
         Feature::Hole { .. } => "⊙", Feature::Fillet { .. } => "◜", Feature::Chamfer { .. } => "◸", Feature::Shell { .. } => "☐", Feature::Pattern { .. } => "⋯",
         Feature::CircularPattern { .. } => "✲", Feature::Mirror { .. } => "⇋", Feature::SheetMetal { .. } => "⌐", Feature::Import { .. } => "⇪",
-        Feature::PushPull { .. } => "⇕", Feature::Draft { .. } => "⟋", Feature::DeleteFace { .. } => "⌫", Feature::Split { .. } => "✂",
+        Feature::PushPull { .. } => "⇕", Feature::Draft { .. } => "⟋", Feature::DeleteFace { .. } => "⌫", Feature::Split { .. } => "✂", Feature::Move { .. } => "✥",
     }
 }
 
@@ -185,6 +185,7 @@ struct App {
     offset_d: f64,
     meas: Vec<[f64; 3]>,
     sim_pic: bool,
+    loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, std::time::Instant)>,
     sim_rx: Option<(std::sync::mpsc::Receiver<std::io::Result<std::process::Output>>, Value)>,
     rib: Rib,
     path: Option<String>,
@@ -417,8 +418,9 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
-        Feature::Box { corner, size, op } => vec3(ui, "Corner", corner) | vec3(ui, "Size", size) | op_ui(ui, op),
-        Feature::Cylinder { base, axis, radius, height, op } => vec3(ui, "Base", base) | axis_ui(ui, axis) | num(ui, "Radius", radius) | num(ui, "Height", height) | op_ui(ui, op),
+        Feature::Box { corner, size, rot, op } => vec3(ui, "Corner", corner) | vec3(ui, "Size", size) | vec3(ui, "Turn °", rot) | op_ui(ui, op),
+        Feature::Cylinder { base, axis, dir, radius, height, op } => vec3(ui, "Base", base) | (if let Some(d) = dir { vec3(ui, "Direction", d) } else { axis_ui(ui, axis) }) | num(ui, "Radius", radius) | num(ui, "Height", height) | op_ui(ui, op),
+        Feature::Move { at, rot } => vec3(ui, "Shift mm", at) | vec3(ui, "Turn °", rot),
         Feature::Sphere { center, radius, op } => vec3(ui, "Center", center) | num(ui, "Radius", radius) | op_ui(ui, op),
         Feature::Torus { center, major, minor, op } => vec3(ui, "Center", center) | num(ui, "Major R", major) | num(ui, "Minor r", minor) | op_ui(ui, op),
         Feature::Hole { at, axis, diameter, depth, kind, thread } => {
@@ -487,7 +489,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, sim_rx: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, sim_rx: None, loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(),
         }
     }
 
@@ -872,7 +874,7 @@ impl App {
             ui.add_space(8.0);
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
                 if ui.button("🗋  New").clicked() { self.exec(Command::New); self.selected = None; self.path = None; ui.close(); }
-                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("Cuba design or script", &["cuba", "json"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p); } ui.close(); }
+                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("Cuba design or script", &["cuba", "json"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p, ui.ctx()); } ui.close(); }
                 if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.save(false); ui.close(); }
                 if ui.button("💾  Save as…").clicked() { self.save(true); ui.close(); }
                 ui.separator();
@@ -929,18 +931,53 @@ impl App {
     }
 
     /// Open a .cuba design, or run a JSON command script (like the examples) on a new design.
-    fn open(&mut self, p: String) {
-        let script = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
-        if let Some(v) = script {
-            self.exec(Command::New);
-            match serde_json::from_value::<Vec<Command>>(v) {
-                Ok(list) => { for c in list { if !matches!(c, Command::Save { .. } | Command::ExportStl { .. } | Command::ExportStep { .. } | Command::Export3mf { .. } | Command::ExportDrawing { .. }) { self.exec(c); } } self.path = None; }
-                Err(e) => self.error = format!("not a Cuba script: {e}"),
+    /// Open a .cuba design, or run a JSON command script (like the examples), on a background thread:
+    /// big designs take a while to build and the window stays responsive meanwhile.
+    fn open(&mut self, p: String, ctx: &egui::Context) {
+        if self.loading.is_some() { return; }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let c = ctx.clone();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let mut d = Doc::new();
+            let script = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
+            let r = match script {
+                Some(Value::Array(list)) => {
+                    let keep: Vec<Value> = list.into_iter().filter(|c| !matches!(c["cmd"].as_str(), Some("save" | "export_stl" | "export_step" | "export3mf" | "export_drawing"))).collect();
+                    crate::run_all(&mut d, Value::Array(keep)).map(|_| None).map_err(|e| format!("script stopped: {e}"))
+                }
+                _ => d.run(Command::Load { path: path.clone() }).map(|_| Some(path)),
+            };
+            let _ = tx.send((d, r));
+            c.request_repaint();
+        });
+        let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p);
+        self.loading = Some((rx, name, std::time::Instant::now()));
+    }
+
+    fn load_poll(&mut self, ctx: &egui::Context) {
+        let Some((rx, name, t0)) = &self.loading else { return };
+        match rx.try_recv() {
+            Ok((d, r)) => {
+                self.doc = d;
+                match r { Ok(p) => { self.path = p; self.error.clear(); } Err(e) => self.error = e }
+                self.loading = None;
+                self.selected = None; self.tool = Tool::Select; self.picked.clear(); self.sim_tex = None;
+                self.set_rib(if self.doc.assembly() { Rib::Assemble } else { Rib::Solid });
+                self.fit();
             }
-        } else { self.exec(Command::Load { path: p.clone() }); if self.error.is_empty() { self.path = Some(p); } }
-        self.selected = None; self.tool = Tool::Select;
-        self.set_rib(if self.doc.assembly() { Rib::Assemble } else { Rib::Solid });
-        self.fit();
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let secs = t0.elapsed().as_secs();
+                egui::Area::new(egui::Id::NULL.with("loading")).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).inner_margin(16).show(ui, |ui| {
+                        ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new(format!("Opening {name}…")).size(16.0).strong()); });
+                        ui.label(format!("Building every feature of every part ({secs} s)"));
+                    });
+                });
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+            Err(_) => { self.loading = None; self.error = "opening stopped unexpectedly".into(); }
+        }
     }
 
     fn save(&mut self, ask: bool) {
@@ -1120,8 +1157,8 @@ impl App {
             if tbtn(ui, false, has, "⌐", "Sheet metal", "Bend an open line (Line tool, Enter) into a sheet; shows the flat length") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::SheetMetal { sketch: k, thickness: 2.0, bend_radius: 2.0, width: 30.0, k_factor: 0.44, op: Op::Join }); } }
         });
         group(ui, "PRIMITIVES", |ui| {
-            if tbtn(ui, false, true, "▣", "Box", "Add a box") { self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], op: Op::Join }); }
-            if tbtn(ui, false, true, "⛁", "Cylinder", "Add a cylinder") { self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, radius: 10.0, height: 30.0, op: Op::Join }); }
+            if tbtn(ui, false, true, "▣", "Box", "Add a box") { self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], rot: [0.0; 3], op: Op::Join }); }
+            if tbtn(ui, false, true, "⛁", "Cylinder", "Add a cylinder") { self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, dir: None, radius: 10.0, height: 30.0, op: Op::Join }); }
             if tbtn(ui, false, true, "●", "Sphere", "Add a sphere") { self.add(Feature::Sphere { center: [0.0; 3], radius: 15.0, op: Op::Join }); }
             if tbtn(ui, false, true, "◎", "Torus", "Add a ring") { self.add(Feature::Torus { center: [0.0; 3], major: 20.0, minor: 5.0, op: Op::Join }); }
         });
@@ -1163,6 +1200,7 @@ impl App {
             if tbtn(ui, false, solid, "⋯", "Linear", "Copy the part in a row") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0] }); }
             if tbtn(ui, false, solid, "✲", "Circular", "Copy the part around an axis") { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0 }); }
             if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the part across a plane") { self.add(Feature::Mirror { plane: PlaneSel::YZ }); }
+            if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0, 0.0, 45.0] }); }
         });
         if matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) {
             let n = self.picked.len();
@@ -1781,6 +1819,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.sim_poll(&ui.ctx().clone());
+        self.load_poll(&ui.ctx().clone());
         let typing = ui.ctx().egui_wants_keyboard_input();
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }

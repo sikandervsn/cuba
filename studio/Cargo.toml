@@ -23,8 +23,20 @@ rfd = { version = "0.17", optional = true }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"], optional = true }
 
 [profile.release]
-opt-level = "z"
+# "s" keeps loop vectorisation: ~3x faster geometry than "z" and still under 50 MB.
+opt-level = "s"
 lto = "fat"
-codegen-units = 1
+codegen-units = 16
 panic = "abort"
 strip = true
+
+# Day-to-day builds: full-speed code, compiles in parallel and incrementally (cargo build --profile fast).
+[profile.fast]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+panic = "unwind"
+
