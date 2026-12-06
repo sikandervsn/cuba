@@ -1,7 +1,7 @@
 //! The window: egui on OpenGL (glow). The model is CPU-projected and flat-shaded, with a small
 //! software depth buffer for hidden edges and picking, so it runs on weak integrated GPUs.
 
-use crate::model::{plane_of, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, MATERIALS};
+use crate::model::{plane_of, HoleKind, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, MATERIALS};
 use crate::sketch::{self as sk, Con};
 use crate::geom2;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
@@ -70,6 +70,8 @@ struct App {
     meas: Vec<[f64; 3]>,
     sim_pic: bool,
     face_op: u8,
+    hole_kind: HoleKind,
+    hole_thread: String,
     interf: Option<Value>,
 }
 
@@ -205,6 +207,30 @@ fn shape_ui(ui: &mut egui::Ui, s: &mut Shape2) -> bool {
     }
 }
 
+fn thread_ui(ui: &mut egui::Ui, t: &mut String) -> bool {
+    let before = t.clone();
+    egui::ComboBox::from_id_salt(ui.next_auto_id()).selected_text(if t.is_empty() { "Plain hole".to_string() } else { format!("Tapped {t}") }).show_ui(ui, |ui| {
+        ui.selectable_value(t, String::new(), "Plain hole");
+        for (n, d) in crate::model::THREADS { ui.selectable_value(t, n.to_string(), format!("{n} (drill {d})")); }
+    });
+    *t != before
+}
+
+fn hole_kind_ui(ui: &mut egui::Ui, k: &mut HoleKind) -> bool {
+    let before = k.clone();
+    let names = ["Simple", "Counterbore", "Countersink"];
+    let cur = match k { HoleKind::Simple => 0, HoleKind::Counterbore { .. } => 1, HoleKind::Countersink { .. } => 2 };
+    let mut sel = cur;
+    egui::ComboBox::from_id_salt(ui.next_auto_id()).selected_text(names[cur]).show_ui(ui, |ui| { for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut sel, i, *n); } });
+    if sel != cur { *k = match sel { 1 => HoleKind::Counterbore { head_d: 11.0, head_depth: 6.0 }, 2 => HoleKind::Countersink { head_d: 12.0, angle_deg: 90.0 }, _ => HoleKind::Simple }; }
+    match k {
+        HoleKind::Counterbore { head_d, head_depth } => { num(ui, "Head Ø", head_d); num(ui, "Head depth", head_depth); }
+        HoleKind::Countersink { head_d, angle_deg } => { num(ui, "Head Ø", head_d); num(ui, "Angle °", angle_deg); }
+        HoleKind::Simple => {}
+    }
+    *k != before
+}
+
 fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
     match f {
         Feature::Sketch { plane, offset, shapes, .. } => {
@@ -275,7 +301,11 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Cylinder { base, axis, radius, height, op } => vec3(ui, "Base", base) | axis_ui(ui, axis) | num(ui, "Radius", radius) | num(ui, "Height", height) | op_ui(ui, op),
         Feature::Sphere { center, radius, op } => vec3(ui, "Center", center) | num(ui, "Radius", radius) | op_ui(ui, op),
         Feature::Torus { center, major, minor, op } => vec3(ui, "Center", center) | num(ui, "Major R", major) | num(ui, "Minor r", minor) | op_ui(ui, op),
-        Feature::Hole { at, axis, diameter, depth } => vec3(ui, "Top point", at) | axis_ui(ui, axis) | num(ui, "Diameter", diameter) | num(ui, "Depth", depth),
+        Feature::Hole { at, axis, diameter, depth, kind, thread } => {
+            let mut c = vec3(ui, "Top point", at) | axis_ui(ui, axis) | thread_ui(ui, thread);
+            if thread.is_empty() { c |= num(ui, "Diameter", diameter); }
+            c | num(ui, "Depth", depth) | hole_kind_ui(ui, kind)
+        }
         Feature::Fillet { radius, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
         Feature::Chamfer { distance, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Distance", distance) }
         Feature::SheetMetal { sketch, thickness, bend_radius, width, k_factor, op } => {
@@ -337,7 +367,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, face_op: 0,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, face_op: 0, hole_kind: HoleKind::Simple, hole_thread: String::new(),
         }
     }
 
@@ -888,7 +918,11 @@ impl App {
             if ui.button("● Sphere").clicked() { self.add(Feature::Sphere { center: [0.0; 3], radius: 15.0, op: Op::Join }); }
             if ui.button("◎ Torus").clicked() { self.add(Feature::Torus { center: [0.0; 3], major: 20.0, minor: 5.0, op: Op::Join }); }
             if ui.selectable_label(self.tool == Tool::Hole, "⊙ Hole").on_hover_text("Click a face to drill a hole").clicked() { self.tool = Tool::Hole; }
-            if self.tool == Tool::Hole { ui.add(egui::DragValue::new(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+            if self.tool == Tool::Hole {
+                thread_ui(ui, &mut self.hole_thread);
+                if self.hole_thread.is_empty() { ui.add(egui::DragValue::new(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+                hole_kind_ui(ui, &mut self.hole_kind);
+            }
             ui.separator();
             ui.label(RichText::new("MODIFY").small().weak());
             for (t, n) in [(Tool::PickEdges(true), "◜ Fillet"), (Tool::PickEdges(false), "◸ Chamfer")] {
@@ -1217,11 +1251,11 @@ impl App {
                                 let hit = hit.map(|x| (x * 10.0).round() / 10.0);
                                 let size = (0..3).map(|k| self.doc.bbox[1][k] - self.doc.bbox[0][k]).fold(0.0, f64::max);
                                 if sgn > 0.0 {
-                                    self.add(Feature::Hole { at: hit, axis: ax, diameter: self.hole_d, depth: size });
+                                    self.add(Feature::Hole { at: hit, axis: ax, diameter: self.hole_d, depth: size, kind: self.hole_kind.clone(), thread: self.hole_thread.clone() });
                                 } else {
                                     let a3 = match ax { Axis::X => [1.0, 0.0, 0.0], Axis::Y => [0.0, 1.0, 0.0], Axis::Z => [0.0, 0.0, 1.0] };
                                     let top = [hit[0] + a3[0] * size, hit[1] + a3[1] * size, hit[2] + a3[2] * size];
-                                    self.add(Feature::Hole { at: top, axis: ax, diameter: self.hole_d, depth: size });
+                                    self.add(Feature::Hole { at: top, axis: ax, diameter: self.hole_d, depth: size, kind: self.hole_kind.clone(), thread: self.hole_thread.clone() });
                                 }
                                 self.tool = Tool::Select;
                             }

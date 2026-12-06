@@ -28,7 +28,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
   Levenberg–Marquardt solver: drag points and the sketch keeps its constraints; live degrees-of-freedom count
   (green = fully constrained); conflicting constraints are refused. Reopen any sketch with ✎ Edit sketch.
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path with rounded bends (pipes; twist, end scale),
-  loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole (click a face).
+  loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole wizard (click a face; plain, tapped M2–M24 with drill sizes, counterbore, countersink).
 - **Sheet metal**: bend an open line into a sheet (thickness, inside bend radius, width) with the flat-pattern length from a K-factor.
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), push/pull faces, draft, delete face (defeature), split with a plane, linear/circular pattern, mirror.
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),

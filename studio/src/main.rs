@@ -27,7 +27,7 @@ slot/rect ends i=0,1), a line ref l=[shape,j] (Poly side j from vertex j to j+1;
 the solver moves geometry minimally to satisfy them (shapes inside others become holes); Extrude{sketch: feature index, distance, symmetric, op: Join|Cut|Intersect}; Revolve{sketch, axis_x, angle_deg, op}; \
 Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, bend (corner radius, 0 = sharp), twist_deg, scale (end size factor), op}; Loft{sketches:[indices], op}; \
 Coil{sketch, origin, axis, pitch, turns, op} (helix sweep: springs, threads); \
-Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth}; \
+Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth, thread: M2..M24 (tap drill size), kind:{style: Simple | Counterbore{head_d,head_depth} | Countersink{head_d,angle_deg}}}; \
 Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \
 Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}; PushPull{faces:[points on faces], distance}; Draft{faces, angle_deg, pull: X|Y|Z, neutral (plane height along pull)}; DeleteFace{faces}; Split{plane, offset, flip} (keep one side); Import{path of .step/.stp/.igs/.iges, op}; SheetMetal{sketch (with an open Poly line = the sheet middle), thickness, bend_radius (inside), width, k_factor (default 0.44), op} (info gives flat_length_mm). \
 Assemblies: feature commands edit the active part. add_part{name} (new part, becomes active) | select_part{index} | \

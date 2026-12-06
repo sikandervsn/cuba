@@ -1,0 +1,6 @@
+[
+  {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [60, 30, 20]}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [10, 15, 20], "diameter": 6, "depth": 20, "kind": {"style": "Counterbore", "head_d": 11, "head_depth": 6}}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [30, 15, 20], "diameter": 6, "depth": 20, "kind": {"style": "Countersink", "head_d": 12, "angle_deg": 90}}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [50, 15, 20], "diameter": 0, "depth": 20, "thread": "M8"}}
+]

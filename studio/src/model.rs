@@ -47,7 +47,8 @@ pub enum Feature {
     Cylinder { base: [f64; 3], #[serde(default)] axis: Axis, radius: f64, height: f64, #[serde(default)] op: Op },
     Sphere { center: [f64; 3], radius: f64, #[serde(default)] op: Op },
     Torus { center: [f64; 3], major: f64, minor: f64, #[serde(default)] op: Op },
-    Hole { at: [f64; 3], #[serde(default)] axis: Axis, diameter: f64, depth: f64 },
+    /// Hole drilled from `at` against `axis`; `thread` (M2..M24) sets the tap drill size; `kind` adds a counterbore/countersink.
+    Hole { at: [f64; 3], #[serde(default)] axis: Axis, diameter: f64, depth: f64, #[serde(default)] kind: HoleKind, #[serde(default)] thread: String },
     Fillet { radius: f64, #[serde(default)] edges: Vec<[f64; 3]> },
     Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]> },
     Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]> },
@@ -69,6 +70,14 @@ pub enum Feature {
     SheetMetal { sketch: usize, thickness: f64, #[serde(default)] bend_radius: f64, width: f64, #[serde(default = "kfac")] k_factor: f64, #[serde(default)] op: Op },
 }
 fn kfac() -> f64 { 0.44 }
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "style")]
+pub enum HoleKind { #[default] Simple, Counterbore { head_d: f64, head_depth: f64 }, Countersink { head_d: f64, #[serde(default = "ninety")] angle_deg: f64 } }
+fn ninety() -> f64 { 90.0 }
+
+/// ISO metric coarse thread: (name, tap drill mm).
+pub const THREADS: [(&str, f64); 12] = [("M2", 1.6), ("M2.5", 2.05), ("M3", 2.5), ("M4", 3.3), ("M5", 4.2), ("M6", 5.0), ("M8", 6.8), ("M10", 8.5), ("M12", 10.2), ("M16", 14.0), ("M20", 17.5), ("M24", 21.0)];
+
 fn full() -> f64 { 360.0 }
 fn one() -> f64 { 1.0 }
 fn yes() -> bool { true }
@@ -425,10 +434,35 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         Feature::Cylinder { base, axis, radius, height, op } => combine(body, solidcraft_kernel::cylinder(v3(*base), axis_v(*axis), *radius, *height).map_err(ke)?, *op)?,
         Feature::Sphere { center, radius, op } => combine(body, solidcraft_kernel::sphere(v3(*center), *radius).map_err(ke)?, *op)?,
         Feature::Torus { center, major, minor, op } => combine(body, solidcraft_kernel::torus(v3(*center), *major, *minor).map_err(ke)?, *op)?,
-        Feature::Hole { at, axis, diameter, depth } => {
+        Feature::Hole { at, axis, diameter, depth, kind, thread } => {
             let a = axis_v(*axis);
-            let base = Vec3::new(at[0] - a.x * depth, at[1] - a.y * depth, at[2] - a.z * depth);
-            combine(body, solidcraft_kernel::cylinder(base, a, diameter / 2.0, *depth + 1e-3).map_err(ke)?, Op::Cut)?
+            let d = if thread.is_empty() { *diameter } else { THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)).map(|t| t.1).ok_or(format!("unknown thread {thread} (M2..M24)"))? };
+            let along = |t: f64| Vec3::new(at[0] - a.x * t, at[1] - a.y * t, at[2] - a.z * t);
+            let mut b = combine(body, solidcraft_kernel::cylinder(along(*depth), a, d / 2.0, *depth + 1e-3).map_err(ke)?, Op::Cut)?;
+            match kind {
+                HoleKind::Simple => {}
+                HoleKind::Counterbore { head_d, head_depth } => {
+                    if *head_d <= d || *head_depth <= 0.0 { return Err("counterbore must be wider than the hole and have depth".into()); }
+                    b = combine(b, solidcraft_kernel::cylinder(along(*head_depth), a, head_d / 2.0, head_depth + 1e-3).map_err(ke)?, Op::Cut)?;
+                }
+                HoleKind::Countersink { head_d, angle_deg } => {
+                    if *head_d <= d || *angle_deg <= 1.0 || *angle_deg >= 179.0 { return Err("countersink must be wider than the hole, angle 1..179".into()); }
+                    let tn = (angle_deg.to_radians() / 2.0).tan();
+                    let h = (head_d - d) / 2.0 / tn;
+                    let (e, base) = (0.01, match axis { Axis::Z => Plane::XY, Axis::Y => Plane::XZ, Axis::X => Plane::YZ });
+                    // Loft between parallel circles = the cone (planes oriented so their normal points along the axis).
+                    let mut top = base;
+                    let n = Vec3::new(top.x.y * top.y.z - top.x.z * top.y.y, top.x.z * top.y.x - top.x.x * top.y.z, top.x.x * top.y.y - top.x.y * top.y.x);
+                    if n.x * a.x + n.y * a.y + n.z * a.z < 0.0 { top.y = Vec3::new(-top.y.x, -top.y.y, -top.y.z); }
+                    let mut bot = top;
+                    top.origin = along(-e);
+                    bot.origin = along(h);
+                    let circ = |r: f64| Region2 { outer: Loop2::circle(Vec2::new(0.0, 0.0), r), holes: vec![] };
+                    let cone = solidcraft_kernel::loft_regions(&[(bot, circ(d / 2.0)), (top, circ(head_d / 2.0 + e * tn))]).map_err(ke)?;
+                    b = combine(b, cone, Op::Cut)?;
+                }
+            }
+            b
         }
         Feature::Fillet { radius, edges } | Feature::Chamfer { distance: radius, edges } => {
             let b = need(&body)?;
