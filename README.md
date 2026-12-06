@@ -36,6 +36,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
 - **Files**: `.cuba` (JSON), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration with a coloured result picture and a safe/marginal/fail verdict.
+- **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
 - Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
@@ -55,7 +56,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: drawings, browser (WASM) build, stress colours on the model.
+3. Studio: browser (WASM) build, stress colours on the model.
 
 ---
 

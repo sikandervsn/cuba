@@ -95,6 +95,8 @@ pub enum Command {
     ExportStep { path: String },
     /// 3MF for 3D printing slicers: one object per visible part, with its name.
     Export3mf { path: String },
+    /// A4 SVG drawing: front, top, right and iso views with hidden lines and overall sizes.
+    ExportDrawing { path: String },
     Save { path: String },
     Load { path: String },
     /// Spec as `cuba run` takes it, without `model`/`material` (filled in from the part).
@@ -660,6 +662,22 @@ impl Doc {
                 ];
                 std::fs::write(&path, zip_store(&files)).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved 3MF: {path}");
+            }
+            Command::ExportDrawing { path } => {
+                let mut parts = Vec::new();
+                for (i, p) in self.parts.iter().enumerate() {
+                    if p.hidden { continue; }
+                    let m = p.matrix();
+                    let mut mesh = self.part_mesh(i).clone();
+                    for q in &mut mesh.pos { *q = asm::apply(&m, q.map(|x| x as f64)).map(|x| x as f32); }
+                    let edges = self.part_edges(i).iter().map(|e| e.iter().map(|q| asm::apply(&m, q.map(|x| x as f64))).collect()).collect();
+                    parts.push((mesh, edges));
+                }
+                let title = if self.assembly() { "Assembly".to_string() } else { std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() };
+                let info = format!("{} part(s) · {} · {:.3} kg", self.parts.iter().filter(|p| !p.hidden).count(), self.material, self.total_mass());
+                let s = crate::drawing::svg(&parts, &title, &info)?;
+                std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
+                self.status = format!("Saved drawing: {path}");
             }
             Command::Save { path } => {
                 self.sync();
