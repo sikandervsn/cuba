@@ -9,12 +9,12 @@ use serde_json::{json, Value};
 
 pub fn run(open: Option<String>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba Studio").with_maximized(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba").with_icon(std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon-64.rgba").to_vec(), width: 64, height: 64 })).with_maximized(true),
         depth_buffer: 24,
         multisampling: 4,
         ..Default::default()
     };
-    eframe::run_native("Cuba Studio", opts, Box::new(move |cc| {
+    eframe::run_native("Cuba", opts, Box::new(move |cc| {
         cc.egui_ctx.set_visuals(theme());
         system_fonts(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
@@ -156,6 +156,7 @@ struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3] }
 struct Sim { analysis: usize, fix: usize, load: usize, force: [f64; 3], watts: f64, res: u32 }
 
 struct App {
+    logo: Option<egui::TextureHandle>,
     r3d: crate::gl3d::Renderer,
     geo: std::sync::Arc<crate::gl3d::Geometry>,
     doc: Doc,
@@ -490,6 +491,7 @@ impl App {
         let mut doc = Doc::new();
         doc.rebuild();
         App {
+            logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
@@ -874,8 +876,9 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("◆ CUBA").strong().size(16.0).color(ACCENT));
-            ui.label(RichText::new("STUDIO").size(12.0).color(Color32::from_gray(150)));
+            let logo = self.logo.get_or_insert_with(|| ui.ctx().load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([64, 64], include_bytes!("../assets/icon-64.rgba")), egui::TextureOptions::LINEAR)).clone();
+            ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
+            ui.label(RichText::new("Cuba").strong().size(16.0).color(Color32::from_gray(235)));
             ui.add_space(8.0);
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
                 if ui.button("🗋  New").clicked() { self.exec(Command::New); self.selected = None; self.path = None; ui.close(); }
@@ -1355,7 +1358,7 @@ impl App {
         let Some((rx, _)) = &self.sim_rx else { return };
         let got = match rx.try_recv() { Ok(o) => o, Err(std::sync::mpsc::TryRecvError::Empty) => { ctx.request_repaint_after(std::time::Duration::from_millis(250)); return; } Err(_) => Err(std::io::Error::other("simulator stopped")) };
         let (_, spec) = self.sim_rx.take().unwrap();
-        let r = got.map_err(|e| format!("simulator not found ({e}); put cuba.exe next to cuba-studio")).and_then(|o| self.doc.sim_read(o, &spec));
+        let r = got.map_err(|e| format!("simulator not found ({e}); put cuba-sim next to cuba")).and_then(|o| self.doc.sim_read(o, &spec));
         match r { Ok(_) => self.error.clear(), Err(e) => { self.error = e; self.doc.status.clear(); } }
         self.sim_pic = self.doc.sim_tri.is_empty();
         self.sim_tex = self.doc.sim_png.as_deref().and_then(decode_png).map(|(sz, rgb)| ctx.load_texture("sim", egui::ColorImage::from_rgb(sz, &rgb), Default::default()));

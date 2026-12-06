@@ -1,8 +1,8 @@
-//! Cuba Studio.
-//!   cuba-studio                 open the window
-//!   cuba-studio part.cuba       open a design in the window
-//!   cuba-studio run cmds.json   run a JSON array of commands headless, print the result
-//!   cuba-studio mcp             MCP server (stdio) for AI agents
+//! Cuba: lightweight parametric CAD for people and AI agents.
+//!   cuba                        open the window
+//!   cuba part.cuba|stl|step     open a design (or STL/3MF/STEP/IGES) in the window
+//!   cuba run cmds.json          run a JSON array of commands headless, print the result
+//!   cuba mcp                    MCP server (stdio) for AI agents
 
 mod asm;
 mod drawing;
@@ -69,7 +69,7 @@ fn mcp() {
         let Ok(req) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}')) else { continue };
         let Some(id) = req.get("id").cloned() else { continue };
         let result = match req["method"].as_str().unwrap_or("") {
-            "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "cuba-studio", "version": env!("CARGO_PKG_VERSION")}}),
+            "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "cuba", "version": env!("CARGO_PKG_VERSION")}}),
             "tools/list" => json!({"tools": [{"name": "cuba", "description": TOOL_DOC, "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}}, "required": ["commands"]}}]}),
             "tools/call" => {
                 let r = run_all(&mut doc, req["params"]["arguments"]["commands"].clone());
@@ -97,15 +97,17 @@ fn main() {
             let mut doc = Doc::new();
             match serde_json::from_str::<Value>(&src).map_err(|e| e.to_string()).and_then(|v| run_all(&mut doc, v)) {
                 Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
-                Err(e) => { eprintln!("cuba-studio: {e}"); std::process::exit(1); }
+                Err(e) => { eprintln!("cuba: {e}"); std::process::exit(1); }
             }
         }
-        Some("--help" | "-h") => println!("cuba-studio [file.cuba] | run <cmds.json | json> | mcp\n\n{TOOL_DOC}"),
+        Some("agent-guide" | "--agent-guide") => print!("{}", include_str!("../AGENT_GUIDE.md")),
+        Some("--version" | "-V") => println!("cuba {}", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp | agent-guide | --version\n\n{TOOL_DOC}"),
         _ => {
             #[cfg(feature = "gui")]
-            if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba-studio: {e}"); std::process::exit(1); }
+            if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba: {e}"); std::process::exit(1); }
             #[cfg(not(feature = "gui"))]
-            eprintln!("built without GUI; use: cuba-studio run <cmds.json> | mcp");
+            eprintln!("built without GUI; use: cuba run <cmds.json> | mcp");
         }
     }
 }

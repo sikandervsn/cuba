@@ -1,13 +1,16 @@
 [package]
-name = "cuba-studio"
-version = "0.1.0"
+name = "cuba"
+version = "1.0.0"
 edition = "2021"
-description = "Cuba Studio: lightweight parametric CAD with a beginner-friendly GUI (egui on OpenGL)"
+description = "Cuba: lightweight parametric CAD with built-in simulation, for people and AI agents"
 license = "MIT OR Apache-2.0"
 
 [[bin]]
-name = "cuba-studio"
+name = "cuba"
 path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"
 
 [features]
 default = ["gui"]

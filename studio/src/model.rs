@@ -1108,7 +1108,7 @@ impl Doc {
 
     /// Read the simulator's results (run the job from sim_job first).
     pub fn sim_done(&mut self, mut job: std::process::Command, spec: Value) -> Result<Value, String> {
-        let out = job.output().map_err(|e| format!("simulator not found ({e}); put cuba.exe next to cuba-studio"))?;
+        let out = job.output().map_err(|e| format!("simulator not found ({e}); put cuba-sim next to cuba"))?;
         self.sim_read(out, &spec)
     }
 
@@ -1198,11 +1198,11 @@ fn sim_exe() -> std::path::PathBuf {
     if let Ok(p) = std::env::var("CUBA_SIM") { return p.into(); }
     if let Ok(me) = std::env::current_exe() {
         let d = me.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        for c in [d.join("cuba.exe"), d.join("cuba"), d.join("../../../target/release/cuba.exe"), d.join("../../../target/release/cuba")] {
+        for c in [d.join("cuba-sim.exe"), d.join("cuba-sim"), d.join("../../../target/release/cuba-sim.exe"), d.join("../../../target/release/cuba-sim")] {
             if c.exists() { return c; }
         }
     }
-    "cuba".into()
+    "cuba-sim".into()
 }
 
 fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }

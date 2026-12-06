@@ -169,7 +169,7 @@ pub fn svg(parts: &[(TriMesh, Vec<Vec<[f64; 3]>>)], title: &str, info: &str) -> 
     let (tx, ty) = (sw - 128.0, sh - 30.0);
     svg += &format!("<rect x=\"{tx}\" y=\"{ty}\" width=\"120\" height=\"22\" fill=\"none\" stroke=\"black\" stroke-width=\"0.4\"/>\n\
 <text x=\"{}\" y=\"{}\" font-size=\"5\" font-weight=\"bold\">{}</text>\n<text x=\"{}\" y=\"{}\" font-size=\"3\">{}</text>\n\
-<text x=\"{}\" y=\"{}\" font-size=\"3\">Scale {ratio} · units mm · third-angle projection · Cuba Studio</text>\n",
+<text x=\"{}\" y=\"{}\" font-size=\"3\">Scale {ratio} · units mm · third-angle projection · Cuba</text>\n",
         tx + 3.0, ty + 7.0, esc(title), tx + 3.0, ty + 13.0, esc(info), tx + 3.0, ty + 19.0);
     svg += "</svg>\n";
     Ok(svg)
