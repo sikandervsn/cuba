@@ -1,0 +1,10 @@
+[
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "shapes": [{"shape": "Circle", "cx": 0, "cy": 0, "r": 5}]}},
+  {"cmd": "add", "feature": {"type": "Sweep", "sketch": 0, "path": [[0, 0, 0], [0, 0, 40], [30, 0, 70]]}},
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "offset": 0, "shapes": [{"shape": "Poly", "pts": [[60, -15], [90, -15], [90, 15], [60, 15]]}]}},
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "offset": 40, "shapes": [{"shape": "Circle", "cx": 75, "cy": 0, "r": 8}]}},
+  {"cmd": "add", "feature": {"type": "Loft", "sketches": [2, 3]}},
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XZ", "shapes": [{"shape": "Circle", "cx": -60, "cy": -5, "r": 2}]}},
+  {"cmd": "add", "feature": {"type": "Coil", "sketch": 5, "origin": [-75, 0, 0], "axis": "Z", "pitch": 8, "turns": 4}},
+  {"cmd": "export_step", "path": "sweep_loft.step"}
+]

@@ -214,6 +214,46 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
+        Feature::Sweep { sketch, path, twist_deg, scale, op } => {
+            let mut k = *sketch as f64 + 1.0;
+            let mut c = num(ui, "Sketch #", &mut k);
+            *sketch = (k.max(1.0) as usize) - 1;
+            ui.label("Path points (start on the profile)");
+            let mut del = None;
+            for (i, p) in path.iter_mut().enumerate() {
+                ui.horizontal(|ui| { c |= vec3(ui, &format!("{}", i + 1), p); if ui.small_button("✖").clicked() { del = Some(i); } });
+            }
+            if let Some(i) = del { if path.len() > 2 { path.remove(i); c = true; } }
+            if ui.small_button("+ Add point").clicked() {
+                let l = path[path.len() - 1];
+                let d = if path.len() >= 2 { let p = path[path.len() - 2]; [l[0] - p[0], l[1] - p[1], l[2] - p[2]] } else { [0.0, 0.0, 20.0] };
+                path.push([l[0] + d[0], l[1] + d[1], l[2] + d[2]]);
+                c = true;
+            }
+            c | num(ui, "Twist °", twist_deg) | num(ui, "End scale", scale) | op_ui(ui, op)
+        }
+        Feature::Loft { sketches, op } => {
+            ui.label("Sketches, in order");
+            let mut c = false;
+            let mut del = None;
+            for (i, s) in sketches.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    let mut k = *s as f64 + 1.0;
+                    c |= num(ui, "Sketch #", &mut k);
+                    *s = (k.max(1.0) as usize) - 1;
+                    if ui.small_button("✖").clicked() { del = Some(i); }
+                });
+            }
+            if let Some(i) = del { if sketches.len() > 2 { sketches.remove(i); c = true; } }
+            if ui.small_button("+ Add sketch").clicked() { let l = sketches[sketches.len() - 1]; sketches.push(l + 1); c = true; }
+            c | op_ui(ui, op)
+        }
+        Feature::Coil { sketch, origin, axis, pitch, turns, op } => {
+            let mut k = *sketch as f64 + 1.0;
+            let c = num(ui, "Sketch #", &mut k) | vec3(ui, "Axis origin", origin) | axis_ui(ui, axis) | num(ui, "Pitch", pitch) | num(ui, "Turns", turns) | op_ui(ui, op);
+            *sketch = (k.max(1.0) as usize) - 1;
+            c
+        }
         Feature::Box { corner, size, op } => vec3(ui, "Corner", corner) | vec3(ui, "Size", size) | op_ui(ui, op),
         Feature::Cylinder { base, axis, radius, height, op } => vec3(ui, "Base", base) | axis_ui(ui, axis) | num(ui, "Radius", radius) | num(ui, "Height", height) | op_ui(ui, op),
         Feature::Sphere { center, radius, op } => vec3(ui, "Center", center) | num(ui, "Radius", radius) | op_ui(ui, op),
@@ -571,6 +611,28 @@ impl App {
             let ls = self.last_sketch();
             if ui.add_enabled(ls.is_some(), egui::Button::new("⬆ Extrude")).on_disabled_hover_text("Draw a sketch first").clicked() { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Extrude { sketch: k, distance: 10.0, symmetric: false, op: Op::Join }); } }
             if ui.add_enabled(ls.is_some(), egui::Button::new("⟳ Revolve")).on_hover_text("Revolves the last sketch about its Y axis").clicked() { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Revolve { sketch: k, axis_x: false, angle_deg: 360.0, op: Op::Join }); } }
+            let sketches: Vec<usize> = self.doc.items.iter().enumerate().filter(|(_, it)| matches!(it.f, Feature::Sketch { .. })).map(|(i, _)| i).collect();
+            if ui.add_enabled(ls.is_some(), egui::Button::new("〰 Sweep")).on_hover_text("Sweep the last sketch along a path (edit its points on the left)").clicked() {
+                self.finish_sketch();
+                if let Some(k) = self.last_sketch() {
+                    if let Some(Feature::Sketch { plane, offset, .. }) = self.doc.items.get(k).map(|it| it.f.clone()) {
+                        let p = plane_of(plane, offset);
+                        let (o, x, y) = ([p.origin.x, p.origin.y, p.origin.z], [p.x.x, p.x.y, p.x.z], [p.y.x, p.y.y, p.y.z]);
+                        let n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+                        let at = |a: f64, b: f64| [o[0] + n[0] * a + x[0] * b, o[1] + n[1] * a + x[1] * b, o[2] + n[2] * a + x[2] * b];
+                        self.add(Feature::Sweep { sketch: k, path: vec![at(0.0, 0.0), at(40.0, 0.0), at(70.0, 30.0)], twist_deg: 0.0, scale: 1.0, op: Op::Join });
+                    }
+                }
+            }
+            if ui.add_enabled(sketches.len() >= 2, egui::Button::new("⏢ Loft")).on_hover_text("Blend between the last two sketches (sketch on parallel planes using offset)").on_disabled_hover_text("Needs two sketches, e.g. XY at offset 0 and 40").clicked() {
+                self.finish_sketch();
+                let n = sketches.len();
+                self.add(Feature::Loft { sketches: vec![sketches[n - 2], sketches[n - 1]], op: Op::Join });
+            }
+            if ui.add_enabled(ls.is_some(), egui::Button::new("➰ Coil")).on_hover_text("Sweep the last sketch along a helix: springs and threads (sketch a small circle on XZ away from the Z axis)").clicked() {
+                self.finish_sketch();
+                if let Some(k) = self.last_sketch() { self.add(Feature::Coil { sketch: k, origin: [0.0; 3], axis: Axis::Z, pitch: 10.0, turns: 5.0, op: Op::Join }); }
+            }
             if ui.button("▣ Box").clicked() { self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], op: Op::Join }); }
             if ui.button("⛁ Cylinder").clicked() { self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, radius: 10.0, height: 30.0, op: Op::Join }); }
             if ui.button("● Sphere").clicked() { self.add(Feature::Sphere { center: [0.0; 3], radius: 15.0, op: Op::Join }); }
@@ -904,6 +966,11 @@ impl App {
             draw_shapes.push((self.sk_plane, self.sk_off, s, Color32::WHITE));
         }
         if let Some(i) = self.selected.filter(|i| self.editing != Some(*i)) { if let Some(Feature::Sketch { plane, offset, shapes, .. }) = self.doc.items.get(i).map(|it| &it.f) { for s in shapes { draw_shapes.push((*plane, *offset, s.clone(), Color32::from_rgb(90, 200, 255))); } } }
+        if let Some(Feature::Sweep { path, .. }) = self.selected.and_then(|i| self.doc.items.get(i)).map(|it| &it.f) {
+            let pts: Vec<Pos2> = path.iter().filter_map(|q| v.project(f3(*q)).map(|x| x.0)).collect();
+            for q in &pts { p.circle_filled(*q, 4.0, Color32::from_rgb(230, 90, 230)); }
+            p.add(Shape::line(pts, Stroke::new(2.0, Color32::from_rgb(230, 90, 230))));
+        }
         for (pl, off, s, c) in draw_shapes {
             let pts: Vec<Pos2> = s.points().iter().filter_map(|q| v.project(to3(pl, off, *q)).map(|x| x.0)).collect();
             p.add(Shape::line(pts, Stroke::new(2.0, c)));
