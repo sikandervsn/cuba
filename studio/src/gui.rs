@@ -3,6 +3,7 @@
 
 use crate::model::{plane_of, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, MATERIALS};
 use crate::sketch::{self as sk, Con};
+use crate::geom2;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use serde_json::{json, Value};
 
@@ -20,7 +21,7 @@ pub fn run(open: Option<String>) -> Result<(), String> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tool { Select, Rect, Circle, Polygon, Slot, Line, SkSelect, PickEdges(bool), PickFaces, Hole }
+enum Tool { Select, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole }
 
 /// A picked sketch entity: point, line or circle.
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -45,6 +46,9 @@ struct App {
     sk_info: Option<sk::Solved>,
     editing: Option<usize>,
     poly_pts: Vec<[f64; 2]>,
+    poly_bulge: Vec<f64>,
+    arc_mode: bool,
+    round_r: f64,
     sel: Vec<Ent>,
     drag_pt: Option<[usize; 2]>,
     poly_n: u32,
@@ -184,7 +188,7 @@ fn shape_ui(ui: &mut egui::Ui, s: &mut Shape2) -> bool {
         Shape2::Rect { x0, y0, x1, y1 } => { let mut a = [*x0, *y0, 0.0]; let mut b = [*x1, *y1, 0.0]; let c = ui.label("Rectangle").clicked() | vec3(ui, "from", &mut a) | vec3(ui, "to", &mut b); *x0 = a[0]; *y0 = a[1]; *x1 = b[0]; *y1 = b[1]; c }
         Shape2::Circle { cx, cy, r } => { ui.label("Circle"); num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) }
         Shape2::Polygon { cx, cy, r, n } => { ui.label("Polygon"); let mut k = *n as f64; let c = num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) | num(ui, "sides", &mut k); *n = k.clamp(3.0, 64.0) as u32; c }
-        Shape2::Poly { pts } => { ui.label(format!("Closed line, {} points (edit with ✎ Edit sketch)", pts.len())); false }
+        Shape2::Poly { pts, closed, .. } => { ui.label(format!("{} line,", if *closed { "Closed" } else { "Open" }) + &format!(" {} points (edit with ✎ Edit sketch)", pts.len())); false }
         Shape2::Slot { x0, y0, x1, y1, r } => { ui.label("Slot"); num(ui, "x0", x0) | num(ui, "y0", y0) | num(ui, "x1", x1) | num(ui, "y1", y1) | num(ui, "radius", r) }
     }
 }
@@ -299,7 +303,7 @@ impl App {
         doc.rebuild();
         App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
         }
     }
@@ -315,10 +319,57 @@ impl App {
 
     fn last_sketch(&self) -> Option<usize> { self.doc.items.iter().rposition(|it| matches!(it.f, Feature::Sketch { .. })) }
 
-    fn sketching(&self) -> bool { matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot | Tool::Line | Tool::SkSelect) }
+    fn sketching(&self) -> bool { matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot | Tool::Line | Tool::SkSelect | Tool::Trim) }
+
+    /// The polyline being drawn with the Line tool as a shape (closing it or leaving it open).
+    fn take_poly(&mut self, closed: bool) {
+        let pts = std::mem::take(&mut self.poly_pts);
+        let mut bulge = std::mem::take(&mut self.poly_bulge);
+        if closed {
+            let n = pts.len();
+            let k = if self.arc_mode && n >= 2 { geom2::tangent_bulge(geom2::Seg { a: pts[n - 2], b: pts[n - 1], k: bulge[n - 2] }.tangents().1, pts[n - 1], pts[0]) } else { 0.0 };
+            bulge.push(k);
+        } else if pts.len() < 2 { return; }
+        let s = self.sk_shapes.len();
+        let mut cons = self.sk_cons.clone();
+        for j in 0..bulge.len() {
+            let (a, b) = (pts[j], pts[(j + 1) % pts.len()]);
+            if bulge[j].abs() > 1e-9 { continue; }
+            if (a[1] - b[1]).abs() < 1e-9 { cons.push(Con::Horizontal { l: [s, j] }); } else if (a[0] - b[0]).abs() < 1e-9 { cons.push(Con::Vertical { l: [s, j] }); }
+        }
+        self.sk_shapes.push(Shape2::Poly { pts, bulge, closed });
+        self.try_cons(cons, "Auto constraint");
+    }
+
+    /// Trim: delete the piece of curve between crossings nearest to `q` (sketch coordinates).
+    fn trim_at(&mut self, q: [f64; 2], tol: f64) {
+        let Some((shapes, keep)) = geom2::trim(&self.sk_shapes, q, tol) else { return };
+        let map = |s: usize| keep.iter().position(|&k| k == s);
+        self.sk_cons = self.sk_cons.iter().filter_map(|c| sk::remap(c, &map)).collect();
+        self.sk_shapes = shapes;
+        self.sel.clear();
+        self.sk_solve();
+    }
+
+    /// Round the corner at polyline vertex `p` with a tangent arc, keeping the other constraints.
+    fn round_corner(&mut self, p: [usize; 2]) {
+        match geom2::round_corner(&self.sk_shapes[p[0]], p[1], self.round_r) {
+            Ok(s) => {
+                let (si, i) = (p[0], p[1]);
+                let fp = |r: [usize; 2]| if r[0] != si || r[1] < i { Some(r) } else if r[1] == i { None } else { Some([si, r[1] + 1]) };
+                let fl = |r: [usize; 2]| if r[0] != si || r[1] < i { Some(r) } else { Some([si, r[1] + 1]) };
+                self.sk_cons = self.sk_cons.iter().filter_map(|c| sk::map_refs(c, &Some, &fp, &fl)).collect();
+                self.sk_shapes[si] = s;
+                self.sel.clear();
+                self.sk_solve();
+            }
+            Err(e) => self.error = e,
+        }
+    }
 
     fn finish_sketch(&mut self) {
         self.poly_pts.clear();
+        self.poly_bulge.clear();
         self.sel.clear();
         if !self.sk_shapes.is_empty() {
             let f = Feature::Sketch { plane: self.sk_plane, offset: self.sk_off, shapes: std::mem::take(&mut self.sk_shapes), constraints: std::mem::take(&mut self.sk_cons) };
@@ -406,8 +457,10 @@ impl App {
         if best.is_some() { return best.map(|b| b.0); }
         for (si, s) in self.sk_shapes.iter().enumerate() {
             let pts = sk::ref_points(s);
-            for (j, ij) in sk::ref_lines(s).into_iter().enumerate() {
-                if let (Some(a), Some(b)) = (pr(pts[ij[0]]), pr(pts[ij[1]])) {
+            for j in 0..sk::ref_lines(s).len() {
+                let path: Vec<Pos2> = self.side_samples([si, j]).into_iter().filter_map(pr).collect();
+                for w in path.windows(2) {
+                    let (a, b) = (w[0], w[1]);
                     let ab = b - a;
                     let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
                     let d = (a + ab * t - h).length();
@@ -425,12 +478,20 @@ impl App {
         best.map(|b| b.0)
     }
 
+    /// Points along a referable side: the arc for a bent polyline side, else the straight chord.
+    fn side_samples(&self, l: [usize; 2]) -> Vec<[f64; 2]> {
+        let s = &self.sk_shapes[l[0]];
+        if let Shape2::Poly { .. } = s { if let Some(g) = geom2::segs(s).get(l[1]) { return g.samples(24); } }
+        let (a, b) = self.line(l);
+        vec![a, b]
+    }
+
     fn spos(&self, v: &View, q: [f64; 2]) -> Option<Pos2> { v.project(to3(self.sk_plane, self.sk_off, q)).map(|x| x.0) }
 
     fn draw_ent(&self, p: &egui::Painter, v: &View, e: Ent, c: Color32) {
         match e {
             Ent::P(q) => { if let Some(s) = self.spos(v, self.pt(q)) { p.circle_filled(s, 5.0, c); } }
-            Ent::L(l) => { let (a, b) = self.line(l); if let (Some(a), Some(b)) = (self.spos(v, a), self.spos(v, b)) { p.line_segment([a, b], Stroke::new(3.5, c)); } }
+            Ent::L(l) => { let pts: Vec<Pos2> = self.side_samples(l).into_iter().filter_map(|q| self.spos(v, q)).collect(); p.add(Shape::line(pts, Stroke::new(3.5, c))); }
             Ent::C(s) => {
                 let (cc, r) = (sk::ref_points(&self.sk_shapes[s])[0], self.radius(s));
                 let ring: Vec<Pos2> = (0..=48).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 48.0; self.spos(v, [cc[0] + r * a.cos(), cc[1] + r * a.sin()]) }).collect();
@@ -446,7 +507,7 @@ impl App {
         }
         let font = egui::FontId::proportional(13.0);
         let (sym, dim) = (Color32::from_rgb(200, 160, 255), Color32::from_rgb(120, 200, 255));
-        let mid = |l: [usize; 2]| { let (a, b) = self.line(l); [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0] };
+        let mid = |l: [usize; 2]| { let s = self.side_samples(l); s[s.len() / 2] };
         let tag = |q: [f64; 2], t: String, c: Color32, k: &mut std::collections::HashMap<(i64, i64), f32>| {
             if let Some(x) = self.spos(v, q) {
                 let key = ((x.x / 8.0) as i64, (x.y / 8.0) as i64);
@@ -467,6 +528,8 @@ impl App {
                 Con::Length { l, d } => tag(mid(l), format!("{d:.2}"), dim, &mut stack),
                 Con::Angle { a, deg, .. } => tag(mid(a), format!("{deg:.1}°"), dim, &mut stack),
                 Con::Fix { p: q, .. } => tag(self.pt(q), "⚓".into(), sym, &mut stack),
+                Con::Smooth { p: q } => tag(self.pt(q), "S".into(), sym, &mut stack),
+                Con::ArcRadius { l, r } => tag(mid(l), format!("R{r:.2}"), dim, &mut stack),
                 Con::Radius { s, r } => { let cc = sk::ref_points(&self.sk_shapes[s])[0]; tag([cc[0] + r * 0.7, cc[1] + r * 0.7], format!("R{r:.2}"), dim, &mut stack); }
                 Con::Distance { a, b, d } | Con::HDistance { a, b, d } | Con::VDistance { a, b, d } => {
                     let (pa, pb) = (self.pt(a), self.pt(b));
@@ -520,8 +583,31 @@ impl App {
             b(ui, only(0, 0, 2), "= Equal radius", "2 circles", &|| Con::EqualRadius { a: cs[0], b: cs[1] });
             b(ui, only(0, 0, 2), "◎ Concentric", "2 circles", &|| Con::Coincident { a: [cs[0], 0], b: [cs[1], 0] });
             b(ui, only(0, 1, 1), "◡ Tangent", "line + circle", &|| Con::Tangent { l: ls[0], s: cs[0] });
+            let is_arc = |l: [usize; 2]| matches!(&self.sk_shapes[l[0]], Shape2::Poly { bulge, .. } if bulge.get(l[1]).is_some_and(|k| k.abs() > 1e-9));
+            let is_poly = |s: usize| matches!(self.sk_shapes[s], Shape2::Poly { .. });
+            b(ui, only(0, 1, 0) && is_arc(ls[0]), "R Arc radius", "1 arc side: dimension", &|| {
+                let (a, c) = self.line(ls[0]);
+                let k = if let Shape2::Poly { bulge, .. } = &self.sk_shapes[ls[0][0]] { bulge[ls[0][1]] } else { 0.0 };
+                let r = geom2::Seg { a, b: c, k }.arc().1;
+                Con::ArcRadius { l: ls[0], r: (r * 100.0).round() / 100.0 }
+            });
+            b(ui, only(1, 0, 0) && is_poly(ps[0][0]), "∿ Smooth", "1 line vertex: the two sides meet tangentially", &|| Con::Smooth { p: ps[0] });
         });
         if let Some(c) = add { self.add_con(c); }
+        ui.horizontal(|ui| {
+            let corner = only(1, 0, 0) && matches!(self.sk_shapes[ps[0][0]], Shape2::Poly { .. });
+            if ui.add_enabled(corner, egui::Button::new("◜ Round corner")).on_hover_text("1 vertex between two straight sides").clicked() { self.round_corner(ps[0]); }
+            ui.add(egui::DragValue::new(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
+            let side = only(0, 1, 0) && matches!(self.sk_shapes[ls[0][0]], Shape2::Poly { .. });
+            if ui.add_enabled(side, egui::Button::new("⌒ Arc ⇄ line")).on_hover_text("Bend a straight side into an arc, or straighten an arc").clicked() {
+                let l = ls[0];
+                if let Shape2::Poly { bulge, .. } = &mut self.sk_shapes[l[0]] {
+                    if let Some(k) = bulge.get_mut(l[1]) { *k = if k.abs() > 1e-9 { 0.0 } else { (std::f64::consts::PI / 8.0).tan() }; }
+                }
+                let cons = self.sk_cons.clone();
+                self.try_cons(cons, "Bending that side");
+            }
+        });
         let shapes_sel: Vec<usize> = { let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect(); v.sort(); v.dedup(); v };
         if ui.add_enabled(!shapes_sel.is_empty(), egui::Button::new("🗑 Delete selected shapes")).clicked() { self.delete_shapes(&shapes_sel); }
         ui.separator();
@@ -603,6 +689,8 @@ impl App {
             for (t, n, h) in [(Tool::Line, "╱ Line", "Click points; click the first point again to close"), (Tool::Rect, "▭ Rectangle", "Drag corner to corner"), (Tool::Circle, "◯ Circle", "Drag from centre"), (Tool::Polygon, "⬡ Polygon", "Drag from centre"), (Tool::Slot, "⊂⊃ Slot", "Drag end to end")] {
                 if ui.selectable_label(self.tool == t, n).on_hover_text(h).clicked() { self.tool = t; }
             }
+            if self.tool == Tool::Line { ui.toggle_value(&mut self.arc_mode, "⌒ Tangent arc").on_hover_text("Next sides are arcs that leave the last side smoothly (key A)"); }
+            if ui.selectable_label(self.tool == Tool::Trim, "✂ Trim").on_hover_text("Click a piece of curve between crossings to delete it; the rest rejoins").clicked() { self.tool = Tool::Trim; }
             if ui.selectable_label(self.tool == Tool::SkSelect, "⌖ Constrain").on_hover_text("Select points/lines/circles to constrain or dimension them; drag points").clicked() { self.tool = Tool::SkSelect; self.sk_solve(); }
             if self.tool == Tool::Polygon { let mut k = self.poly_n as f64; ui.add(egui::DragValue::new(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; }
             if self.sketching() && ui.button(RichText::new("✔ Finish sketch").color(Color32::from_rgb(120, 220, 120))).clicked() { self.finish_sketch(); }
@@ -883,16 +971,15 @@ impl App {
                     let first = self.poly_pts.first().and_then(|f| v.project(to3(self.sk_plane, self.sk_off, *f))).map(|x| x.0);
                     let close = self.poly_pts.len() >= 3 && first.zip(resp.interact_pointer_pos()).is_some_and(|(f, h)| (f - h).length() < 10.0);
                     if close {
-                        let pts = std::mem::take(&mut self.poly_pts);
-                        let s = self.sk_shapes.len();
-                        let mut cons = self.sk_cons.clone();
-                        for j in 0..pts.len() {
-                            let (a, b) = (pts[j], pts[(j + 1) % pts.len()]);
-                            if (a[1] - b[1]).abs() < 1e-9 { cons.push(Con::Horizontal { l: [s, j] }); } else if (a[0] - b[0]).abs() < 1e-9 { cons.push(Con::Vertical { l: [s, j] }); }
-                        }
-                        self.sk_shapes.push(Shape2::Poly { pts });
-                        self.try_cons(cons, "Auto constraint");
+                        self.take_poly(true);
                     } else if self.poly_pts.last() != Some(&q) {
+                        let n = self.poly_pts.len();
+                        if n >= 1 {
+                            let k = if !self.arc_mode { 0.0 } else if n >= 2 {
+                                geom2::tangent_bulge(geom2::Seg { a: self.poly_pts[n - 2], b: self.poly_pts[n - 1], k: self.poly_bulge[n - 2] }.tangents().1, self.poly_pts[n - 1], q)
+                            } else { (std::f64::consts::PI / 8.0).tan() };
+                            self.poly_bulge.push(k);
+                        }
                         self.poly_pts.push(q);
                     }
                 }
@@ -923,17 +1010,35 @@ impl App {
                 for e in self.sel.clone() { self.draw_ent(&p, &v, e, Color32::from_rgb(90, 220, 255)); }
             }
             if !self.poly_pts.is_empty() {
-                let mut pts: Vec<Pos2> = self.poly_pts.iter().filter_map(|q| v.project(to3(self.sk_plane, self.sk_off, *q)).map(|x| x.0)).collect();
-                for q in &pts { p.rect_filled(Rect::from_center_size(*q, Vec2::splat(6.0)), 0.0, Color32::WHITE); }
-                if let Some(h) = hover.and_then(at).and_then(|h| v.project(to3(self.sk_plane, self.sk_off, h))) { pts.push(h.0); }
+                let n = self.poly_pts.len();
+                let mut segs: Vec<geom2::Seg> = (0..n - 1).map(|j| geom2::Seg { a: self.poly_pts[j], b: self.poly_pts[j + 1], k: self.poly_bulge[j] }).collect();
+                if let Some(h) = hover.and_then(at) {
+                    let k = if self.arc_mode && n >= 2 { geom2::tangent_bulge(segs[n - 2].tangents().1, self.poly_pts[n - 1], h) } else if self.arc_mode { (std::f64::consts::PI / 8.0).tan() } else { 0.0 };
+                    segs.push(geom2::Seg { a: self.poly_pts[n - 1], b: h, k });
+                }
+                let pts: Vec<Pos2> = geom2::sample_path(&segs).iter().filter_map(|q| self.spos(&v, *q)).collect();
+                for q in self.poly_pts.iter().filter_map(|q| self.spos(&v, *q)) { p.rect_filled(Rect::from_center_size(q, Vec2::splat(6.0)), 0.0, Color32::WHITE); }
                 p.add(Shape::line(pts, Stroke::new(2.0, Color32::from_rgb(255, 190, 60))));
+            }
+            // Trim: highlight the piece under the pointer, click to delete it.
+            if self.tool == Tool::Trim {
+                let tol = 8.0 * self.cam.dist as f64 / v.focal as f64;
+                if let Some(h) = hover.and_then(|h| v.on_plane(h, skp, sko)) {
+                    let all: Vec<usize> = (0..self.sk_shapes.len()).collect();
+                    let pcs = geom2::pieces(&self.sk_shapes, &all);
+                    if let Some((_, g)) = pcs.iter().map(|(_, g)| (geom2::dist(g, h), g)).filter(|x| x.0 < tol).min_by(|a, b| a.0.total_cmp(&b.0)) {
+                        let pts: Vec<Pos2> = g.samples(24).iter().filter_map(|q| self.spos(&v, *q)).collect();
+                        p.add(Shape::line(pts, Stroke::new(4.0, Color32::from_rgb(240, 80, 70))));
+                    }
+                    if resp.clicked() { self.trim_at(h, tol); }
+                }
             }
             if resp.drag_stopped() {
                 if let Some((a, b)) = self.drag.take() {
                     let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
                     let s = match self.tool {
                         // A rectangle is a closed line with its sides held horizontal/vertical, so it stays constrainable.
-                        Tool::Rect => Shape2::Poly { pts: vec![a, [b[0], a[1]], b, [a[0], b[1]]] },
+                        Tool::Rect => Shape2::Poly { pts: vec![a, [b[0], a[1]], b, [a[0], b[1]]], bulge: vec![0.0; 4], closed: true },
                         Tool::Circle => Shape2::Circle { cx: a[0], cy: a[1], r },
                         Tool::Polygon => Shape2::Polygon { cx: a[0], cy: a[1], r, n: self.poly_n },
                         _ => Shape2::Slot { x0: a[0], y0: a[1], x1: b[0], y1: b[1], r: 5.0 },
@@ -992,7 +1097,8 @@ impl App {
             let hint = match self.tool {
                 Tool::Select => "Left-drag: orbit · Middle-drag: pan · Scroll: zoom · Double-click: fit",
                 Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot => "Drag on the grid to draw (snaps to 1 mm). Shapes inside shapes become holes. Then Finish or Extrude.",
-                Tool::Line => "Click to place points (snaps to 1 mm); click the first point to close. Backspace: undo point. Straight sides get H/V automatically.",
+                Tool::Line => "Click points (1 mm snap); click the first point to close, Enter to leave it open. A: tangent arcs on/off. Backspace: undo point.",
+                Tool::Trim => "Click a piece of curve between crossings to delete it. Draw overlapping shapes, then trim them into one outline.",
                 Tool::SkSelect => "Click points, lines or circles to select (Esc clears), then pick a constraint on the left. Drag points to move. Green = fully constrained.",
                 Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply. Apply with none picked = all edges.",
                 Tool::PickFaces => "Click faces to leave open, then Apply. Right-drag orbits.",
@@ -1011,7 +1117,9 @@ impl eframe::App for App {
             else if !self.sel.is_empty() { self.sel.clear(); }
             else { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
         }
-        if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); }
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); self.poly_bulge.truncate(self.poly_pts.len().saturating_sub(1)); }
+        if !typing && self.tool == Tool::Line && ui.input(|i| i.key_pressed(egui::Key::A)) { self.arc_mode = !self.arc_mode; }
+        if !typing && self.tool == Tool::Line && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.take_poly(false); }
         if !typing && self.tool == Tool::SkSelect && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
             let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect();
             v.dedup();

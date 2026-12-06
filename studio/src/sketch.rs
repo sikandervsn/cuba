@@ -27,6 +27,10 @@ pub enum Con {
     PointOnLine { p: PRef, l: LRef },
     Midpoint { p: PRef, l: LRef },
     Tangent { l: LRef, s: usize },
+    /// Radius of an arc side of a polyline.
+    ArcRadius { l: LRef, r: f64 },
+    /// The two sides meeting at a polyline vertex are tangent (smooth joint).
+    Smooth { p: PRef },
 }
 
 impl Con {
@@ -37,14 +41,15 @@ impl Con {
             Con::Equal { .. } => "Equal length", Con::Length { .. } => "Length", Con::Distance { .. } => "Distance",
             Con::HDistance { .. } => "Horizontal distance", Con::VDistance { .. } => "Vertical distance", Con::Radius { .. } => "Radius",
             Con::EqualRadius { .. } => "Equal radius", Con::Angle { .. } => "Angle", Con::PointOnLine { .. } => "Point on line",
-            Con::Midpoint { .. } => "Midpoint", Con::Tangent { .. } => "Tangent",
+            Con::Midpoint { .. } => "Midpoint", Con::Tangent { .. } => "Tangent", Con::ArcRadius { .. } => "Arc radius",
+            Con::Smooth { .. } => "Smooth joint",
         }
     }
     /// The dimension value, if this constraint has one.
     pub fn value_mut(&mut self) -> Option<&mut f64> {
         match self {
             Con::Length { d, .. } | Con::Distance { d, .. } | Con::HDistance { d, .. } | Con::VDistance { d, .. } => Some(d),
-            Con::Radius { r, .. } => Some(r),
+            Con::Radius { r, .. } | Con::ArcRadius { r, .. } => Some(r),
             Con::Angle { deg, .. } => Some(deg),
             _ => None,
         }
@@ -53,27 +58,36 @@ impl Con {
 
 /// The constraint with its shape indices passed through `f`; `None` if `f` drops one of them.
 pub fn remap(c: &Con, f: &dyn Fn(usize) -> Option<usize>) -> Option<Con> {
-    let p = |r: [usize; 2]| f(r[0]).map(|s| [s, r[1]]);
+    let r = |x: [usize; 2]| f(x[0]).map(|s| [s, x[1]]);
+    map_refs(c, f, &r, &r)
+}
+
+/// The constraint with shape, point and line refs passed through `fs`, `fp`, `fl`.
+pub fn map_refs(c: &Con, fs: &dyn Fn(usize) -> Option<usize>, fp: &dyn Fn(PRef) -> Option<PRef>, fl: &dyn Fn(LRef) -> Option<LRef>) -> Option<Con> {
     Some(match *c {
-        Con::Fix { p: a, at } => Con::Fix { p: p(a)?, at },
-        Con::Coincident { a, b } => Con::Coincident { a: p(a)?, b: p(b)? },
-        Con::Horizontal { l } => Con::Horizontal { l: p(l)? },
-        Con::Vertical { l } => Con::Vertical { l: p(l)? },
-        Con::Parallel { a, b } => Con::Parallel { a: p(a)?, b: p(b)? },
-        Con::Perpendicular { a, b } => Con::Perpendicular { a: p(a)?, b: p(b)? },
-        Con::Equal { a, b } => Con::Equal { a: p(a)?, b: p(b)? },
-        Con::Length { l, d } => Con::Length { l: p(l)?, d },
-        Con::Distance { a, b, d } => Con::Distance { a: p(a)?, b: p(b)?, d },
-        Con::HDistance { a, b, d } => Con::HDistance { a: p(a)?, b: p(b)?, d },
-        Con::VDistance { a, b, d } => Con::VDistance { a: p(a)?, b: p(b)?, d },
-        Con::Radius { s, r } => Con::Radius { s: f(s)?, r },
-        Con::EqualRadius { a, b } => Con::EqualRadius { a: f(a)?, b: f(b)? },
-        Con::Angle { a, b, deg } => Con::Angle { a: p(a)?, b: p(b)?, deg },
-        Con::PointOnLine { p: q, l } => Con::PointOnLine { p: p(q)?, l: p(l)? },
-        Con::Midpoint { p: q, l } => Con::Midpoint { p: p(q)?, l: p(l)? },
-        Con::Tangent { l, s } => Con::Tangent { l: p(l)?, s: f(s)? },
+        Con::Fix { p, at } => Con::Fix { p: fp(p)?, at },
+        Con::Coincident { a, b } => Con::Coincident { a: fp(a)?, b: fp(b)? },
+        Con::Horizontal { l } => Con::Horizontal { l: fl(l)? },
+        Con::Vertical { l } => Con::Vertical { l: fl(l)? },
+        Con::Parallel { a, b } => Con::Parallel { a: fl(a)?, b: fl(b)? },
+        Con::Perpendicular { a, b } => Con::Perpendicular { a: fl(a)?, b: fl(b)? },
+        Con::Equal { a, b } => Con::Equal { a: fl(a)?, b: fl(b)? },
+        Con::Length { l, d } => Con::Length { l: fl(l)?, d },
+        Con::Distance { a, b, d } => Con::Distance { a: fp(a)?, b: fp(b)?, d },
+        Con::HDistance { a, b, d } => Con::HDistance { a: fp(a)?, b: fp(b)?, d },
+        Con::VDistance { a, b, d } => Con::VDistance { a: fp(a)?, b: fp(b)?, d },
+        Con::Radius { s, r } => Con::Radius { s: fs(s)?, r },
+        Con::EqualRadius { a, b } => Con::EqualRadius { a: fs(a)?, b: fs(b)? },
+        Con::Angle { a, b, deg } => Con::Angle { a: fl(a)?, b: fl(b)?, deg },
+        Con::PointOnLine { p, l } => Con::PointOnLine { p: fp(p)?, l: fl(l)? },
+        Con::Midpoint { p, l } => Con::Midpoint { p: fp(p)?, l: fl(l)? },
+        Con::Tangent { l, s } => Con::Tangent { l: fl(l)?, s: fs(s)? },
+        Con::ArcRadius { l, r } => Con::ArcRadius { l: fl(l)?, r },
+        Con::Smooth { p } => Con::Smooth { p: fp(p)? },
     })
 }
+
+fn nsides(pts: &[[f64; 2]], closed: bool) -> usize { if closed { pts.len() } else { pts.len().saturating_sub(1) } }
 
 /// Free parameters of a shape, in order.
 pub fn params(s: &Shape2) -> Vec<f64> {
@@ -81,7 +95,12 @@ pub fn params(s: &Shape2) -> Vec<f64> {
         Shape2::Rect { x0, y0, x1, y1 } => vec![*x0, *y0, *x1, *y1],
         Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => vec![*cx, *cy, *r],
         Shape2::Slot { x0, y0, x1, y1, r } => vec![*x0, *y0, *x1, *y1, *r],
-        Shape2::Poly { pts } => pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        Shape2::Poly { pts, bulge, closed } => {
+            // Only arc sides have a free bulge: a straight side stays straight.
+            let mut v: Vec<f64> = pts.iter().flat_map(|p| [p[0], p[1]]).collect();
+            v.extend((0..nsides(pts, *closed)).filter_map(|j| bulge.get(j).copied().filter(|k| k.abs() > 1e-9)));
+            v
+        }
     }
 }
 
@@ -90,7 +109,18 @@ fn set_params(s: &mut Shape2, v: &[f64]) {
         Shape2::Rect { x0, y0, x1, y1 } => { *x0 = v[0]; *y0 = v[1]; *x1 = v[2]; *y1 = v[3]; }
         Shape2::Circle { cx, cy, r } | Shape2::Polygon { cx, cy, r, .. } => { *cx = v[0]; *cy = v[1]; *r = v[2].abs(); }
         Shape2::Slot { x0, y0, x1, y1, r } => { *x0 = v[0]; *y0 = v[1]; *x1 = v[2]; *y1 = v[3]; *r = v[4].abs(); }
-        Shape2::Poly { pts } => { for (i, p) in pts.iter_mut().enumerate() { *p = [v[2 * i], v[2 * i + 1]]; } }
+        Shape2::Poly { pts, bulge, closed } => {
+            let n = pts.len();
+            for (i, p) in pts.iter_mut().enumerate() { *p = [v[2 * i], v[2 * i + 1]]; }
+            bulge.resize(nsides(pts, *closed), 0.0);
+            let mut k = 2 * n;
+            for b in bulge.iter_mut().filter(|b| b.abs() > 1e-9) {
+                // An arc stays an arc (and keeps its bend direction) while solving.
+                *b = v[k].clamp(-1e3, 1e3);
+                if b.abs() < 1e-6 { *b = 1e-6 * v[k].signum(); }
+                k += 1;
+            }
+        }
     }
 }
 
@@ -99,14 +129,14 @@ pub fn ref_points(s: &Shape2) -> Vec<[f64; 2]> {
     match s {
         Shape2::Rect { x0, y0, x1, y1 } | Shape2::Slot { x0, y0, x1, y1, .. } => vec![[*x0, *y0], [*x1, *y1]],
         Shape2::Circle { cx, cy, .. } | Shape2::Polygon { cx, cy, .. } => vec![[*cx, *cy]],
-        Shape2::Poly { pts } => pts.clone(),
+        Shape2::Poly { pts, .. } => pts.clone(),
     }
 }
 
 /// Lines a constraint can refer to, as point index pairs.
 pub fn ref_lines(s: &Shape2) -> Vec<[usize; 2]> {
     match s {
-        Shape2::Poly { pts } => (0..pts.len()).map(|j| [j, (j + 1) % pts.len()]).collect(),
+        Shape2::Poly { pts, closed, .. } => (0..nsides(pts, *closed)).map(|j| [j, (j + 1) % pts.len()]).collect(),
         Shape2::Slot { .. } => vec![[0, 1]],
         _ => vec![],
     }
@@ -126,6 +156,16 @@ impl Map {
         let s = self.shapes.get(r[0]).ok_or("constraint refers to a missing shape")?;
         let l = *ref_lines(s).get(r[1]).ok_or("constraint refers to a missing line")?;
         Ok((self.off[r[0]] + 2 * l[0], self.off[r[0]] + 2 * l[1]))
+    }
+    /// Bulge parameter index of an arc side of a polyline; `None` for a straight side.
+    fn k(&self, l: LRef) -> Result<Option<usize>, String> {
+        match self.shapes.get(l[0]) {
+            Some(Shape2::Poly { pts, closed, bulge }) if l[1] < nsides(pts, *closed) => {
+                let arc = |j: usize| bulge.get(j).is_some_and(|k| k.abs() > 1e-9);
+                Ok(arc(l[1]).then(|| self.off[l[0]] + 2 * pts.len() + (0..l[1]).filter(|&j| arc(j)).count()))
+            }
+            _ => Err("needs a side of a line sketch".into()),
+        }
     }
     fn r(&self, s: usize) -> Result<usize, String> {
         let sh = self.shapes.get(s).ok_or("constraint refers to a missing shape")?;
@@ -181,6 +221,23 @@ fn residuals(m: &Map, cons: &[Con], x: &[f64], out: &mut Vec<f64>) -> Result<(),
                 if !matches!(m.shapes.get(s), Some(Shape2::Circle { .. })) { return Err("tangent needs a circle".into()); }
                 let dist = (u[0] * (x[c + 1] - o[1]) - u[1] * (x[c] - o[0])).abs() / len(u).max(1e-9);
                 out.push(dist - x[m.r(s)?]);
+            }
+            Con::ArcRadius { l, r } => {
+                let k = x[m.k(l)?.ok_or("arc radius needs an arc side")?];
+                let c = len(vec(m.l(l)?));
+                out.push(c * (1.0 + k * k) / (4.0 * k.abs().max(1e-9)) - r);
+            }
+            Con::Smooth { p } => {
+                let Some(Shape2::Poly { pts, closed, .. }) = m.shapes.get(p[0]) else { return Err("smooth needs a line sketch vertex".into()) };
+                let n = pts.len();
+                let i = p[1];
+                if i >= n || (!closed && (i == 0 || i + 1 >= n)) { return Err("smooth needs a vertex between two sides".into()); }
+                let side = |j: usize| -> Result<crate::geom2::Seg, String> {
+                    let (a, b) = m.l([p[0], j])?;
+                    Ok(crate::geom2::Seg { a: pt(a), b: pt(b), k: m.k([p[0], j])?.map_or(0.0, |i| x[i]) })
+                };
+                let (t_in, t_out) = (side((i + n - 1) % n)?.tangents().1, side(i)?.tangents().0);
+                out.push((t_in[0] * t_out[1] - t_in[1] * t_out[0]) * 10.0);
             }
         }
     }

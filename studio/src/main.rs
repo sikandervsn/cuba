@@ -4,6 +4,7 @@
 //!   cuba-studio run cmds.json   run a JSON array of commands headless, print the result
 //!   cuba-studio mcp             MCP server (stdio) for AI agents
 
+mod geom2;
 mod model;
 mod sketch;
 #[cfg(feature = "gui")]
@@ -17,9 +18,9 @@ const TOOL_DOC: &str = "Run Cuba CAD commands in order on the open design and re
 Each command is an object with \"cmd\": add{feature} | edit{index,feature} | delete{index} | suppress{index,off} | undo | redo | new | \
 material{name: steel|stainless|aluminum|titanium|copper|pla|petg|abs|nylon} | export_stl{path} | export_step{path} | save{path} | load{path} | \
 simulate{spec:{analysis: static|thermal|modal, fix:[\"xmin\"...], loads:[{region,force:[fx,fy,fz]}], heat, temps, modes, resolution}} | info. \
-Features (\"type\"): Sketch{plane: XY|XZ|YZ, offset, shapes:[{shape: Rect{x0,y0,x1,y1} | Circle{cx,cy,r} | Polygon{cx,cy,r,n} | Slot{x0,y0,x1,y1,r} | Poly{pts:[[x,y]...]}}], constraints:[{c: Fix{p,at} | Coincident{a,b} | Horizontal{l} | Vertical{l} | \
+Features (\"type\"): Sketch{plane: XY|XZ|YZ, offset, shapes:[{shape: Rect{x0,y0,x1,y1} | Circle{cx,cy,r} | Polygon{cx,cy,r,n} | Slot{x0,y0,x1,y1,r} | Poly{pts:[[x,y]...], bulge:[per side: tan(arc sweep/4), 0 = line], closed (default true; open lines are not extruded)}}], constraints:[{c: Fix{p,at} | Coincident{a,b} | Horizontal{l} | Vertical{l} | \
 Parallel{a,b} | Perpendicular{a,b} | Equal{a,b} | Length{l,d} | Distance{a,b,d} | HDistance{a,b,d} | VDistance{a,b,d} | Radius{s,r} | EqualRadius{a,b} | \
-Angle{a,b,deg} | PointOnLine{p,l} | Midpoint{p,l} | Tangent{l,s}}]} where a point ref p=[shape,i] (Poly vertex i; circle/polygon centre i=0; \
+Angle{a,b,deg} | PointOnLine{p,l} | Midpoint{p,l} | Tangent{l,s} | ArcRadius{l,r} | Smooth{p} (sides meeting at Poly vertex p are tangent)}]} where a point ref p=[shape,i] (Poly vertex i; circle/polygon centre i=0; \
 slot/rect ends i=0,1), a line ref l=[shape,j] (Poly side j from vertex j to j+1; slot centreline j=0), s = circle shape index; \
 the solver moves geometry minimally to satisfy them (shapes inside others become holes); Extrude{sketch: feature index, distance, symmetric, op: Join|Cut|Intersect}; Revolve{sketch, axis_x, angle_deg, op}; \
 Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, twist_deg, scale (end size factor), op}; Loft{sketches:[indices], op}; \

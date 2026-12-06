@@ -1,0 +1,16 @@
+[
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY",
+    "shapes": [{"shape": "Poly", "pts": [[0, 0], [38, 1], [41, 19], [1, 22]], "bulge": [0, 0.3, 0, 0.3]}],
+    "constraints": [
+      {"c": "Fix", "p": [0, 0], "at": [0, 0]},
+      {"c": "Horizontal", "l": [0, 0]},
+      {"c": "Horizontal", "l": [0, 2]},
+      {"c": "Length", "l": [0, 0], "d": 40},
+      {"c": "Smooth", "p": [0, 0]},
+      {"c": "Smooth", "p": [0, 1]},
+      {"c": "Smooth", "p": [0, 2]},
+      {"c": "Smooth", "p": [0, 3]},
+      {"c": "ArcRadius", "l": [0, 1], "r": 10}
+    ]}},
+  {"cmd": "add", "feature": {"type": "Extrude", "sketch": 0, "distance": 5}}
+]
