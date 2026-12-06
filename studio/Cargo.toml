@@ -1,0 +1,27 @@
+[package]
+name = "cuba-studio"
+version = "0.1.0"
+edition = "2021"
+description = "Cuba Studio: lightweight parametric CAD with a beginner-friendly GUI (egui on OpenGL)"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "cuba-studio"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe"]
+
+[dependencies]
+# B-rep kernel only (not the full SolidCraft app), pinned to a tested commit of the lite fork.
+solidcraft-kernel = { git = "https://github.com/sikandervsn/solidcraft", rev = "447177299e1dce9c631c680ffaa134bf3de9ca61" }
+solidcore-record = { git = "https://github.com/sikandervsn/solidcraft", rev = "447177299e1dce9c631c680ffaa134bf3de9ca61" }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"], optional = true }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
