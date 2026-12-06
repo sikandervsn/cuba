@@ -283,6 +283,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
+        Feature::Import { path, op } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
         Feature::Shell { thickness, open } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
         Feature::CircularPattern { count, axis, angle_deg } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
@@ -699,6 +700,9 @@ impl App {
             if ui.button("New").clicked() { self.exec(Command::New); self.selected = None; }
             if ui.button("Open").clicked() { if let Some(p) = self.file_dialog(false, "cuba", "Cuba design") { self.exec(Command::Load { path: p }); self.fit(); } }
             if ui.button("Save").clicked() { if let Some(p) = self.file_dialog(true, "cuba", "Cuba design") { self.exec(Command::Save { path: p }); } }
+            if ui.button("Import").on_hover_text("Bring in a STEP or IGES solid from other CAD").clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.add(Feature::Import { path: p.to_string_lossy().into_owned(), op: Op::Join }); self.fit(); }
+            }
             ui.menu_button("Export", |ui| {
                 if ui.button("STL (3D printing)").clicked() { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } ui.close(); }
                 if ui.button("3MF (slicers, keeps parts)").clicked() { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } ui.close(); }

@@ -56,6 +56,8 @@ pub enum Feature {
     Mirror { plane: PlaneSel },
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
     /// width (extruded from the sketch plane) and K-factor for the flat length.
+    /// Solids from a STEP (.step/.stp) or IGES (.igs/.iges) file made in other CAD.
+    Import { path: String, #[serde(default)] op: Op },
     SheetMetal { sketch: usize, thickness: f64, #[serde(default)] bend_radius: f64, width: f64, #[serde(default = "kfac")] k_factor: f64, #[serde(default)] op: Op },
 }
 fn kfac() -> f64 { 0.44 }
@@ -71,7 +73,7 @@ impl Feature {
             Feature::Box { .. } => "Box", Feature::Cylinder { .. } => "Cylinder", Feature::Sphere { .. } => "Sphere",
             Feature::Torus { .. } => "Torus", Feature::Hole { .. } => "Hole", Feature::Fillet { .. } => "Fillet",
             Feature::Chamfer { .. } => "Chamfer", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
-            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal",
+            Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import",
         }
     }
 }
@@ -447,6 +449,14 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
                 v.push(solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)?);
             }
             Some(join_all(v)?)
+        }
+        Feature::Import { path, op } => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            let low = path.to_ascii_lowercase();
+            let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
+            let bodies: Vec<Body> = imp.bodies.into_iter().map(|b| b.body).collect();
+            if bodies.is_empty() { return Err(format!("no solids in {path}")); }
+            combine(body, join_all(bodies)?, *op)?
         }
         Feature::SheetMetal { width, op, .. } => {
             let (pl, prof, _) = sheet_of(items, i)?;
