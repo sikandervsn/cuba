@@ -44,6 +44,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Section view**: cut the model open along X, Y or Z with a slider; cut faces show red inside.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Real-world test**: `examples/interceptor_drone.json` rebuilds a 4-part bayonet-locked drone frame (237 commands: ogive nose, battery rails, trussed arm hub with motor pads, skirt) in about 16 s; every part matches the reference STLs within 0.25 % of volume with identical bounding boxes.
+- **F450 quad frame**: `examples/f450_frame.json` builds a 450 mm X-quad (bottom plate with battery-strap slots, top plate with a 30.5 mm FC pattern, 4 hollow tapered arms with 16/19 mm motor mounts) as a 6-part assembly in about 3.5 s; 238 g in nylon, no interference.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
 - Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
