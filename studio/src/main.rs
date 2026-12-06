@@ -4,6 +4,10 @@
 //!   cuba run cmds.json          run a JSON array of commands headless, print the result
 //!   cuba mcp                    MCP server (stdio) for AI agents
 
+// A windowed app on Windows (no console flash when opened from Explorer); the CLI commands
+// attach to the terminal they were started from.
+#![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
+
 mod asm;
 mod drawing;
 mod geom2;
@@ -90,6 +94,7 @@ fn mcp() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("mcp" | "run" | "agent-guide" | "--agent-guide" | "--version" | "-V" | "--help" | "-h")) { attach_console(); }
     match args.first().map(String::as_str) {
         Some("mcp") => mcp(),
         Some("run") => {
@@ -111,3 +116,15 @@ fn main() {
         }
     }
 }
+
+/// Windowed builds have no console: reuse the parent terminal's, unless output is already redirected (pipes, files).
+#[cfg(all(windows, feature = "gui"))]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
+    unsafe {
+        let h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if h.is_null() || h == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE { AttachConsole(ATTACH_PARENT_PROCESS); }
+    }
+}
+#[cfg(not(all(windows, feature = "gui")))]
+fn attach_console() {}
