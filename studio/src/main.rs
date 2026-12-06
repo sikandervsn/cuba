@@ -24,7 +24,7 @@ Parallel{a,b} | Perpendicular{a,b} | Equal{a,b} | Length{l,d} | Distance{a,b,d} 
 Angle{a,b,deg} | PointOnLine{p,l} | Midpoint{p,l} | Tangent{l,s} | ArcRadius{l,r} | Smooth{p} (sides meeting at Poly vertex p are tangent)}]} where a point ref p=[shape,i] (Poly vertex i; circle/polygon centre i=0; \
 slot/rect ends i=0,1), a line ref l=[shape,j] (Poly side j from vertex j to j+1; slot centreline j=0), s = circle shape index; \
 the solver moves geometry minimally to satisfy them (shapes inside others become holes); Extrude{sketch: feature index, distance, symmetric, op: Join|Cut|Intersect}; Revolve{sketch, axis_x, angle_deg, op}; \
-Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, twist_deg, scale (end size factor), op}; Loft{sketches:[indices], op}; \
+Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, bend (corner radius, 0 = sharp), twist_deg, scale (end size factor), op}; Loft{sketches:[indices], op}; \
 Coil{sketch, origin, axis, pitch, turns, op} (helix sweep: springs, threads); \
 Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth}; \
 Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \

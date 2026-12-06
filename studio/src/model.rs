@@ -38,7 +38,7 @@ pub enum Feature {
     Extrude { sketch: usize, distance: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op },
     Revolve { sketch: usize, #[serde(default)] axis_x: bool, angle_deg: f64, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a 3D polyline path (first point should lie on the profile).
-    Sweep { sketch: usize, path: Vec<[f64; 3]>, #[serde(default)] twist_deg: f64, #[serde(default = "one")] scale: f64, #[serde(default)] op: Op },
+    Sweep { sketch: usize, path: Vec<[f64; 3]>, #[serde(default)] bend: f64, #[serde(default)] twist_deg: f64, #[serde(default = "one")] scale: f64, #[serde(default)] op: Op },
     /// Loft through the profiles of two or more sketches, in order.
     Loft { sketches: Vec<usize>, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a helix (springs, threads).
@@ -309,6 +309,43 @@ fn join_all(v: Vec<Body>) -> Result<Body, String> {
     }
 }
 
+/// A 3D polyline with every inner corner rounded to radius `r` (0 = sharp), as kernel path pieces.
+fn bent_path(p: &[[f64; 3]], r: f64) -> Result<Vec<solidcraft_kernel::PathSeg>, String> {
+    use solidcraft_kernel::PathSeg;
+    let d = |a: [f64; 3], b: [f64; 3]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let l = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let u = |a: [f64; 3]| { let n = l(a).max(1e-12); a.map(|x| x / n) };
+    let at = |p: [f64; 3], v: [f64; 3], t: f64| [p[0] + v[0] * t, p[1] + v[1] * t, p[2] + v[2] * t];
+    let mut out = Vec::new();
+    let mut cur = p[0];
+    for i in 1..p.len() {
+        let next = p[i];
+        if r > 0.0 && i + 1 < p.len() {
+            let (a, w) = (u(d(p[i - 1], next)), u(d(next, p[i + 1])));
+            let cos = (a[0] * w[0] + a[1] * w[1] + a[2] * w[2]).clamp(-1.0, 1.0);
+            let th = cos.acos();
+            if th > 1e-6 {
+                if th > std::f64::consts::PI - 1e-6 { return Err(format!("sweep path turns back on itself at point {}", i + 1)); }
+                let t = r * (th / 2.0).tan();
+                if t > l(d(cur, next)) + 1e-9 || t > l(d(next, p[i + 1])) / if i + 2 < p.len() { 2.0 } else { 1.0 } + 1e-9 {
+                    return Err(format!("bend radius too big for the path at point {}", i + 1));
+                }
+                let (s, e) = (at(next, a, -t), at(next, w, t));
+                if l(d(cur, s)) > 1e-9 { out.push(PathSeg::Line { a: v3(cur), b: v3(s) }); }
+                let bis = u(d(a, w));
+                let c = at(next, bis, r / (th / 2.0).cos());
+                let ax = u([a[1] * w[2] - a[2] * w[1], a[2] * w[0] - a[0] * w[2], a[0] * w[1] - a[1] * w[0]]);
+                out.push(PathSeg::Arc { a: v3(s), center: v3(c), axis: v3(ax), angle: th });
+                cur = e;
+                continue;
+            }
+        }
+        if l(d(cur, next)) > 1e-9 { out.push(PathSeg::Line { a: v3(cur), b: v3(next) }); }
+        cur = next;
+    }
+    Ok(out)
+}
+
 fn need(b: &Option<Body>) -> Result<&Body, String> { b.as_ref().ok_or_else(|| "needs a solid first".to_string()) }
 
 fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
@@ -331,10 +368,10 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
             let dir = if *axis_x { Vec2::new(1.0, 0.0) } else { Vec2::new(0.0, 1.0) };
             combine(body, join_all(solidcraft_kernel::revolve(&pl, &rg, Vec2::new(0.0, 0.0), dir, angle_deg.to_radians()).map_err(ke)?)?, *op)?
         }
-        Feature::Sweep { sketch: k, path, twist_deg, scale, op } => {
+        Feature::Sweep { sketch: k, path, bend, twist_deg, scale, op } => {
             let (pl, rg) = sketch(*k)?;
             if path.len() < 2 { return Err("sweep path needs at least 2 points".into()); }
-            let segs: Vec<solidcraft_kernel::PathSeg> = path.windows(2).map(|w| solidcraft_kernel::PathSeg::Line { a: v3(w[0]), b: v3(w[1]) }).collect();
+            let segs = bent_path(path, *bend)?;
             let ctl = solidcraft_kernel::SweepControl { twist: twist_deg.to_radians(), scale: *scale, ..Default::default() };
             let bodies = rg.iter().map(|r| solidcraft_kernel::sweep_with(&pl, r, &segs, &ctl).map_err(ke)).collect::<Result<Vec<_>, _>>()?;
             combine(body, join_all(bodies)?, *op)?

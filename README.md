@@ -27,7 +27,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
   point-on-line, midpoint, tangent, smooth joint, fix; length, distance (also horizontal/vertical), radius, arc radius, angle. Own
   Levenberg–Marquardt solver: drag points and the sketch keeps its constraints; live degrees-of-freedom count
   (green = fully constrained); conflicting constraints are refused. Reopen any sketch with ✎ Edit sketch.
-- **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path (twist, end scale),
+- **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path with rounded bends (pipes; twist, end scale),
   loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole (click a face).
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
@@ -54,7 +54,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: curved sweep paths, drawings, browser (WASM) build, stress colours on the model.
+3. Studio: drawings, browser (WASM) build, stress colours on the model.
 
 ---
 

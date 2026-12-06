@@ -1,0 +1,4 @@
+[
+  {"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "shapes": [{"shape": "Circle", "cx": 0, "cy": 0, "r": 5}, {"shape": "Circle", "cx": 0, "cy": 0, "r": 4}]}},
+  {"cmd": "add", "feature": {"type": "Sweep", "sketch": 0, "path": [[0, 0, 0], [0, 0, 50], [60, 0, 50]], "bend": 20}}
+]

@@ -227,9 +227,10 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
-        Feature::Sweep { sketch, path, twist_deg, scale, op } => {
+        Feature::Sweep { sketch, path, bend, twist_deg, scale, op } => {
             let mut k = *sketch as f64 + 1.0;
             let mut c = num(ui, "Sketch #", &mut k);
+            c |= num(ui, "Bend radius mm (0 = sharp)", bend);
             *sketch = (k.max(1.0) as usize) - 1;
             ui.label("Path points (start on the profile)");
             let mut del = None;
@@ -839,7 +840,7 @@ impl App {
                         let (o, x, y) = ([p.origin.x, p.origin.y, p.origin.z], [p.x.x, p.x.y, p.x.z], [p.y.x, p.y.y, p.y.z]);
                         let n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
                         let at = |a: f64, b: f64| [o[0] + n[0] * a + x[0] * b, o[1] + n[1] * a + x[1] * b, o[2] + n[2] * a + x[2] * b];
-                        self.add(Feature::Sweep { sketch: k, path: vec![at(0.0, 0.0), at(40.0, 0.0), at(70.0, 30.0)], twist_deg: 0.0, scale: 1.0, op: Op::Join });
+                        self.add(Feature::Sweep { sketch: k, path: vec![at(0.0, 0.0), at(40.0, 0.0), at(70.0, 30.0)], bend: 10.0, twist_deg: 0.0, scale: 1.0, op: Op::Join });
                     }
                 }
             }
