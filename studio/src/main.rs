@@ -93,6 +93,9 @@ fn mcp() {
 }
 
 fn main() {
+    // Never load DLLs planted next to the exe or a double-clicked file.
+    #[cfg(windows)]
+    unsafe { windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32); }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("mcp" | "run" | "agent-guide" | "--agent-guide" | "--version" | "-V" | "--help" | "-h")) { attach_console(); }
     match args.first().map(String::as_str) {

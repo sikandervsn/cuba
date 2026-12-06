@@ -45,14 +45,14 @@ fn unzip(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     for _ in 0..count {
         if p + 46 > d.len() || !d[p..].starts_with(b"PK\x01\x02") { return Err("broken zip directory".into()); }
         let (method, csize, nlen, xlen, clen, local) = (u16_(p + 10), u32_(p + 20), u16_(p + 28), u16_(p + 30), u16_(p + 32), u32_(p + 42));
-        let name = String::from_utf8_lossy(&d[p + 46..p + 46 + nlen]).into_owned();
+        let name = String::from_utf8_lossy(d.get(p + 46..p + 46 + nlen).ok_or("broken zip entry name")?).into_owned();
         p += 46 + nlen + xlen + clen;
-        if local + 30 > d.len() { return Err("broken zip entry".into()); }
+        if local + 30 > d.len() || !d[local..].starts_with(b"PK\x03\x04") { return Err("broken zip entry".into()); }
         let start = local + 30 + u16_(local + 26) + u16_(local + 28);
         let raw = d.get(start..start + csize).ok_or("truncated zip entry")?;
         let body = match method {
             0 => raw.to_vec(),
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 1 << 30).map_err(|e| format!("inflate: {e:?}"))?,
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 512 << 20).map_err(|e| format!("inflate: {e:?}"))?,
             m => return Err(format!("zip method {m} not supported")),
         };
         out.push((name, body));

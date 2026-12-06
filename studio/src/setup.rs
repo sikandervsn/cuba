@@ -33,6 +33,9 @@ fn default_dir() -> PathBuf {
 }
 
 fn main() {
+    // Installers run from Downloads: never load DLLs (e.g. opengl32) planted next to us.
+    #[cfg(windows)]
+    unsafe { windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32); }
     let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_ascii_lowercase()).collect();
     let silent = args.iter().any(|a| a == "--silent" || a == "/s");
     let uninstall = args.iter().any(|a| a == "--uninstall");
