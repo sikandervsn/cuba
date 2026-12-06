@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuba: a 50 MB CAD for people and AI agents</title>
+<meta name="description" content="Cuba is a free, lightweight parametric CAD with built-in simulation. 50 MB, opens in under a second, works offline, and AI agents can drive it through MCP.">
+<meta property="og:title" content="Cuba: a 50 MB CAD for people and AI agents">
+<meta property="og:description" content="Parametric CAD, assemblies, drawings and simulation in one 50 MB app. Built for AI agents from day one.">
+<meta property="og:image" content="/assets/f450.jpg">
+<meta name="theme-color" content="#0e1630">
+<link rel="icon" href="/assets/cuba.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #0e1630; --panel: #16203f; --rule: #2a3866; --paper: #e8eeff; --muted: #9aa6cc;
+  --cyan: #38d6ff; --violet: #7c5cff; --dim: #ff9f43;
+  --wide: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--ink); color: var(--paper); font: 400 17px/1.6 var(--wide); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background:
+  linear-gradient(var(--ink), var(--ink)) padding-box,
+  repeating-linear-gradient(0deg, transparent 0 39px, rgba(42,56,102,.35) 39px 40px),
+  repeating-linear-gradient(90deg, transparent 0 39px, rgba(42,56,102,.35) 39px 40px); }
+a { color: var(--cyan); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--dim); outline-offset: 3px; border-radius: 4px; }
+.sheet { max-width: 1180px; margin: 24px auto; border: 1px solid var(--rule); background:
+  repeating-linear-gradient(0deg, transparent 0 31px, rgba(42,56,102,.28) 31px 32px),
+  repeating-linear-gradient(90deg, transparent 0 31px, rgba(42,56,102,.28) 31px 32px), var(--ink); }
+.wrap { padding: 0 56px; }
+@media (max-width: 760px) { .wrap { padding: 0 22px; } .sheet { margin: 0; border: 0; } }
+
+/* top bar */
+.bar { display: flex; align-items: center; gap: 14px; padding: 22px 56px; border-bottom: 1px solid var(--rule); }
+.bar img { width: 34px; height: 34px; }
+.bar b { font: 700 22px/1 var(--wide); font-stretch: 112%; letter-spacing: .01em; }
+.bar nav { margin-left: auto; display: flex; gap: 26px; font-size: 15px; }
+.bar nav a { color: var(--muted); text-decoration: none; }
+.bar nav a:hover { color: var(--paper); }
+@media (max-width: 760px) { .bar { padding: 16px 22px; } .bar nav { display: none; } }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; padding: 72px 0 64px; align-items: center; }
+h1 { font: 800 clamp(36px, 4.4vw, 56px)/1.04 var(--wide); font-stretch: 112%; letter-spacing: -.01em; margin: 0 0 22px; }
+.lede { font-size: 20px; color: #c9d3f2; max-width: 34em; margin: 0 0 30px; }
+.cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 10px; font: 650 17px/1 var(--wide); text-decoration: none; }
+.btn.main { background: linear-gradient(135deg, var(--cyan), var(--violet)); color: #071028; }
+.btn.main:hover { filter: brightness(1.08); }
+.btn.alt { border: 1px solid var(--rule); color: var(--paper); background: rgba(22,32,63,.7); }
+.btn.alt:hover { border-color: var(--cyan); }
+.fine { font-size: 14px; color: var(--muted); margin-top: 14px; }
+@media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding-top: 44px; } }
+
+/* to-scale size drawing */
+.scale { background: rgba(22,32,63,.75); border: 1px solid var(--rule); border-radius: 14px; padding: 22px 22px 14px; }
+.scale svg { width: 100%; height: auto; display: block; }
+.scale figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
+.dimline { stroke: var(--dim); stroke-width: 1.4; fill: none; }
+.draw { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 1.6s cubic-bezier(.3,.7,.2,1) .25s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .draw { animation: none; stroke-dashoffset: 0; } }
+
+/* sections */
+section { padding: 64px 0; border-top: 1px solid var(--rule); }
+h2 { font: 750 clamp(28px, 3.4vw, 40px)/1.1 var(--wide); font-stretch: 116%; margin: 0 0 14px; }
+h3 { font: 680 19px/1.3 var(--wide); font-stretch: 105%; margin: 0 0 6px; }
+.intro { color: #c9d3f2; max-width: 40em; margin: 0 0 34px; }
+.two { display: grid; grid-template-columns: 1fr 1.1fr; gap: 44px; align-items: start; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+
+pre { margin: 0; background: #0a1128; border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; overflow-x: auto; font: 400 14px/1.55 var(--mono); color: #d6e0ff; }
+.code { position: relative; margin-bottom: 18px; }
+.code p { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
+.copy { position: absolute; top: 34px; right: 10px; background: var(--panel); color: var(--paper); border: 1px solid var(--rule); border-radius: 7px; font: 500 13px var(--wide); padding: 5px 10px; cursor: pointer; }
+.copy:hover { border-color: var(--cyan); }
+.k { color: var(--cyan); } .s { color: #ffd29a; }
+
+.points { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
+.points li { padding-left: 22px; position: relative; }
+.points li::before { content: ""; position: absolute; left: 0; top: .55em; width: 9px; height: 9px; border: 2px solid var(--dim); }
+.points p { margin: 0; color: #c9d3f2; }
+
+.caps { columns: 2 320px; column-gap: 48px; margin: 0; }
+.caps div { break-inside: avoid; padding: 0 0 20px; }
+.caps dt { font-weight: 680; font-stretch: 105%; }
+.caps dd { margin: 2px 0 0; color: #c9d3f2; }
+
+.proof { margin: 0; }
+.proof img { width: 100%; border-radius: 12px; border: 1px solid var(--rule); display: block; }
+.proof figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+thead th { font-weight: 650; color: var(--muted); }
+td:first-child { color: #c9d3f2; }
+td.us, th.us { background: rgba(56,214,255,.07); color: var(--paper); font-weight: 600; }
+.tablewrap { overflow-x: auto; }
+
+ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
+ol.steps li { counter-increment: s; }
+ol.steps li::before { content: counter(s); display: grid; place-items: center; width: 34px; height: 34px; border: 1.5px solid var(--dim); border-radius: 50%; color: var(--dim); font-weight: 700; margin-bottom: 12px; }
+ol.steps p { margin: 0; color: #c9d3f2; }
+@media (max-width: 900px) { ol.steps { grid-template-columns: 1fr; } }
+
+/* title block footer */
+.title { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; border-top: 1px solid var(--rule); font-size: 14px; }
+.title > div { padding: 14px 18px; border-left: 1px solid var(--rule); }
+.title > div:first-child { border-left: 0; display: flex; gap: 12px; align-items: center; }
+.title small { display: block; color: var(--muted); font-size: 12px; }
+.title img { width: 30px; height: 30px; }
+@media (max-width: 760px) { .title { grid-template-columns: 1fr 1fr; } .title > div:nth-child(3) { border-left: 0; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="bar">
+    <img src="/assets/cuba.svg" alt="" width="34" height="34"><b>Cuba</b>
+    <nav aria-label="Main"><a href="#agents">For AI agents</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="https://github.com/sikandervsn/cuba">GitHub</a></nav>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Real CAD in 50&nbsp;MB. Opens in under a second.</h1>
+        <p class="lede">Cuba is a free parametric CAD with assemblies, drawings and simulation. People use the window; AI agents use the same commands through MCP. Every part either of them builds stays fully editable.</p>
+        <div class="cta">
+          <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">Download for Windows</a>
+          <a class="btn alt" href="#agents">Connect an AI agent</a>
+        </div>
+        <p class="fine">Version 1.0 for Windows 10 and 11, 64-bit. No account, no internet needed, installs without admin rights.</p>
+      </div>
+
+      <figure class="scale" aria-labelledby="scale-cap">
+        <svg viewBox="0 0 540 290" role="img" aria-label="Install sizes drawn to scale: Cuba 50 MB, FreeCAD about 1 GB, Fusion 360 about 3 GB, SolidWorks about 15 GB">
+          <g font-family="Archivo, sans-serif" font-size="17" fill="#e8eeff">
+            <!-- 15 GB = 470 px -->
+            <text x="0" y="28">SolidWorks</text><rect x="0" y="38" width="470" height="18" fill="#2a3866"/>
+            <text x="0" y="90">Fusion 360</text><rect x="0" y="100" width="94" height="18" fill="#2a3866"/>
+            <text x="0" y="152">FreeCAD</text><rect x="0" y="162" width="31" height="18" fill="#2a3866"/>
+            <text x="0" y="214">Cuba</text><rect x="0" y="224" width="2.5" height="18" fill="#38d6ff"/>
+          </g>
+          <g class="dimline draw">
+            <path d="M0 62v14M470 62v14M4 70h462"/><path d="M4 70l8-4v8zM466 70l-8-4v8z" fill="#ff9f43"/>
+            <path d="M0 124v14M94 124v14M4 132h86"/><path d="M4 132l8-4v8zM90 132l-8-4v8z" fill="#ff9f43"/>
+            <path d="M0 186v14M31 186v14M4 194h23"/>
+            <path d="M2.5 248v20M60 258H2.5"/><path d="M2.5 258l8-4v8z" fill="#ff9f43"/>
+          </g>
+          <g font-family="Archivo, sans-serif" font-size="16" fill="#ff9f43">
+            <text x="478" y="74">15 GB</text><text x="102" y="136">~3 GB</text><text x="39" y="198">~1 GB</text><text x="66" y="262">50 MB</text>
+          </g>
+        </svg>
+        <figcaption id="scale-cap">Install size, drawn to scale. Cuba is the thin cyan line.</figcaption>
+      </figure>
+    </div>
+
+    <section id="agents" aria-labelledby="agents-h">
+      <div class="two">
+        <div>
+          <h2 id="agents-h">Built for AI agents from the first line</h2>
+          <p class="intro">Everything you can do in the window is a JSON command. An agent sends a whole part in one call, gets back volume, mass, bounding box and any errors, and the result opens in Cuba for a person to keep editing.</p>
+          <ul class="points">
+            <li><h3>One tool, the whole CAD</h3><p>Sketches, features, assemblies, drawings, exports and simulation through a single MCP tool.</p></li>
+            <li><h3>Fast enough to iterate</h3><p>A 4-part drone frame of 237 operations rebuilds in 17 seconds. A 6-part quadcopter frame takes 3.</p></li>
+            <li><h3>A guide written for agents</h3><p>Run <code>cuba agent-guide</code> or read <a href="/llms.txt">llms.txt</a>: commands, coordinate rules and tips for fast, correct models.</p></li>
+          </ul>
+        </div>
+        <div>
+          <div class="code">
+            <p>Claude Code</p>
+            <button class="copy" type="button" data-copy="claude mcp add cuba -- cuba mcp">Copy</button>
+            <pre>claude mcp add cuba -- cuba mcp</pre>
+          </div>
+          <div class="code">
+            <p>Claude Desktop, Cursor or any MCP client</p>
+            <button class="copy" type="button" data-copy='{"mcpServers": {"cuba": {"command": "cuba", "args": ["mcp"]}}}'>Copy</button>
+            <pre>{ <span class="k">"mcpServers"</span>: { <span class="k">"cuba"</span>: {
+    <span class="k">"command"</span>: <span class="s">"cuba"</span>, <span class="k">"args"</span>: [<span class="s">"mcp"</span>] } } }</pre>
+          </div>
+          <div class="code">
+            <p>What an agent sends: a plate with four holes</p>
+            <pre>[{<span class="k">"cmd"</span>:<span class="s">"add"</span>,<span class="k">"feature"</span>:{<span class="k">"type"</span>:<span class="s">"Sketch"</span>,<span class="k">"plane"</span>:<span class="s">"XY"</span>,<span class="k">"shapes"</span>:[
+   {<span class="k">"shape"</span>:<span class="s">"Rect"</span>,<span class="k">"x0"</span>:-40,<span class="k">"y0"</span>:-30,<span class="k">"x1"</span>:40,<span class="k">"y1"</span>:30},
+   {<span class="k">"shape"</span>:<span class="s">"Circle"</span>,<span class="k">"cx"</span>:-32,<span class="k">"cy"</span>:-22,<span class="k">"r"</span>:2.5}, …]}},
+ {<span class="k">"cmd"</span>:<span class="s">"add"</span>,<span class="k">"feature"</span>:{<span class="k">"type"</span>:<span class="s">"Extrude"</span>,<span class="k">"sketch"</span>:0,<span class="k">"distance"</span>:5,<span class="k">"op"</span>:<span class="s">"Join"</span>}}]</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-labelledby="features-h">
+      <h2 id="features-h">What's in version 1.0</h2>
+      <p class="intro">A complete modelling loop, from sketch to simulated, exported part.</p>
+      <dl class="caps">
+        <div><dt>Parametric history</dt><dd>Every step stays editable. Change a number early on and only what follows is rebuilt.</dd></div>
+        <div><dt>Sketches with constraints</dt><dd>Lines, arcs, splines, slots and polygons with a solver for coincident, tangent, parallel, distance and angle constraints.</dd></div>
+        <div><dt>Solid features</dt><dd>Extrude, revolve, sweep, loft, coil, primitives, fillet, chamfer, shell, draft, patterns, mirror and threaded holes.</dd></div>
+        <div><dt>Direct edits</dt><dd>Push and pull faces, delete faces and split bodies when there's no history to edit.</dd></div>
+        <div><dt>Assemblies</dt><dd>Planar and concentric mates, a degree-of-freedom check, interference detection and section views.</dd></div>
+        <div><dt>Drawings</dt><dd>A4 sheets with front, top, side and iso views, hidden lines and overall dimensions.</dd></div>
+        <div><dt>Simulation</dt><dd>Static stress, heat and vibration modes, shown as colours on the part.</dd></div>
+        <div><dt>Files</dt><dd>Open STL, 3MF, STEP and IGES; export STL, 3MF, STEP and SVG drawings. Imported meshes become editable solids.</dd></div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="proof-h">
+      <h2 id="proof-h">Built in Cuba by an AI agent</h2>
+      <figure class="proof">
+        <img src="/assets/f450.jpg" alt="An F450 quadcopter frame in Cuba: top and bottom plates, four hollow arms with motor mounts" loading="lazy" width="1600" height="900">
+        <figcaption>F450 quadcopter frame: 450 mm motor to motor, six parts, 238 g in nylon. Generated from 115 commands in 3.5 seconds, then opened and edited in the window.</figcaption>
+      </figure>
+    </section>
+
+    <section id="compare" aria-labelledby="compare-h">
+      <h2 id="compare-h">How it compares</h2>
+      <p class="intro">Cuba doesn't have 25 years of features yet. It's small, fast, free and agent-ready today; the <a href="https://github.com/sikandervsn/cuba/blob/main/docs/COMPARISON.md">full comparison and roadmap</a> lists what comes next.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th scope="col"></th><th scope="col" class="us">Cuba 1.0</th><th scope="col">SolidWorks</th><th scope="col">Fusion 360</th><th scope="col">Onshape</th><th scope="col">FreeCAD</th></tr></thead>
+          <tbody>
+            <tr><td>Install size</td><td class="us">50 MB</td><td>about 15 GB</td><td>about 3 GB</td><td>runs in a browser</td><td>about 1 GB</td></tr>
+            <tr><td>Account or internet</td><td class="us">not needed</td><td>licence</td><td>required</td><td>required</td><td>not needed</td></tr>
+            <tr><td>Price</td><td class="us">free, open source</td><td>paid</td><td>subscription</td><td>subscription</td><td>free</td></tr>
+            <tr><td>AI agents (MCP)</td><td class="us">built in</td><td>no</td><td>through an API</td><td>through an API</td><td>through Python</td></tr>
+            <tr><td>Parametric modelling</td><td class="us">yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+            <tr><td>Assemblies</td><td class="us">basic mates</td><td>full</td><td>full</td><td>full</td><td>basic</td></tr>
+            <tr><td>Simulation</td><td class="us">static, thermal, modal</td><td>full</td><td>full</td><td>basic</td><td>basic</td></tr>
+            <tr><td>Surfacing, CAM, collaboration</td><td class="us">on the roadmap</td><td>yes</td><td>yes</td><td>yes</td><td>partly</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="start-h">
+      <h2 id="start-h">Get started</h2>
+      <ol class="steps">
+        <li><h3>Download and run the installer</h3><p>Pick what it sets up: PATH, opening .cuba files, "Open with Cuba" for STL, 3MF and STEP, and shortcuts. Windows may warn about a new app the first time: choose More info, then Run anyway.</p></li>
+        <li><h3>Open or draw a part</h3><p>Drag an STL or STEP file onto the window, or start a sketch with R for rectangle and C for circle.</p></li>
+        <li><h3>Hand it to your agent</h3><p>Add Cuba as an MCP server and ask for a part in plain words. Open what it builds to keep editing.</p></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="title">
+    <div><img src="/assets/cuba.svg" alt="" width="30" height="30"><div><small>Title</small>Cuba, lightweight CAD for people and AI agents</div></div>
+    <div><small>Version</small>1.0.0</div>
+    <div><small>Licence</small>MIT or Apache 2.0</div>
+    <div><small>Source</small><a href="https://github.com/sikandervsn/cuba">GitHub</a> · <a href="https://github.com/sikandervsn/cuba/blob/main/SECURITY.md">Security</a></div>
+  </footer>
+</div>
+<script>
+for (const b of document.querySelectorAll('.copy')) b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); }
+  catch { b.textContent = 'Select and copy'; }
+});
+</script>
+</body>
+</html>

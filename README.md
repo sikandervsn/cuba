@@ -6,20 +6,29 @@ Cuba = parametric CAD (sketches, constraints, extrude/revolve/loft/sweep, fillet
 sheet metal, STEP/STL/3MF) from the lite [SolidCraft](https://github.com/tangency-labs/solidcraft) engine
 + Cuba's own simulator (stress, thermal, vibration). One command, one MCP server, no GPU required.
 
+**[Download Cuba 1.0 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
+
 | Part | Size | Status |
 |---|---|---|
-| **Cuba Studio** (`studio/`: GUI + CLI + MCP, full modelling) | ~45 MB single exe | working |
-| `cuba` (simulation + unified MCP + launcher) | ~0.5 MB, ~15 MB RAM | working, validated |
+| **Cuba** (`studio/`: GUI + CLI + MCP, full modelling) | ~50 MB single exe | 1.0 |
+| `cuba-sim` (simulator: stress, thermal, modal) | ~0.5 MB | working, validated |
 
-Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba Studio + simulator: **under 50 MB**, no install, no account, runs on integrated graphics.
+Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba + simulator: **about 50 MB**, no account, works offline, runs on integrated graphics.
+How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
 
-## Cuba Studio
+## Cuba
 ```bash
-cd studio && cargo build --release   # target/release/cuba-studio(.exe); put cuba(.exe) beside it for Simulate
-# while developing: cargo build --profile fast  (full-speed code, rebuilds in seconds)
-cuba-studio                          # open the window
-cuba-studio run examples/bracket.json  # headless: JSON list of commands
-cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp add cuba-studio -- cuba-studio mcp)
+cuba                                 # open the window (also: cuba part.cuba / model.stl / model.step)
+cuba run examples/f450_frame.json    # headless: JSON list of commands, prints the result
+cuba mcp                             # MCP server, one tool "cuba":  claude mcp add cuba -- cuba mcp
+cuba agent-guide                     # the guide for AI agents (also AGENT_GUIDE.md, website /llms.txt)
+```
+Build from source:
+```bash
+cargo build --release                # repo root: target/release/cuba-sim (simulator)
+cd studio && cargo build --release   # target/release/cuba; put cuba-sim beside it for Simulate
+cargo build --profile fast           # while developing: full-speed code, rebuilds in seconds
+# installer: CUBA_PAYLOAD=<folder with cuba.exe + cuba-sim.exe> cargo build --release --bin cuba-setup --features setup
 ```
 - **Layout** like other CAD tools: File menu, ribbon tabs SKETCH · SOLID · MODIFY · INSPECT · ASSEMBLE · SIMULATE with labelled tool buttons, Browser (left), Properties (right), Timeline (bottom). Shortcuts: L line, R rectangle, C circle, P polygon, T trim, D constrain, E extrude, F fillet, Q push/pull, H hole, M measure, Ctrl+S save. File › Open also runs the JSON example scripts. Simulation runs in the background.
 - **Sketch** on XY/XZ/YZ at any offset: line (polyline with tangent arcs, key A), rectangle, circle, polygon, slot, spline (smooth curve through clicked points)
@@ -38,7 +47,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
   flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),
   hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y). The solid after every step is cached, so editing a late step replays only from there; scripts replay once at the end and batch consecutive cuts into one boolean; the exact volume runs on its own thread while the part is meshed. Big designs open in the background.
-- **Files**: `.cuba` (JSON), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
+- **Files**: `.cuba` (JSON), STL and 3MF import (Bambu/Prusa multi-file 3MF too; meshes open instantly and become editable solids on the first edit), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Section view**: cut the model open along X, Y or Z with a slider; cut faces show red inside.
@@ -46,14 +55,12 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Real-world test**: `examples/interceptor_drone.json` rebuilds a 4-part bayonet-locked drone frame (237 commands: ogive nose, battery rails, trussed arm hub with motor pads, skirt) in about 16 s; every part matches the reference STLs within 0.25 % of volume with identical bounding boxes.
 - **F450 quad frame**: `examples/f450_frame.json` builds a 450 mm X-quad (bottom plate with battery-strap slots, top plate with a 30.5 mm FC pattern, 4 hollow tapered arms with 16/19 mm motor mounts) as a 6-part assembly in about 3.5 s; 238 g in nylon, no interference.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
-- Viewport is CPU-projected with a software depth buffer (hidden edges, picking): needs only basic OpenGL.
+- **Viewport** on the GPU (OpenGL 3.3): real depth buffer, 4× anti-aliasing, smooth shading within faces, crisp edges, per-pixel section clipping. Drag files onto the window to open them.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
 
 ```bash
-cuba mcp                 # one MCP server: every CAD tool + fea_simulate
-cuba cad <args>          # run the CAD engine directly
-cuba run spec.json       # simulation from the command line
-claude mcp add cuba -- /path/to/cuba mcp
+cuba-sim mcp             # simulation-only MCP server (fea_simulate)
+cuba-sim run spec.json   # simulation from the command line
 ```
 Cuba finds the CAD engine via `$CUBA_CAD`, beside the `cuba` binary, or on `PATH`.
 Without it, `cuba mcp` serves simulation only.
@@ -63,7 +70,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: browser (WASM) build.
+3. Browser (WASM) build, macOS and Linux installers. Full list: docs/COMPARISON.md.
 
 ---
 
@@ -73,14 +80,14 @@ Output: JSON for the agent + optional PNG picture (software-rendered) + optional
 
 ## Use
 ```bash
-cargo build --release            # target/release/cuba
-cuba run '{"model":"bracket.stl","material":"pla","fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-50]}],"png":"out.png"}'
-cuba run spec.json
-cuba mcp                     # stdio MCP server, tool: simulate
+cargo build --release            # target/release/cuba-sim
+cuba-sim run '{"model":"bracket.stl","material":"pla","fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-50]}],"png":"out.png"}'
+cuba-sim run spec.json
+cuba-sim mcp                 # stdio MCP server, tool: simulate
 ```
-Claude Code: `claude mcp add cuba -- /path/to/cuba mcp` (and `claude mcp add solidcraft -- solidcraft-cli mcp`).
+Inside Cuba the Simulate tab and the `simulate` command call `cuba-sim` for you.
 
-Run `cuba` with no args for the full spec. Units: mm, N, MPa, W, °C, Hz.
+Run `cuba-sim` with no args for the full spec. Units: mm, N, MPa, W, °C, Hz.
 Regions: `xmin xmax ymin ymax zmin zmax all box:x0,y0,z0,x1,y1,z1`.
 Materials: steel stainless aluminum titanium copper pla petg abs nylon, or custom `{E,nu,yield,density,k}`.
 

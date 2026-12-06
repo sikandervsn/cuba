@@ -1,6 +1,6 @@
 #!/bin/sh
-# Validation against closed-form results. Usage: tests/validate.sh [path/to/solidsim]
-B=${1:-target/release/solidsim}
+# Validation against closed-form results. Usage: tests/validate.sh [path/to/cuba-sim]
+B=${1:-target/release/cuba-sim}
 $B run '{"model":"box:100,10,10","resolution":100,"fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-100]}]}' | grep -E 'max_displacement_mm|away_from_supports_MPa'
 echo "  expect ~0.2016 mm, ~60 MPa"
 $B run '{"model":"box:100,10,10","resolution":50,"analysis":"modal","fix":["xmin"],"modes":2}' | tr -d '\n ' | grep -o '"frequencies_Hz":\[[^]]*\]'
