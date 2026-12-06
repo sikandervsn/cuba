@@ -30,6 +30,9 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
 - **Solid**: extrude (join/cut/intersect, symmetric), revolve, sweep along a 3D path (twist, end scale),
   loft between sketches, coil (helix sweep for springs/threads), box, cylinder, sphere, torus, hole (click a face).
 - **Modify**: fillet, chamfer (click edges), shell (click faces to open), linear/circular pattern, mirror.
+- **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
+  flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),
+  hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
 - **Files**: `.cuba` (JSON), STEP export (other CAD), STL export (3D printing). Material + live mass/volume.
 - **Simulate tab**: stress / heat / vibration with a coloured result picture and a safe/marginal/fail verdict.
@@ -51,7 +54,7 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: sketch splines and offsets, curved sweep paths, assemblies, drawings, browser (WASM) build, stress colours on the model.
+3. Studio: sketch splines and offsets, curved sweep paths, drawings, browser (WASM) build, stress colours on the model.
 
 ---
 

@@ -1,0 +1,10 @@
+[
+  {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [60, 40, 10]}},
+  {"cmd": "add", "feature": {"type": "Hole", "at": [30, 20, 10], "diameter": 10, "depth": 10}},
+  {"cmd": "add_part", "name": "Pin"},
+  {"cmd": "add", "feature": {"type": "Cylinder", "base": [0, 0, 0], "radius": 5, "height": 30}},
+  {"cmd": "set_part", "index": 1, "at": [100, 10, 40], "rot": [30, 10, 0]},
+  {"cmd": "add_mate", "mate": {"mate": "Concentric", "a": 0, "fa": [35, 20, 5], "b": 1, "fb": [5, 0, 15]}},
+  {"cmd": "add_mate", "mate": {"mate": "Planar", "a": 0, "fa": [10, 10, 0], "b": 1, "fb": [1, 1, 0], "flip": true}},
+  {"cmd": "interference"}
+]

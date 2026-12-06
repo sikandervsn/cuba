@@ -21,14 +21,17 @@ pub fn run(open: Option<String>) -> Result<(), String> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tool { Select, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole }
+enum Tool { Select, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole, Mate(u8), Move }
+
+const PALETTE: [[f32; 3]; 8] = [[150.0, 175.0, 205.0], [215.0, 160.0, 90.0], [130.0, 200.0, 140.0], [200.0, 130.0, 190.0], [220.0, 200.0, 110.0], [110.0, 190.0, 210.0], [210.0, 120.0, 110.0], [170.0, 160.0, 220.0]];
+const MATES: [(&str, &str); 3] = [("⊟ Planar", "Click a flat face on one part, then a flat face on another: they touch face to face"), ("⊞ Flush", "Click two flat faces: they line up facing the same way"), ("◎ Concentric", "Click a round face (pin, hole) on one part, then on another: they share an axis")];
 
 /// A picked sketch entity: point, line or circle.
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum Ent { P([usize; 2]), L([usize; 2]), C(usize) }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tab { Design, Simulate }
+enum Tab { Design, Assembly, Simulate }
 
 struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3] }
 
@@ -60,6 +63,10 @@ struct App {
     sim: Sim,
     sim_tex: Option<egui::TextureHandle>,
     beginner: bool,
+    asm_sel: usize,
+    mate_a: Option<(usize, [f64; 3])>,
+    move_part: Option<usize>,
+    interf: Option<Value>,
 }
 
 const REGIONS: [&str; 6] = ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"];
@@ -305,6 +312,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None,
         }
     }
 
@@ -639,7 +647,7 @@ impl App {
     }
 
     fn fit(&mut self) {
-        let [lo, hi] = self.doc.bbox;
+        let [lo, hi] = if self.tab == Tab::Assembly { self.doc.asm_bbox() } else { self.doc.bbox };
         let d = ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2) + (hi[2] - lo[2]).powi(2)).sqrt() as f32;
         if d > 1e-6 {
             self.cam.target = [((lo[0] + hi[0]) / 2.0) as f32, ((lo[1] + hi[1]) / 2.0) as f32, ((lo[2] + hi[2]) / 2.0) as f32];
@@ -668,8 +676,11 @@ impl App {
             if ui.button("↶ Undo").clicked() { self.exec(Command::Undo); }
             if ui.button("↷ Redo").clicked() { self.exec(Command::Redo); }
             ui.separator();
+            let old = self.tab;
             ui.selectable_value(&mut self.tab, Tab::Design, RichText::new("Design").strong());
+            ui.selectable_value(&mut self.tab, Tab::Assembly, RichText::new("Assembly").strong()).on_hover_text("Put several parts together with mates");
             ui.selectable_value(&mut self.tab, Tab::Simulate, RichText::new("Simulate").strong());
+            if old != self.tab { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.mate_a = None; self.picked.clear(); }
             ui.separator();
             let mut m = self.doc.material.clone();
             egui::ComboBox::from_id_salt("mat").selected_text(format!("Material: {m}")).show_ui(ui, |ui| { for n in MATERIALS { ui.selectable_value(&mut m, n.to_string(), n); } });
@@ -677,10 +688,115 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.checkbox(&mut self.beginner, "Beginner hints"); });
         });
         if self.tab == Tab::Design { ui.separator(); self.ribbon(ui); }
+        if self.tab == Tab::Assembly { ui.separator(); self.asm_ribbon(ui); }
+    }
+
+    fn asm_ribbon(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("PARTS").small().weak());
+            if ui.button("＋ New part").on_hover_text("Start a new part and model it in Design").clicked() { self.exec(Command::AddPart { name: None }); self.tab = Tab::Design; }
+            if ui.button("⇪ Insert file…").on_hover_text("Bring the parts of another .cuba design into this assembly").clicked() {
+                if let Some(p) = self.file_dialog(false, "cuba", "Cuba design") { self.exec(Command::ImportPart { path: p }); self.fit(); }
+            }
+            ui.separator();
+            ui.label(RichText::new("MATES").small().weak());
+            for (k, (n, h)) in MATES.iter().enumerate() {
+                if ui.selectable_label(self.tool == Tool::Mate(k as u8), *n).on_hover_text(*h).clicked() { self.tool = Tool::Mate(k as u8); self.mate_a = None; }
+            }
+            if ui.selectable_label(self.tool == Tool::Move, "✥ Move").on_hover_text("Drag a part; mates keep it where they must").clicked() { self.tool = Tool::Move; }
+            ui.separator();
+            if ui.button("⚠ Check interference").on_hover_text("Find parts that overlap").clicked() {
+                match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => self.error = e }
+            }
+        });
+    }
+
+    fn asm_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Assembly");
+        let n = self.doc.parts.len();
+        self.asm_sel = self.asm_sel.min(n - 1);
+        let mut act = None;
+        egui::ScrollArea::vertical().id_salt("parts").max_height(ui.available_height() * 0.4).show(ui, |ui| {
+            for (i, p) in self.doc.parts.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let c = PALETTE[i % PALETTE.len()];
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                    ui.painter().rect_filled(r, 2.0, Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8));
+                    let mut t = RichText::new(&p.name);
+                    if p.hidden { t = t.weak(); }
+                    if self.doc.part_fail(i).is_some() { t = t.color(Color32::from_rgb(240, 90, 70)); }
+                    if ui.selectable_label(self.asm_sel == i, t).clicked() { self.asm_sel = i; }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("🗑").on_hover_text("Delete part").clicked() { act = Some(Command::DeletePart { index: i }); }
+                        if ui.small_button("⧉").on_hover_text("Copy part").clicked() { act = Some(Command::CopyPart { index: i }); }
+                        if ui.small_button(if p.hidden { "◌" } else { "👁" }).on_hover_text("Show / hide").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: None, hidden: Some(!p.hidden) }); }
+                        if ui.small_button(if p.fixed { "📌" } else { "○" }).on_hover_text("Grounded: mates never move it").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: Some(!p.fixed), hidden: None }); }
+                        if ui.small_button("✎").on_hover_text("Edit this part's features").clicked() { act = Some(Command::SelectPart { index: i }); }
+                    });
+                });
+            }
+        });
+        if let Some(c) = act {
+            let edit = matches!(c, Command::SelectPart { .. });
+            self.exec(c);
+            if edit { self.tab = Tab::Design; self.selected = None; self.fit(); return; }
+        }
+        let i = self.asm_sel.min(self.doc.parts.len() - 1);
+        ui.separator();
+        let mut p = self.doc.parts[i].clone();
+        ui.horizontal(|ui| { ui.label("Name"); ui.text_edit_singleline(&mut p.name); });
+        let mut ch = p.name != self.doc.parts[i].name;
+        ch |= vec3(ui, "Position mm", &mut p.at);
+        ch |= vec3(ui, "Rotation °", &mut p.rot);
+        ui.label(format!("Volume {:.1} cm³ · {}", self.doc.part_volume(i) / 1000.0, p.material));
+        if ch { self.exec(Command::SetPart { index: i, name: Some(p.name), at: Some(p.at), rot: Some(p.rot), fixed: None, hidden: None }); }
+        ui.separator();
+        ui.label(RichText::new(format!("Mates ({})", self.doc.mates.len())).strong());
+        let names: Vec<String> = self.doc.parts.iter().map(|p| p.name.clone()).collect();
+        let mut act = None;
+        for (k, m) in self.doc.mates.iter().enumerate() {
+            let (a, b) = m.parts();
+            ui.horizontal(|ui| {
+                ui.label(format!("{}. {}: {} ↔ {}", k + 1, m.name(), names.get(a).map_or("?", |s| s), names.get(b).map_or("?", |s| s)));
+                if ui.small_button("🗑").clicked() { act = Some(Command::DeleteMate { index: k }); }
+            });
+            if let crate::asm::Mate::Planar { offset, flip, .. } = m {
+                let (mut o, mut f) = (*offset, *flip);
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
+                    ui.checkbox(&mut f, "flush");
+                });
+                if o != *offset || f != *flip {
+                    let mut m2 = m.clone();
+                    if let crate::asm::Mate::Planar { offset, flip, .. } = &mut m2 { *offset = o; *flip = f; }
+                    act = Some(Command::EditMate { index: k, mate: m2 });
+                }
+            }
+        }
+        if let Some(c) = act { self.exec(c); }
+        let d = &self.doc;
+        if let Some(e) = &d.asm_err { ui.colored_label(Color32::from_rgb(240, 90, 70), e); }
+        else if !d.mates.is_empty() {
+            let (t, c) = if !d.asm.ok { ("Mates conflict".to_string(), Color32::from_rgb(240, 90, 70)) } else if d.asm.dof == 0 { ("Fully placed ✔".into(), Color32::from_rgb(110, 220, 120)) } else { (format!("{} DOF free (parts can still slide/spin)", d.asm.dof), Color32::from_rgb(240, 190, 60)) };
+            ui.colored_label(c, t);
+        }
+        ui.label(format!("Total mass {:.3} kg", d.total_mass()));
+        if let Some(Value::Array(v)) = &self.interf {
+            if v.is_empty() { ui.colored_label(Color32::from_rgb(110, 220, 120), "No interference ✔"); }
+            for h in v { ui.colored_label(Color32::from_rgb(240, 90, 70), format!("Overlap {} ↔ {}: {} mm³", h["names"][0].as_str().unwrap_or(""), h["names"][1].as_str().unwrap_or(""), h["overlap_mm3"])); }
+        }
+        if self.beginner { ui.weak("Tip: ＋ New part to model another piece, then come back and use mates: Concentric puts a pin in a hole, Planar sits faces together. 📌 parts never move."); }
     }
 
     fn ribbon(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
+            if self.doc.assembly() {
+                ui.label(RichText::new("PART").small().weak());
+                let mut a = self.doc.active;
+                egui::ComboBox::from_id_salt("part").selected_text(self.doc.parts[a].name.clone()).show_ui(ui, |ui| { for (i, p) in self.doc.parts.iter().enumerate() { ui.selectable_value(&mut a, i, &p.name); } });
+                if a != self.doc.active { self.finish_sketch(); self.tool = Tool::Select; self.selected = None; self.exec(Command::SelectPart { index: a }); self.fit(); }
+                ui.separator();
+            }
             ui.label(RichText::new("SKETCH").small().weak());
             let mut p = self.sk_plane;
             egui::ComboBox::from_id_salt("skp").width(50.0).selected_text(format!("{p:?}")).show_ui(ui, |ui| { for o in [PlaneSel::XY, PlaneSel::XZ, PlaneSel::YZ] { ui.selectable_value(&mut p, o, format!("{o:?}")); } });
@@ -816,6 +932,78 @@ impl App {
         }
     }
 
+    /// Assembly view: part edges, picking faces for mates, selecting and dragging parts.
+    fn asm_view(&mut self, p: &egui::Painter, v: &View, zb: &ZBuf, owner: &[(usize, u32, Vec<V3>)], resp: &egui::Response, hover: Option<Pos2>, _rect: Rect) {
+        use crate::asm::{apply, unapply, Mate};
+        for (pi, _, _) in owner {
+            let m = self.doc.parts[*pi].matrix();
+            for e in self.doc.part_edges(*pi) {
+                for w in e.windows(2) {
+                    let (a, b) = (f3(apply(&m, w[0].map(|x| x as f64))), f3(apply(&m, w[1].map(|x| x as f64))));
+                    if let (Some((a, za)), Some((b, zb2))) = (v.project(a), v.project(b)) {
+                        if zb.visible(a + (b - a) * 0.5, (za + zb2) / 2.0) { p.line_segment([a, b], Stroke::new(1.2, Color32::from_rgb(15, 18, 24))); }
+                    }
+                }
+            }
+        }
+        let found = hover.and_then(|h| zb.at(h)).map(|k| zb.id[k]).filter(|&id| id != u32::MAX)
+            .and_then(|id| owner.iter().rev().find(|o| id >= o.1).map(|o| (o, (id - o.1) as usize)));
+        if let (Some(((pi, _, pos), ti)), Some(h)) = (found, hover) {
+            let pi = *pi;
+            let mm = self.doc.part_mesh(pi);
+            if let Tool::Mate(_) = self.tool {
+                let face = mm.tri_face.get(ti).copied();
+                let mut hl = egui::Mesh::default();
+                for (tj, t) in mm.tris.iter().enumerate() {
+                    if mm.tri_face.get(tj).copied() != face { continue; }
+                    if let (Some((a, _)), Some((b, _)), Some((c, _))) = (v.project(pos[t[0] as usize]), v.project(pos[t[1] as usize]), v.project(pos[t[2] as usize])) {
+                        let i = hl.vertices.len() as u32;
+                        for q in [a, b, c] { hl.colored_vertex(q, Color32::from_rgba_unmultiplied(255, 170, 40, 90)); }
+                        hl.add_triangle(i, i + 1, i + 2);
+                    }
+                }
+                p.add(Shape::mesh(hl));
+            }
+            if resp.clicked() {
+                let t = mm.tris[ti];
+                let [a, b, c] = t.map(|i| pos[i as usize]);
+                let n = norm(cross(sub(b, a), sub(c, a)));
+                let d = v.ray(h);
+                let s = dot(sub(a, v.eye), n) / dot(d, n);
+                let hit = [(v.eye[0] + d[0] * s) as f64, (v.eye[1] + d[1] * s) as f64, (v.eye[2] + d[2] * s) as f64];
+                let local = unapply(&self.doc.parts[pi].matrix(), hit).map(|x| (x * 1e4).round() / 1e4);
+                match (self.tool, self.mate_a) {
+                    (Tool::Mate(_), None) => self.mate_a = Some((pi, local)),
+                    (Tool::Mate(k), Some((a, fa))) if a != pi => {
+                        let mate = if k == 2 { Mate::Concentric { a, fa, b: pi, fb: local } } else { Mate::Planar { a, fa, b: pi, fb: local, offset: 0.0, flip: k == 1 } };
+                        self.mate_a = None;
+                        self.exec(Command::AddMate { mate });
+                    }
+                    (Tool::Select, _) => self.asm_sel = pi,
+                    _ => {}
+                }
+            }
+            if self.tool == Tool::Move && resp.drag_started_by(egui::PointerButton::Primary) && !self.doc.parts[pi].fixed {
+                self.move_part = Some(pi);
+                self.asm_sel = pi;
+                let at = self.doc.parts[pi].at;
+                self.exec(Command::SetPart { index: pi, name: None, at: Some(at), rot: None, fixed: None, hidden: None });
+            }
+        } else if resp.clicked() { self.mate_a = None; }
+        if let Some(mp) = self.move_part {
+            if resp.dragged_by(egui::PointerButton::Primary) {
+                let d = resp.drag_delta() * (self.cam.dist / v.focal);
+                let mut at = self.doc.parts[mp].at;
+                for k in 0..3 { at[k] += (v.r[k] * d.x - v.u[k] * d.y) as f64; }
+                self.doc.drag_part(mp, at);
+            }
+            if resp.drag_stopped() { self.move_part = None; }
+        }
+        if let Some((a, fa)) = self.mate_a {
+            if let Some((q, _)) = v.project(f3(apply(&self.doc.parts[a].matrix(), fa))) { p.circle_filled(q, 5.0, Color32::from_rgb(255, 170, 40)); }
+        }
+    }
+
     fn viewport(&mut self, ui: &mut egui::Ui) {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let p = ui.painter_at(rect);
@@ -832,7 +1020,7 @@ impl App {
         }
 
         // Camera.
-        let pick_tool = !matches!(self.tool, Tool::Select);
+        let pick_tool = !matches!(self.tool, Tool::Select) && !(self.tool == Tool::Move && self.move_part.is_none() && !resp.drag_started());
         let orbit = resp.dragged_by(egui::PointerButton::Secondary) || (!pick_tool && resp.dragged_by(egui::PointerButton::Primary));
         if orbit { let d = resp.drag_delta(); self.cam.yaw -= d.x * 0.008; self.cam.pitch = (self.cam.pitch + d.y * 0.008).clamp(-1.55, 1.55); }
         if resp.dragged_by(egui::PointerButton::Middle) {
@@ -862,30 +1050,45 @@ impl App {
             if let (Some((a, _)), Some((b, _))) = (v.project([0.0; 3]), v.project(ax)) { p.line_segment([a, b], Stroke::new(2.0, c)); }
         }
 
-        // Solid.
-        let m = &self.doc.mesh;
+        // Solid: the edited part (Design) or every visible part placed (Assembly).
+        let assy = self.tab == Tab::Assembly;
+        let show: Vec<usize> = if assy { (0..self.doc.parts.len()).filter(|&i| !self.doc.parts[i].hidden).collect() } else { vec![self.doc.active] };
         let light = norm([0.35, -0.45, 0.85]);
         let mut zb = ZBuf::new(rect, 2.0);
-        let mut tris: Vec<(f32, [Pos2; 3], Color32)> = Vec::with_capacity(m.tris.len());
-        for (ti, t) in m.tris.iter().enumerate() {
-            let [a, b, c] = t.map(|i| m.pos[i as usize]);
-            let n = norm(cross(sub(b, a), sub(c, a)));
-            if dot(n, sub(v.eye, a)) <= 0.0 { continue; }
-            if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) {
-                zb.tri([pa, pb, pc], ti as u32);
-                let k = 0.3 + 0.55 * dot(n, light).max(0.0) + 0.15 * dot(n, norm(sub(v.eye, a))).max(0.0);
-                let col = Color32::from_rgb((150.0 * k + 30.0) as u8, (175.0 * k + 30.0) as u8, (205.0 * k + 30.0) as u8);
-                tris.push(((pa.1 + pb.1 + pc.1) / 3.0, [pa.0, pb.0, pc.0], col));
+        let mut tris: Vec<(f32, [Pos2; 3], Color32)> = Vec::new();
+        let mut owner: Vec<(usize, u32, Vec<V3>)> = Vec::new();
+        let mut gid = 0u32;
+        let hl_part = if assy { self.move_part.or(self.mate_a.map(|x| x.0)) } else { None };
+        for &pi in &show {
+            let mm = self.doc.part_mesh(pi);
+            let place = self.doc.parts[pi].matrix();
+            let pos: Vec<V3> = if assy { mm.pos.iter().map(|q| f3(crate::asm::apply(&place, q.map(|x| x as f64)))).collect() } else { mm.pos.clone() };
+            let base = if assy { PALETTE[pi % PALETTE.len()] } else { PALETTE[0] };
+            let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.15 } else { 1.0 };
+            for (ti, t) in mm.tris.iter().enumerate() {
+                let [a, b, c] = t.map(|i| pos[i as usize]);
+                let n = norm(cross(sub(b, a), sub(c, a)));
+                if dot(n, sub(v.eye, a)) <= 0.0 { continue; }
+                if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) {
+                    zb.tri([pa, pb, pc], gid + ti as u32);
+                    let k = (0.3 + 0.55 * dot(n, light).max(0.0) + 0.15 * dot(n, norm(sub(v.eye, a))).max(0.0)) * lift;
+                    let col = Color32::from_rgb((base[0] * k + 30.0).min(255.0) as u8, (base[1] * k + 30.0).min(255.0) as u8, (base[2] * k + 30.0).min(255.0) as u8);
+                    tris.push(((pa.1 + pb.1 + pc.1) / 3.0, [pa.0, pb.0, pc.0], col));
+                }
             }
+            owner.push((pi, gid, pos));
+            gid += mm.tris.len() as u32;
         }
         tris.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut mesh = egui::Mesh::default();
         for (_, pts, col) in tris { let i = mesh.vertices.len() as u32; for q in pts { mesh.colored_vertex(q, col); } mesh.add_triangle(i, i + 1, i + 2); }
         p.add(Shape::mesh(mesh));
+        if assy { self.asm_view(&p, &v, &zb, &owner, &resp, hover, rect); }
+        let m = &self.doc.mesh;
 
         // Edges (hidden ones removed), hover + picked highlight.
         let mut hover_edge: Option<(usize, f32)> = None;
-        for (ei, e) in self.doc.edges.iter().enumerate() {
+        for (ei, e) in self.doc.edges.iter().enumerate().filter(|_| !assy) {
             let picked = self.picked.iter().any(|q| (q[0] - self.doc.edge_mids[ei][0]).abs() + (q[1] - self.doc.edge_mids[ei][1]).abs() + (q[2] - self.doc.edge_mids[ei][2]).abs() < 1e-6);
             for w in e.windows(2) {
                 if let (Some((a, za)), Some((b, zb2))) = (v.project(w[0]), v.project(w[1])) {
@@ -1103,6 +1306,10 @@ impl App {
                 Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply. Apply with none picked = all edges.",
                 Tool::PickFaces => "Click faces to leave open, then Apply. Right-drag orbits.",
                 Tool::Hole => "Click a face to drill a hole through the part.",
+                Tool::Mate(_) if self.mate_a.is_some() => "Now click the matching face on another part. Click empty space to cancel.",
+                Tool::Mate(2) => "Click a round face (pin, shaft or hole) on one part.",
+                Tool::Mate(_) => "Click a flat face on one part.",
+                Tool::Move => "Drag a part to move it; mates keep it on its axis/face. Drag empty space to orbit.",
             };
             p.text(rect.left_bottom() + Vec2::new(12.0, -10.0), egui::Align2::LEFT_BOTTOM, hint, egui::FontId::proportional(14.0), Color32::from_gray(190));
         }
@@ -1137,7 +1344,7 @@ impl eframe::App for App {
                 if !self.error.is_empty() { ui.separator(); ui.colored_label(Color32::from_rgb(240, 90, 70), &self.error); }
             });
         });
-        egui::Panel::left("side").default_size(290.0).show(ui, |ui| if self.tab == Tab::Simulate { self.sim_panel(ui) } else if self.sketching() { self.sketch_panel(ui) } else { self.timeline(ui) });
+        egui::Panel::left("side").default_size(290.0).show(ui, |ui| if self.tab == Tab::Simulate { self.sim_panel(ui) } else if self.tab == Tab::Assembly { self.asm_panel(ui) } else if self.sketching() { self.sketch_panel(ui) } else { self.timeline(ui) });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.viewport(ui));
     }
 }

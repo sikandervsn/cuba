@@ -6,6 +6,7 @@ use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::{Body, BoolOp};
 use std::f64::consts::{PI, TAU};
 pub use crate::sketch::Con;
+use crate::asm::{self, Mate, Part};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum PlaneSel { #[default] XY, XZ, YZ }
@@ -95,6 +96,21 @@ pub enum Command {
     /// Spec as `cuba run` takes it, without `model`/`material` (filled in from the part).
     Simulate { spec: Value },
     Info,
+    /// Assembly: a new empty part, which becomes the one being edited.
+    AddPart { #[serde(default)] name: Option<String> },
+    /// Edit another part (the feature commands work on this one).
+    SelectPart { index: usize },
+    /// Change a part's name, placement (at mm, rot degrees about X then Y then Z), grounding or visibility.
+    SetPart { index: usize, #[serde(default)] name: Option<String>, #[serde(default)] at: Option<[f64; 3]>, #[serde(default)] rot: Option<[f64; 3]>, #[serde(default)] fixed: Option<bool>, #[serde(default)] hidden: Option<bool> },
+    CopyPart { index: usize },
+    DeletePart { index: usize },
+    /// Bring the parts of another .cuba file into this assembly.
+    ImportPart { path: String },
+    AddMate { mate: Mate },
+    EditMate { index: usize, mate: Mate },
+    DeleteMate { index: usize },
+    /// Overlap volume between every pair of visible parts.
+    Interference,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -104,8 +120,29 @@ pub struct TriMesh {
     pub tri_face: Vec<u32>,
 }
 
+/// A part other than the one being edited, built once from its features.
+#[derive(Default)]
+pub struct PartCache {
+    pub key: Option<(Vec<Item>, String)>,
+    pub body: Option<Body>,
+    pub mesh: TriMesh,
+    pub edges: Vec<Vec<[f32; 3]>>,
+    pub volume: f64,
+    pub fail: Option<(usize, String)>,
+}
+
+#[derive(Clone)]
+struct Snap { parts: Vec<Part>, active: usize, mates: Vec<Mate> }
+
 #[derive(Default)]
 pub struct Doc {
+    /// Assembly parts; `parts[active]` is the one in `items`/`material` (kept in step by `sync`).
+    pub parts: Vec<Part>,
+    pub active: usize,
+    pub mates: Vec<Mate>,
+    pub cache: Vec<PartCache>,
+    pub asm: asm::Report,
+    pub asm_err: Option<String>,
     pub items: Vec<Item>,
     pub material: String,
     pub body: Option<Body>,
@@ -119,8 +156,8 @@ pub struct Doc {
     pub status: String,
     pub sim: Option<Value>,
     pub sim_png: Option<String>,
-    undo: Vec<Vec<Item>>,
-    redo: Vec<Vec<Item>>,
+    undo: Vec<Snap>,
+    redo: Vec<Snap>,
 }
 
 pub fn density(material: &str) -> f64 {
@@ -351,12 +388,95 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
 }
 
 impl Doc {
-    pub fn new() -> Doc { Doc { material: "steel".into(), ..Default::default() } }
+    pub fn new() -> Doc { Doc { material: "steel".into(), parts: vec![first_part()], ..Default::default() } }
 
+    fn sync(&mut self) {
+        if self.parts.is_empty() { self.parts.push(first_part()); }
+        self.active = self.active.min(self.parts.len() - 1);
+        let p = &mut self.parts[self.active];
+        p.features = self.items.clone();
+        p.material = self.material.clone();
+    }
+    fn snap(&mut self) -> Snap { self.sync(); Snap { parts: self.parts.clone(), active: self.active, mates: self.mates.clone() } }
+    fn restore(&mut self, s: Snap) {
+        self.parts = s.parts;
+        self.mates = s.mates;
+        self.active = s.active.min(self.parts.len().saturating_sub(1));
+        self.items = self.parts.get(self.active).map(|p| p.features.clone()).unwrap_or_default();
+        self.material = self.parts.get(self.active).map(|p| p.material.clone()).unwrap_or_else(|| "steel".into());
+    }
     fn snapshot(&mut self) {
-        self.undo.push(self.items.clone());
+        let s = self.snap();
+        self.undo.push(s);
         if self.undo.len() > 200 { self.undo.remove(0); }
         self.redo.clear();
+    }
+    /// Make `i` the part being edited; the one left keeps its built solid in the cache.
+    fn switch(&mut self, i: usize) {
+        self.sync();
+        if i == self.active || i >= self.parts.len() { return; }
+        let old = self.active;
+        self.cache.resize_with(self.parts.len(), Default::default);
+        self.cache[old] = PartCache {
+            key: Some((self.items.clone(), self.material.clone())), body: self.body.take(), mesh: std::mem::take(&mut self.mesh),
+            edges: std::mem::take(&mut self.edges), volume: self.volume, fail: self.fail.take(),
+        };
+        self.active = i;
+        self.items = self.parts[i].features.clone();
+        self.material = self.parts[i].material.clone();
+    }
+    /// Part i's triangles in its own coordinates.
+    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.cache[i].mesh } }
+    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.cache[i].edges } }
+    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.cache[i].body.as_ref() } }
+    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.cache[i].volume } }
+    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.cache[i].fail.as_ref() } }
+    pub fn assembly(&self) -> bool { self.parts.len() > 1 }
+    /// Bounding box of every visible part, placed.
+    pub fn asm_bbox(&self) -> [[f64; 3]; 2] {
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for (i, p) in self.parts.iter().enumerate() {
+            if p.hidden { continue; }
+            let m = p.matrix();
+            for q in &self.part_mesh(i).pos { let w = asm::apply(&m, q.map(|x| x as f64)); for k in 0..3 { lo[k] = lo[k].min(w[k]); hi[k] = hi[k].max(w[k]); } }
+        }
+        if lo[0] > hi[0] { [[0.0; 3]; 2] } else { [lo, hi] }
+    }
+    /// All visible parts placed and merged into one mesh (STL export).
+    fn asm_mesh(&self) -> TriMesh {
+        let mut out = TriMesh::default();
+        for (i, p) in self.parts.iter().enumerate() {
+            if p.hidden { continue; }
+            let m = p.matrix();
+            let pm = self.part_mesh(i);
+            let base = out.pos.len() as u32;
+            out.pos.extend(pm.pos.iter().map(|q| asm::apply(&m, q.map(|x| x as f64)).map(|x| x as f32)));
+            out.tris.extend(pm.tris.iter().map(|t| t.map(|k| k + base)));
+        }
+        out
+    }
+    /// Move a part while dragging: no rebuild, the mates pull it back where they must.
+    pub fn drag_part(&mut self, i: usize, at: [f64; 3]) {
+        if let Some(p) = self.parts.get_mut(i) { p.at = at; }
+        if let Ok(r) = self.solve_mates() { self.asm = r; }
+    }
+    fn solve_mates(&mut self) -> Result<asm::Report, String> {
+        let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
+        asm::solve(&mut self.parts, &self.mates, &meshes)
+    }
+    /// Apply a mate change; on conflict put everything back and report.
+    fn try_mates(&mut self, f: impl FnOnce(&mut Vec<Mate>)) -> Result<(), String> {
+        self.snapshot();
+        f(&mut self.mates);
+        match self.solve_mates() {
+            Ok(r) if r.ok => { self.rebuild(); Ok(()) }
+            r => {
+                let s = self.undo.pop().ok_or("undo")?;
+                self.restore(s);
+                self.rebuild();
+                Err(r.err().unwrap_or_else(|| "mates conflict (over-constrained or impossible)".into()))
+            }
+        }
     }
 
     pub fn run(&mut self, cmd: Command) -> Result<Value, String> {
@@ -369,7 +489,7 @@ impl Doc {
             Command::Add { feature } => { self.snapshot(); self.items.push(Item { f: feature, off: false }); self.rebuild(); }
             Command::Edit { index, feature } => {
                 let it = self.items.get_mut(index).ok_or("no such feature")?;
-                if it.f != feature { let old = it.f.clone(); self.undo.push(self.items.clone()); self.items[index].f = feature; let _ = old; self.redo.clear(); self.rebuild(); }
+                if it.f != feature { self.snapshot(); self.items[index].f = feature; self.rebuild(); }
             }
             Command::Delete { index } => {
                 if index >= self.items.len() { return Err("no such feature".into()); }
@@ -387,33 +507,93 @@ impl Doc {
                 self.rebuild();
             }
             Command::Suppress { index, off } => { self.snapshot(); self.items.get_mut(index).ok_or("no such feature")?.off = off; self.rebuild(); }
-            Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; self.redo.push(std::mem::replace(&mut self.items, p)); self.rebuild(); }
-            Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; self.undo.push(std::mem::replace(&mut self.items, p)); self.rebuild(); }
-            Command::New => { self.snapshot(); self.items.clear(); self.sim = None; self.rebuild(); }
+            Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; let c = self.snap(); self.redo.push(c); self.restore(p); self.rebuild(); }
+            Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; let c = self.snap(); self.undo.push(c); self.restore(p); self.rebuild(); }
+            Command::New => { self.snapshot(); self.cache.clear(); self.restore(Snap { parts: vec![first_part()], active: 0, mates: vec![] }); self.sim = None; self.rebuild(); }
+            Command::AddPart { name } => {
+                self.snapshot();
+                let n = name.unwrap_or_else(|| format!("Part {}", self.parts.len() + 1));
+                self.parts.push(Part::new(n));
+                self.switch(self.parts.len() - 1);
+                self.rebuild();
+            }
+            Command::SelectPart { index } => { if index >= self.parts.len() { return Err("no such part".into()); } self.switch(index); self.rebuild(); }
+            Command::SetPart { index, name, at, rot, fixed, hidden } => {
+                if index >= self.parts.len() { return Err("no such part".into()); }
+                self.snapshot();
+                let p = &mut self.parts[index];
+                if let Some(v) = name { p.name = v; }
+                if let Some(v) = at { p.at = v; }
+                if let Some(v) = rot { p.rot = v; }
+                if let Some(v) = fixed { p.fixed = v; }
+                if let Some(v) = hidden { p.hidden = v; }
+                self.rebuild();
+            }
+            Command::CopyPart { index } => {
+                if index >= self.parts.len() { return Err("no such part".into()); }
+                self.snapshot();
+                let mut p = self.parts[index].clone();
+                let b = self.asm_bbox();
+                p.name = format!("{} copy", p.name);
+                p.at[0] += (b[1][0] - b[0][0]).max(10.0) + 10.0;
+                p.fixed = false;
+                self.parts.push(p);
+                self.rebuild();
+            }
+            Command::DeletePart { index } => {
+                if index >= self.parts.len() { return Err("no such part".into()); }
+                if self.parts.len() == 1 { return Err("an assembly keeps at least one part".into()); }
+                self.snapshot();
+                let mut s = self.snap();
+                s.parts.remove(index);
+                s.mates.retain(|m| { let (a, b) = m.parts(); a != index && b != index });
+                for m in &mut s.mates { let (a, b) = m.parts_mut(); if *a > index { *a -= 1; } if *b > index { *b -= 1; } }
+                s.active = if s.active > index { s.active - 1 } else { s.active.min(s.parts.len() - 1) };
+                self.cache.clear();
+                self.restore(s);
+                self.rebuild();
+            }
+            Command::ImportPart { path } => {
+                let (parts, mates) = read_file(&path)?;
+                self.snapshot();
+                let base = self.parts.len();
+                let shift = self.asm_bbox()[1][0].max(0.0) + 20.0;
+                for mut p in parts { p.at[0] += shift; p.fixed = false; self.parts.push(p); }
+                for mut m in mates { let (a, b) = m.parts_mut(); *a += base; *b += base; self.mates.push(m); }
+                self.rebuild();
+            }
+            Command::AddMate { mate } => self.try_mates(|m| m.push(mate))?,
+            Command::EditMate { index, mate } => {
+                if index >= self.mates.len() { return Err("no such mate".into()); }
+                self.try_mates(|m| m[index] = mate)?;
+            }
+            Command::DeleteMate { index } => { if index >= self.mates.len() { return Err("no such mate".into()); } self.snapshot(); self.mates.remove(index); self.rebuild(); }
+            Command::Interference => return self.interference(),
             Command::Material { name } => { self.material = name; self.rebuild(); }
             Command::ExportStl { path } => {
-                if self.mesh.tris.is_empty() { return Err("nothing to export".into()); }
-                std::fs::write(&path, stl_binary(&self.mesh)).map_err(|e| format!("{path}: {e}"))?;
+                let m = self.asm_mesh();
+                if m.tris.is_empty() { return Err("nothing to export".into()); }
+                std::fs::write(&path, stl_binary(&m)).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STL: {path}");
             }
             Command::ExportStep { path } => {
-                let b = need(&self.body)?;
-                let s = solidcraft_kernel::step_export(&[b], "Cuba").map_err(ke)?;
+                let placed = self.placed_bodies()?;
+                if placed.is_empty() { return Err("needs a solid first".into()); }
+                let s = solidcraft_kernel::step_export(&placed.iter().map(|x| &x.1).collect::<Vec<_>>(), "Cuba").map_err(ke)?;
                 std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STEP: {path}");
             }
             Command::Save { path } => {
-                let v = json!({ "cuba": 1, "material": self.material, "features": self.items });
+                self.sync();
+                let v = json!({ "cuba": 2, "parts": self.parts, "mates": self.mates });
                 std::fs::write(&path, serde_json::to_string_pretty(&v).map_err(ke)?).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved {path}");
             }
             Command::Load { path } => {
-                let t = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-                let v: Value = serde_json::from_str(&t).map_err(ke)?;
-                let items: Vec<Item> = serde_json::from_value(v["features"].clone()).map_err(ke)?;
+                let (parts, mates) = read_file(&path)?;
                 self.snapshot();
-                self.items = items;
-                if let Some(m) = v["material"].as_str() { self.material = m.into(); }
+                self.cache.clear();
+                self.restore(Snap { parts, active: 0, mates });
                 self.rebuild();
             }
             Command::Simulate { spec } => return self.simulate(spec),
@@ -435,11 +615,74 @@ impl Doc {
             "triangles": self.mesh.tris.len(),
             "error": self.fail.as_ref().map(|f| format!("feature {}: {}", f.0 + 1, f.1)),
             "status": self.status,
+            "active_part": self.active,
+            "parts": self.parts.iter().enumerate().map(|(i, p)| json!({"index": i, "name": p.name, "material": if i == self.active { &self.material } else { &p.material },
+                "at": p.at, "rot": p.rot, "fixed": p.fixed, "hidden": p.hidden,
+                "volume_mm3": (self.part_volume(i) * 1000.0).round() / 1000.0,
+                "error": self.part_fail(i).map(|f| format!("feature {}: {}", f.0 + 1, f.1))})).collect::<Vec<_>>(),
+            "mates": self.mates,
+            "mates_ok": self.asm.ok, "assembly_dof": self.asm.dof, "mate_error": self.asm_err,
+            "assembly_mass_kg": (self.total_mass() * 1e6).round() / 1e6,
+            "assembly_bbox_mm": self.asm_bbox(),
         })
     }
 
-    /// Replay the history through the kernel; stop at the first failing feature.
+    pub fn total_mass(&self) -> f64 {
+        (0..self.parts.len()).map(|i| self.part_volume(i) * 1e-9 * density(if i == self.active { &self.material } else { &self.parts[i].material })).sum()
+    }
+
+    fn placed_bodies(&self) -> Result<Vec<(usize, Body)>, String> {
+        let mut v = Vec::new();
+        for (i, p) in self.parts.iter().enumerate() {
+            if p.hidden { continue; }
+            let Some(b) = self.part_body(i) else { continue };
+            let m = p.matrix();
+            v.push((i, if p.at == [0.0; 3] && p.rot == [0.0; 3] { b.clone() } else { solidcraft_kernel::transform_matrix(b, asm::kernel(&m)).map_err(ke)? }));
+        }
+        Ok(v)
+    }
+
+    fn interference(&mut self) -> Result<Value, String> {
+        let placed = self.placed_bodies()?;
+        let mut hits = Vec::new();
+        for x in 0..placed.len() {
+            for y in x + 1..placed.len() {
+                let vol = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
+                    Ok(Some(b)) => b.volume_at(0.01).unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": (vol * 1000.0).round() / 1000.0})); }
+            }
+        }
+        self.status = if hits.is_empty() { "No interference: parts do not overlap".into() } else { format!("{} overlapping pair(s)", hits.len()) };
+        let mut v = self.info();
+        v["interference"] = json!(hits);
+        Ok(v)
+    }
+
+    /// Rebuild the edited part, any other part whose features changed, then re-solve the mates.
     pub fn rebuild(&mut self) {
+        self.rebuild_part();
+        self.sync();
+        self.cache.resize_with(self.parts.len(), Default::default);
+        for i in 0..self.parts.len() {
+            if i == self.active { continue; }
+            let key = (self.parts[i].features.clone(), self.parts[i].material.clone());
+            if self.cache[i].key.as_ref() == Some(&key) { continue; }
+            let mut d = Doc { items: key.0.clone(), material: key.1.clone(), ..Default::default() };
+            d.rebuild_part();
+            self.cache[i] = PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail };
+        }
+        self.asm_err = None;
+        match self.solve_mates() { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
+        if self.assembly() {
+            let ok = if self.mates.is_empty() { String::new() } else if self.asm.ok { format!(" · {} mates ok, {} DOF free", self.mates.len(), self.asm.dof) } else { " · mates conflict".into() };
+            self.status = format!("{} · assembly of {} parts, {:.3} kg{ok}", self.status, self.parts.len(), self.total_mass());
+        }
+    }
+
+    /// Replay the edited part's history through the kernel; stop at the first failing feature.
+    fn rebuild_part(&mut self) {
         self.fail = None;
         let mut body: Option<Body> = None;
         for i in 0..self.items.len() {
@@ -514,6 +757,23 @@ pub fn solve_feature(f: &mut Feature) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
+
+/// Parts and mates of a .cuba file (version 1 files are one part).
+fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
+    let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
+    if v.get("parts").is_some() {
+        let parts: Vec<Part> = serde_json::from_value(v["parts"].clone()).map_err(ke)?;
+        let mates: Vec<Mate> = serde_json::from_value(v.get("mates").cloned().unwrap_or(json!([]))).map_err(ke)?;
+        if parts.is_empty() { return Err("file has no parts".into()); }
+        return Ok((parts, mates));
+    }
+    let features: Vec<Item> = serde_json::from_value(v["features"].clone()).map_err(ke)?;
+    let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
+    Ok((vec![Part { features, material: v["material"].as_str().unwrap_or("steel").into(), fixed: true, ..Part::new(name) }], vec![]))
 }
 
 fn sim_exe() -> std::path::PathBuf {

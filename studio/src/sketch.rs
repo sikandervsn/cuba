@@ -253,7 +253,7 @@ pub struct Solved {
 }
 
 /// Dense linear solve with partial pivoting; `a` is n×n row-major.
-fn gauss(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
+pub(crate) fn gauss(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     for c in 0..n {
         let p = (c..n).max_by(|&i, &j| a[i * n + c].abs().total_cmp(&a[j * n + c].abs())).unwrap_or(c);
         if a[p * n + c].abs() < 1e-300 { return false; }
@@ -273,7 +273,7 @@ fn gauss(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     true
 }
 
-fn rank(mut j: Vec<f64>, m: usize, n: usize) -> usize {
+pub(crate) fn rank(mut j: Vec<f64>, m: usize, n: usize) -> usize {
     let tol = 1e-7 * j.iter().fold(1e-12f64, |a, b| a.max(b.abs()));
     let (mut r, mut c) = (0, 0);
     while r < m && c < n {

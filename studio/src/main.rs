@@ -4,6 +4,7 @@
 //!   cuba-studio run cmds.json   run a JSON array of commands headless, print the result
 //!   cuba-studio mcp             MCP server (stdio) for AI agents
 
+mod asm;
 mod geom2;
 mod model;
 mod sketch;
@@ -27,7 +28,13 @@ Sweep{sketch, path:[[x,y,z]...] polyline starting on the profile, twist_deg, sca
 Coil{sketch, origin, axis, pitch, turns, op} (helix sweep: springs, threads); \
 Box{corner,size,op}; Cylinder{base,axis: X|Y|Z,radius,height,op}; Sphere{center,radius,op}; Torus{center,major,minor,op}; Hole{at,axis,diameter,depth}; \
 Fillet{radius, edges:[points on edges], empty = all}; Chamfer{distance, edges}; Shell{thickness, open:[points on faces to remove]}; \
-Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}. Units mm, degrees.";
+Pattern{count, step:[dx,dy,dz]}; CircularPattern{count, axis, angle_deg}; Mirror{plane}. \
+Assemblies: feature commands edit the active part. add_part{name} (new part, becomes active) | select_part{index} | \
+set_part{index, name, at:[x,y,z] mm, rot:[rx,ry,rz] degrees about X then Y then Z, fixed (grounded), hidden} | copy_part{index} | delete_part{index} | \
+import_part{path of a .cuba} | add_mate{mate} | edit_mate{index,mate} | delete_mate{index} | interference (overlap volume per pair of parts). \
+Mates (\"mate\"): Planar{a,fa,b,fb,offset,flip} (flat faces touch, gap offset; flip = flush, facing the same way) | Concentric{a,fa,b,fb} (round faces share an axis); \
+a,b = part indices, fa,fb = a point on the face in that part's own coordinates. The solver moves unfixed parts minimally; info reports mates_ok and assembly_dof. \
+export_stl/export_step write every visible part, placed. Units mm, degrees.";
 
 fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     let list: Vec<Command> = serde_json::from_value(if cmds.is_array() { cmds } else { json!([cmds]) }).map_err(|e| e.to_string())?;
