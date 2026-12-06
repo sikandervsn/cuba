@@ -17,7 +17,7 @@ use std::io::{BufRead, Write};
 
 const TOOL_DOC: &str = "Run Cuba CAD commands in order on the open design and return its state. \
 Each command is an object with \"cmd\": add{feature} | edit{index,feature} | delete{index} | suppress{index,off} | undo | redo | new | \
-material{name: steel|stainless|aluminum|titanium|copper|pla|petg|abs|nylon} | export_stl{path} | export_step{path} | save{path} | load{path} | \
+material{name: steel|stainless|aluminum|titanium|copper|pla|petg|abs|nylon} | export_stl{path} | export_step{path} | export3mf{path} | save{path} | load{path} | \
 simulate{spec:{analysis: static|thermal|modal, fix:[\"xmin\"...], loads:[{region,force:[fx,fy,fz]}], heat, temps, modes, resolution}} | info. \
 Features (\"type\"): Sketch{plane: XY|XZ|YZ, offset, shapes:[{shape: Rect{x0,y0,x1,y1} | Circle{cx,cy,r} | Polygon{cx,cy,r,n} | Slot{x0,y0,x1,y1,r} | Poly{pts:[[x,y]...], bulge:[per side: tan(arc sweep/4), 0 = line], closed (default true; open lines are not extruded)}}], constraints:[{c: Fix{p,at} | Coincident{a,b} | Horizontal{l} | Vertical{l} | \
 Parallel{a,b} | Perpendicular{a,b} | Equal{a,b} | Length{l,d} | Distance{a,b,d} | HDistance{a,b,d} | VDistance{a,b,d} | Radius{s,r} | EqualRadius{a,b} | \

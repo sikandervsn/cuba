@@ -91,6 +91,8 @@ pub enum Command {
     Material { name: String },
     ExportStl { path: String },
     ExportStep { path: String },
+    /// 3MF for 3D printing slicers: one object per visible part, with its name.
+    Export3mf { path: String },
     Save { path: String },
     Load { path: String },
     /// Spec as `cuba run` takes it, without `model`/`material` (filled in from the part).
@@ -583,6 +585,31 @@ impl Doc {
                 std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STEP: {path}");
             }
+            Command::Export3mf { path } => {
+                let mut objs = String::new();
+                let mut items = String::new();
+                for (i, p) in self.parts.iter().enumerate() {
+                    if p.hidden || self.part_mesh(i).tris.is_empty() { continue; }
+                    let m = p.matrix();
+                    let pm = self.part_mesh(i);
+                    let id = i + 1;
+                    objs += &format!("<object id=\"{id}\" name=\"{}\" type=\"model\"><mesh><vertices>", xml(&p.name));
+                    for q in &pm.pos { let w = asm::apply(&m, q.map(|x| x as f64)); objs += &format!("<vertex x=\"{:.4}\" y=\"{:.4}\" z=\"{:.4}\"/>", w[0], w[1], w[2]); }
+                    objs += "</vertices><triangles>";
+                    for t in &pm.tris { objs += &format!("<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>", t[0], t[1], t[2]); }
+                    objs += "</triangles></mesh></object>";
+                    items += &format!("<item objectid=\"{id}\"/>");
+                }
+                if items.is_empty() { return Err("nothing to export".into()); }
+                let model = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"millimeter\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>{objs}</resources><build>{items}</build></model>");
+                let files: [(&str, &[u8]); 3] = [
+                    ("[Content_Types].xml", br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#),
+                    ("_rels/.rels", br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#),
+                    ("3D/3dmodel.model", model.as_bytes()),
+                ];
+                std::fs::write(&path, zip_store(&files)).map_err(|e| format!("{path}: {e}"))?;
+                self.status = format!("Saved 3MF: {path}");
+            }
             Command::Save { path } => {
                 self.sync();
                 let v = json!({ "cuba": 2, "parts": self.parts, "mates": self.mates });
@@ -785,6 +812,35 @@ fn sim_exe() -> std::path::PathBuf {
         }
     }
     "cuba".into()
+}
+
+fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }
+
+fn crc32(d: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &b in d { c ^= b as u32; for _ in 0..8 { c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 }; } }
+    !c
+}
+
+/// Uncompressed zip archive (enough for 3MF packages).
+fn zip_store(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let (mut out, mut dir) = (Vec::new(), Vec::new());
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend(x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend(x.to_le_bytes());
+    for (name, data) in files {
+        let (off, crc, n) = (out.len() as u32, crc32(data), data.len() as u32);
+        le32(&mut out, 0x0403_4b50); le16(&mut out, 20); le16(&mut out, 0); le16(&mut out, 0); le16(&mut out, 0); le16(&mut out, 0x21);
+        le32(&mut out, crc); le32(&mut out, n); le32(&mut out, n); le16(&mut out, name.len() as u16); le16(&mut out, 0);
+        out.extend(name.as_bytes()); out.extend(*data);
+        le32(&mut dir, 0x0201_4b50); le16(&mut dir, 20); le16(&mut dir, 20); le16(&mut dir, 0); le16(&mut dir, 0); le16(&mut dir, 0); le16(&mut dir, 0x21);
+        le32(&mut dir, crc); le32(&mut dir, n); le32(&mut dir, n); le16(&mut dir, name.len() as u16);
+        for _ in 0..4 { le16(&mut dir, 0); } le32(&mut dir, 0); le32(&mut dir, off); dir.extend(name.as_bytes());
+    }
+    let (start, size) = (out.len() as u32, dir.len() as u32);
+    out.extend(dir);
+    le32(&mut out, 0x0605_4b50); le32(&mut out, 0); le16(&mut out, files.len() as u16); le16(&mut out, files.len() as u16);
+    le32(&mut out, size); le32(&mut out, start); le16(&mut out, 0);
+    out
 }
 
 pub fn stl_binary(m: &TriMesh) -> Vec<u8> {

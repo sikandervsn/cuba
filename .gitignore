@@ -1,3 +1,6 @@
 target/
 *.png
 cad/solidcraft/
+studio/*.step
+studio/*.cuba
+studio/*.stl

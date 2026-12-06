@@ -670,6 +670,7 @@ impl App {
             if ui.button("Save").clicked() { if let Some(p) = self.file_dialog(true, "cuba", "Cuba design") { self.exec(Command::Save { path: p }); } }
             ui.menu_button("Export", |ui| {
                 if ui.button("STL (3D printing)").clicked() { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } ui.close(); }
+                if ui.button("3MF (slicers, keeps parts)").clicked() { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } ui.close(); }
                 if ui.button("STEP (other CAD)").clicked() { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } ui.close(); }
             });
             ui.separator();
