@@ -68,6 +68,7 @@ struct App {
     move_part: Option<usize>,
     offset_d: f64,
     meas: Vec<[f64; 3]>,
+    sim_pic: bool,
     interf: Option<Value>,
 }
 
@@ -284,6 +285,14 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
 }
 
 /// Decode the simulator's PNG (zlib stored blocks, RGB, filter 0).
+/// Blue → cyan → green → yellow → red, as 0..225 RGB (NaN = grey).
+fn heat_rgb(t: f32) -> [f32; 3] {
+    if t.is_nan() { return [120.0, 120.0, 120.0]; }
+    let t = t.clamp(0.0, 1.0) * 4.0;
+    let (r, g, b) = match t as u32 { 0 => (0.0, t, 1.0), 1 => (0.0, 1.0, 2.0 - t), 2 => (t - 2.0, 1.0, 0.0), _ => (1.0, (4.0 - t).max(0.0), 0.0) };
+    [r * 225.0, g * 225.0, b * 225.0]
+}
+
 fn decode_png(path: &str) -> Option<([usize; 2], Vec<u8>)> {
     let d = std::fs::read(path).ok()?;
     let (mut i, mut w, mut h, mut z) = (8usize, 0usize, 0usize, Vec::new());
@@ -316,7 +325,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![],
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false,
         }
     }
 
@@ -937,6 +946,7 @@ impl App {
             self.exec(Command::Simulate { spec });
             self.sim_tex = self.doc.sim_png.as_deref().and_then(decode_png).map(|(sz, rgb)| ui.ctx().load_texture("sim", egui::ColorImage::from_rgb(sz, &rgb), Default::default()));
         }
+        ui.checkbox(&mut self.sim_pic, "Show deformed picture instead of 3D colours");
         ui.separator();
         if let Some(Value::Object(m)) = &self.doc.sim {
             let pick = ["max_von_mises_away_from_supports_MPa", "safety_factor_away_from_supports", "max_displacement_mm", "max_temperature_C", "max_temp_C", "frequencies_Hz", "mass_kg", "time_ms"];
@@ -1029,7 +1039,7 @@ impl App {
         p.rect_filled(rect, 0.0, Color32::from_rgb(30, 34, 42));
 
         if self.tab == Tab::Simulate {
-            if let Some(t) = &self.sim_tex {
+            if let Some(t) = self.sim_tex.as_ref().filter(|_| self.sim_pic) {
                 let sz = t.size_vec2();
                 let k = (rect.width() / sz.x).min(rect.height() / sz.y).min(2.0);
                 let r = Rect::from_center_size(rect.center(), sz * k);
@@ -1083,6 +1093,7 @@ impl App {
             let place = self.doc.parts[pi].matrix();
             let pos: Vec<V3> = if assy { mm.pos.iter().map(|q| f3(crate::asm::apply(&place, q.map(|x| x as f64)))).collect() } else { mm.pos.clone() };
             let base = if assy { PALETTE[pi % PALETTE.len()] } else { PALETTE[0] };
+            let heat = self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty() && self.doc.sim_tri.len() == mm.tris.len();
             let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.15 } else { 1.0 };
             for (ti, t) in mm.tris.iter().enumerate() {
                 let [a, b, c] = t.map(|i| pos[i as usize]);
@@ -1091,6 +1102,8 @@ impl App {
                 if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) {
                     zb.tri([pa, pb, pc], gid + ti as u32);
                     let k = (0.3 + 0.55 * dot(n, light).max(0.0) + 0.15 * dot(n, norm(sub(v.eye, a))).max(0.0)) * lift;
+                    let base = if heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
+                    let k = if heat { 0.55 + 0.45 * k } else { k };
                     let col = Color32::from_rgb((base[0] * k + 30.0).min(255.0) as u8, (base[1] * k + 30.0).min(255.0) as u8, (base[2] * k + 30.0).min(255.0) as u8);
                     tris.push(((pa.1 + pb.1 + pc.1) / 3.0, [pa.0, pb.0, pc.0], col));
                 }
@@ -1102,6 +1115,17 @@ impl App {
         let mut mesh = egui::Mesh::default();
         for (_, pts, col) in tris { let i = mesh.vertices.len() as u32; for q in pts { mesh.colored_vertex(q, col); } mesh.add_triangle(i, i + 1, i + 2); }
         p.add(Shape::mesh(mesh));
+        if self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty() {
+            let (lo, hi, what) = &self.doc.sim_range;
+            let r0 = Rect::from_min_size(rect.left_bottom() + Vec2::new(16.0, -64.0), Vec2::new(220.0, 14.0));
+            let mut g = egui::Mesh::default();
+            for i in 0..40 { let t = i as f32 / 40.0; let c = heat_rgb(t + 0.0125); let x0 = r0.left() + r0.width() * t; g.add_colored_rect(Rect::from_min_max(Pos2::new(x0, r0.top()), Pos2::new(x0 + r0.width() / 40.0 + 0.5, r0.bottom())), Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8)); }
+            p.add(Shape::mesh(g));
+            let f = egui::FontId::proportional(12.0);
+            p.text(r0.left_top() - Vec2::new(0.0, 3.0), egui::Align2::LEFT_BOTTOM, what, f.clone(), Color32::WHITE);
+            p.text(r0.left_bottom() + Vec2::new(0.0, 2.0), egui::Align2::LEFT_TOP, format!("{lo:.3}"), f.clone(), Color32::from_gray(210));
+            p.text(r0.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, format!("{hi:.3}"), f, Color32::from_gray(210));
+        }
         if assy { self.asm_view(&p, &v, &zb, &owner, &resp, hover, rect); }
         let m = &self.doc.mesh;
 

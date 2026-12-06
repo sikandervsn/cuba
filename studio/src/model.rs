@@ -162,6 +162,9 @@ pub struct Doc {
     pub status: String,
     pub sim: Option<Value>,
     pub sim_png: Option<String>,
+    /// Result per triangle of the edited part, 0..1 of (min, max); NaN where unknown.
+    pub sim_tri: Vec<f32>,
+    pub sim_range: (f64, f64, String),
     undo: Vec<Snap>,
     redo: Vec<Snap>,
 }
@@ -824,6 +827,33 @@ impl Doc {
         };
     }
 
+/// Colour each triangle from the simulator's voxel field (nearest solid voxels around its centre).
+    fn colour_from(&mut self, f: &Value) {
+        let num = |k: &str| f[k].as_f64().unwrap_or(0.0);
+        let (h, lo, hi) = (num("h"), num("min"), num("max"));
+        let o: Vec<f64> = f["origin"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+        let d: Vec<i64> = f["dims"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+        let v: Vec<f64> = f["v"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(-1.0)).collect()).unwrap_or_default();
+        if o.len() != 3 || d.len() != 3 || h <= 0.0 || v.len() as i64 != d[0] * d[1] * d[2] { return; }
+        let at = |i: i64, j: i64, k: i64| -> Option<f64> {
+            if i < 0 || j < 0 || k < 0 || i >= d[0] || j >= d[1] || k >= d[2] { return None; }
+            let x = v[(i + d[0] * (j + d[1] * k)) as usize];
+            (x != -1.0).then_some(x)
+        };
+        let span = (hi - lo).max(1e-300);
+        self.sim_tri = self.mesh.tris.iter().map(|t| {
+            let c: Vec<f64> = (0..3).map(|a| t.iter().map(|&i| self.mesh.pos[i as usize][a] as f64).sum::<f64>() / 3.0).collect();
+            let g: Vec<i64> = (0..3).map(|a| ((c[a] - o[a]) / h).floor() as i64).collect();
+            for r in 0..=2i64 {
+                let (mut s, mut n) = (0.0, 0);
+                for k in -r..=r { for j in -r..=r { for i in -r..=r { if let Some(x) = at(g[0] + i, g[1] + j, g[2] + k) { s += x; n += 1; } } } }
+                if n > 0 { return ((s / n as f64 - lo) / span) as f32; }
+            }
+            f32::NAN
+        }).collect();
+        self.sim_range = (lo, hi, f["what"].as_str().unwrap_or("").to_string());
+    }
+
     fn simulate(&mut self, mut spec: Value) -> Result<Value, String> {
         if self.mesh.tris.is_empty() { return Err("model a part first".into()); }
         let dir = std::env::temp_dir();
@@ -833,13 +863,21 @@ impl Doc {
         if !spec.is_object() { spec = json!({}); }
         spec["model"] = json!(stl.to_string_lossy());
         spec["png"] = json!(png.to_string_lossy());
+        let field = dir.join("cuba-sim-field.json");
+        let _ = std::fs::remove_file(&field);
+        spec["field"] = json!(field.to_string_lossy());
         if spec.get("material").is_none() { spec["material"] = json!(self.material); }
         let out = std::process::Command::new(sim_exe()).arg("run").arg(spec.to_string()).output().map_err(|e| format!("simulator not found ({e}); put cuba.exe next to cuba-studio"))?;
         if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()); }
         let v: Value = serde_json::from_slice(&out.stdout).map_err(ke)?;
         self.sim = Some(v.clone());
         self.sim_png = png.exists().then(|| png.to_string_lossy().into_owned());
+        self.sim_tri.clear();
+        if let Some(f) = std::fs::read_to_string(&field).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) { self.colour_from(&f); }
         self.status = "Simulation done".into();
+        let mut v = v;
+        v["coloured_triangles"] = json!(self.sim_tri.iter().filter(|x| !x.is_nan()).count());
+        v["triangles"] = json!(self.mesh.tris.len());
         Ok(v)
     }
 }

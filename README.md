@@ -35,7 +35,7 @@ cuba-studio mcp                      # MCP server, one tool "cuba" (claude mcp a
   hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
 - **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y).
 - **Files**: `.cuba` (JSON), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
-- **Simulate tab**: stress / heat / vibration with a coloured result picture and a safe/marginal/fail verdict.
+- **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
@@ -56,13 +56,13 @@ Without it, `cuba mcp` serves simulation only.
 ## Roadmap
 1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
 2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Studio: browser (WASM) build, stress colours on the model.
+3. Studio: browser (WASM) build.
 
 ---
 
 ## Simulation (`cuba run`, MCP tool `fea_simulate`)
 Analyses: **static stress** (displacement, von Mises, safety factor), **steady thermal**, **modal** (natural frequencies).
-Output: JSON for the agent + optional PNG picture (software-rendered).
+Output: JSON for the agent + optional PNG picture (software-rendered) + optional per-voxel field (`"field":"f.json"`) for colouring a model.
 
 ## Use
 ```bash

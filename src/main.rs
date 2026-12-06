@@ -19,7 +19,7 @@ spec: {"model":"part.stl"|"box:LX,LY,LZ", "analysis":"static"|"thermal"|"modal",
   "loads":[{"region":"xmax","force":[fx,fy,fz]}],      (static; total N spread over region)
   "gravity":[0,0,-9.81],                                (static; m/s^2, optional)
   "temps":[{"region":"xmin","t":20}], "heat":[{"region":"xmax","watts":5}],   (thermal)
-  "modes":4, (modal)  "png":"result.png" (optional picture)}
+  "modes":4, (modal)  "png":"result.png" (optional picture), "field":"f.json" (optional per-voxel result for 3D colouring)}
 regions: xmin xmax ymin ymax zmin zmax all | "box:x0,y0,z0,x1,y1,z1" (nodes inside box)
 materials: steel stainless aluminum titanium copper pla petg abs nylon"#;
 
@@ -117,6 +117,16 @@ fn at(m: &Model, i: usize) -> Value {
     json!(m.nodes[i].iter().map(|&x| r3(x)).collect::<Vec<_>>())
 }
 
+/// Per-voxel result (index i + nx*(j + ny*k), -1 = empty) for colouring a model.
+fn write_field(path: &str, m: &mesh::Model, val: &[f64], what: &str) -> Result<(), String> {
+    let mut v = vec![-1.0f64; m.solid.len()];
+    let [nx, ny, _] = m.dims;
+    for (e, x) in m.elem_vox.iter().zip(val) { v[e[0] + nx * (e[1] + ny * e[2])] = (*x * 1e4).round() / 1e4; }
+    let (lo, hi) = val.iter().fold((f64::MAX, f64::MIN), |a, x| (a.0.min(*x), a.1.max(*x)));
+    let f = json!({"origin": m.origin, "h": m.h, "dims": m.dims, "min": lo, "max": hi, "what": what, "v": v});
+    std::fs::write(path, f.to_string()).map_err(|e| format!("{path}: {e}"))
+}
+
 pub fn simulate(spec: &Value) -> Result<Value, String> {
     let t0 = std::time::Instant::now();
     let model = spec.get("model").and_then(Value::as_str).ok_or("missing 'model' (STL path or box:LX,LY,LZ)")?;
@@ -128,6 +138,7 @@ pub fn simulate(spec: &Value) -> Result<Value, String> {
     }
     let analysis = spec.get("analysis").and_then(Value::as_str).unwrap_or("static");
     let png = spec.get("png").and_then(Value::as_str);
+    let field = spec.get("field").and_then(Value::as_str);
     let nn = m.nodes.len();
     let mass_kg = m.volume() * mat.rho * 1000.0;
     let mut out = json!({
@@ -224,6 +235,7 @@ pub fn simulate(spec: &Value) -> Result<Value, String> {
             out["safety_factor"] = json!(r3(mat.yield_mpa / smax.max(1e-300)));
             out["stress_note"] = json!("max_von_mises includes peaks at fixed supports/sharp corners (singular, mesh-dependent); away_from_supports is usually the realistic value");
             out["solver"] = json!({"cg_iterations": it, "rel_residual": r3(rr)});
+            if let Some(f) = field { write_field(f, &m, &vm, "von Mises MPa")?; out["field"] = json!(f); }
             if let Some(p) = png {
                 let (lo, hi) = m.bbox();
                 let diag = (0..3).map(|a| (hi[a] - lo[a]).powi(2)).sum::<f64>().sqrt();
@@ -274,8 +286,9 @@ pub fn simulate(spec: &Value) -> Result<Value, String> {
             out["max_temp_at_mm"] = at(&m, ni);
             out["min_temp_C"] = json!(r3(tmin));
             out["solver"] = json!({"cg_iterations": it, "rel_residual": r3(rr)});
+            let ev: Vec<f64> = m.elems.iter().map(|e| e.iter().map(|&n| t[n as usize]).sum::<f64>() / 8.0).collect();
+            if let Some(f) = field { write_field(f, &m, &ev, "temperature °C")?; out["field"] = json!(f); }
             if let Some(p) = png {
-                let ev: Vec<f64> = m.elems.iter().map(|e| e.iter().map(|&n| t[n as usize]).sum::<f64>() / 8.0).collect();
                 render::render(&m, None, 0.0, &ev, tmin, tmax, p, 800, 600)?;
                 out["png"] = json!(p);
                 out["png_note"] = json!(format!("temperature {} (blue) .. {} C (red)", r3(tmin), r3(tmax)));
@@ -294,9 +307,12 @@ pub fn simulate(spec: &Value) -> Result<Value, String> {
             let k = spec.get("modes").and_then(Value::as_u64).unwrap_or(4).clamp(1, 12) as usize;
             let modes = fem::modal(&el, &m, &mass, &fixed, k);
             out["frequencies_Hz"] = json!(modes.iter().map(|(l, _)| r3(l.max(0.0).sqrt() / (2.0 * std::f64::consts::PI))).collect::<Vec<_>>());
-            if let (Some(p), Some((_, phi))) = (png, modes.first()) {
+            if let Some((_, phi)) = modes.first() {
                 let mag = |n: usize| (phi[3 * n].powi(2) + phi[3 * n + 1].powi(2) + phi[3 * n + 2].powi(2)).sqrt();
                 let ev: Vec<f64> = m.elems.iter().map(|e| e.iter().map(|&n| mag(n as usize)).sum::<f64>() / 8.0).collect();
+                let top = ev.iter().cloned().fold(1e-300, f64::max);
+                if let Some(f) = field { write_field(f, &m, &ev.iter().map(|v| v / top).collect::<Vec<_>>(), "mode 1 relative motion")?; out["field"] = json!(f); }
+              if let Some(p) = png {
                 let vmax = ev.iter().cloned().fold(0.0, f64::max);
                 let dmax = (0..nn).map(mag).fold(0.0, f64::max);
                 let (lo, hi) = m.bbox();
@@ -304,6 +320,7 @@ pub fn simulate(spec: &Value) -> Result<Value, String> {
                 render::render(&m, Some(phi), 0.1 * diag / dmax.max(1e-300), &ev, 0.0, vmax, p, 800, 600)?;
                 out["png"] = json!(p);
                 out["png_note"] = json!("mode 1 shape, coloured by relative motion");
+              }
             }
         }
         o => return Err(format!("unknown analysis '{o}' (static|thermal|modal)")),
