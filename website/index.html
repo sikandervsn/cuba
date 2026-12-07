@@ -3,258 +3,426 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cuba: a 50 MB CAD for people and AI agents</title>
-<meta name="description" content="Cuba is a free, lightweight parametric CAD with built-in simulation. 50 MB, opens in under a second, works offline, and AI agents can drive it through MCP.">
-<meta property="og:title" content="Cuba: a 50 MB CAD for people and AI agents">
-<meta property="og:description" content="Parametric CAD, assemblies, drawings and simulation in one 50 MB app. Built for AI agents from day one.">
+<title>Cuba: professional CAD in a 26 MB download</title>
+<meta name="description" content="Cuba is a free parametric 3D CAD for Windows. Sketch, extrude, fillet, assemble and export STEP from a 26 MB download that opens in under a second. AI agents can drive every command.">
+<meta property="og:title" content="Cuba: professional CAD in a 26 MB download">
+<meta property="og:description" content="Parametric CAD that opens in under a second, works offline and takes JSON commands from AI agents. Free and open source.">
 <meta property="og:image" content="/assets/f450.jpg">
-<meta name="theme-color" content="#0e1630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a1226">
 <link rel="icon" href="/assets/cuba.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root {
-  --ink: #0e1630; --panel: #16203f; --rule: #2a3866; --paper: #e8eeff; --muted: #9aa6cc;
-  --cyan: #38d6ff; --violet: #7c5cff; --dim: #ff9f43;
-  --wide: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+  --ink: #0a1226; --panel: #111b36; --rule: #24325e; --paper: #eaf0ff; --soft: #c5cfee; --muted: #8e9bc4;
+  --cyan: #4ccdff; --violet: #6d5cff; --pen: #ff9f43;
+  --sans: "Archivo", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
-html { background: var(--ink); color: var(--paper); font: 400 17px/1.6 var(--wide); -webkit-font-smoothing: antialiased; }
-body { margin: 0; background:
-  linear-gradient(var(--ink), var(--ink)) padding-box,
-  repeating-linear-gradient(0deg, transparent 0 39px, rgba(42,56,102,.35) 39px 40px),
-  repeating-linear-gradient(90deg, transparent 0 39px, rgba(42,56,102,.35) 39px 40px); }
+html { background: var(--ink); color: var(--paper); font: 400 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
+body { margin: 0; }
 a { color: var(--cyan); text-underline-offset: 3px; }
-a:focus-visible, button:focus-visible { outline: 2px solid var(--dim); outline-offset: 3px; border-radius: 4px; }
-.sheet { max-width: 1180px; margin: 24px auto; border: 1px solid var(--rule); background:
-  repeating-linear-gradient(0deg, transparent 0 31px, rgba(42,56,102,.28) 31px 32px),
-  repeating-linear-gradient(90deg, transparent 0 31px, rgba(42,56,102,.28) 31px 32px), var(--ink); }
-.wrap { padding: 0 56px; }
-@media (max-width: 760px) { .wrap { padding: 0 22px; } .sheet { margin: 0; border: 0; } }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; border-radius: 4px; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 40px; }
+@media (max-width: 760px) { .wrap { padding: 0 20px; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 /* top bar */
-.bar { display: flex; align-items: center; gap: 14px; padding: 22px 56px; border-bottom: 1px solid var(--rule); }
-.bar img { width: 34px; height: 34px; }
-.bar b { font: 700 22px/1 var(--wide); font-stretch: 112%; letter-spacing: .01em; }
-.bar nav { margin-left: auto; display: flex; gap: 26px; font-size: 15px; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
+.brand { display: flex; align-items: center; gap: 11px; color: var(--paper); text-decoration: none; }
+.brand img { width: 34px; height: 34px; }
+.brand b { font: 760 22px/1 var(--sans); font-stretch: 118%; }
+.bar nav { margin-left: auto; display: flex; gap: 28px; align-items: center; font-size: 15px; }
 .bar nav a { color: var(--muted); text-decoration: none; }
 .bar nav a:hover { color: var(--paper); }
-@media (max-width: 760px) { .bar { padding: 16px 22px; } .bar nav { display: none; } }
+.bar nav a.dl { color: var(--paper); border: 1px solid var(--rule); padding: 8px 14px; border-radius: 9px; }
+.bar nav a.dl:hover { border-color: var(--cyan); }
+@media (max-width: 860px) { .bar nav a:not(.dl) { display: none; } }
 
 /* hero */
-.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; padding: 72px 0 64px; align-items: center; }
-h1 { font: 800 clamp(36px, 4.4vw, 56px)/1.04 var(--wide); font-stretch: 112%; letter-spacing: -.01em; margin: 0 0 22px; }
-.lede { font-size: 20px; color: #c9d3f2; max-width: 34em; margin: 0 0 30px; }
+.hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 56px 0 88px; }
+h1 { font: 800 clamp(40px, 5.4vw, 72px)/.98 var(--sans); font-stretch: 122%; letter-spacing: -.015em; margin: 0 0 26px; }
+.lede { font-size: 20px; line-height: 1.55; color: var(--soft); max-width: 31em; margin: 0 0 34px; }
 .cta { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
-.btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 10px; font: 650 17px/1 var(--wide); text-decoration: none; }
-.btn.main { background: linear-gradient(135deg, var(--cyan), var(--violet)); color: #071028; }
-.btn.main:hover { filter: brightness(1.08); }
-.btn.alt { border: 1px solid var(--rule); color: var(--paper); background: rgba(22,32,63,.7); }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 15px 24px; border-radius: 11px; font: 650 17px/1 var(--sans); text-decoration: none; }
+.btn.main { background: var(--paper); color: var(--ink); }
+.btn.main:hover { background: #fff; }
+.btn.main svg { width: 18px; height: 18px; }
+.btn.alt { border: 1px solid var(--rule); color: var(--paper); }
 .btn.alt:hover { border-color: var(--cyan); }
-.fine { font-size: 14px; color: var(--muted); margin-top: 14px; }
-@media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding-top: 44px; } }
+.fine { font-size: 14.5px; color: var(--muted); margin: 16px 0 0; }
+@media (max-width: 940px) { .hero { grid-template-columns: 1fr; padding-top: 28px; gap: 40px; } }
 
-/* to-scale size drawing */
-.scale { background: rgba(22,32,63,.75); border: 1px solid var(--rule); border-radius: 14px; padding: 22px 22px 14px; }
-.scale svg { width: 100%; height: auto; display: block; }
-.scale figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
-.dimline { stroke: var(--dim); stroke-width: 1.4; fill: none; }
-.draw { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 1.6s cubic-bezier(.3,.7,.2,1) .25s forwards; }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { .draw { animation: none; stroke-dashoffset: 0; } }
+/* the live build */
+.build { background: var(--panel); border: 1px solid var(--rule); border-radius: 18px; overflow: hidden; }
+.build .stage { display: grid; grid-template-columns: 1fr 1fr; }
+.build svg { width: 100%; height: auto; display: block; background: radial-gradient(circle at 50% 45%, #17234a 0, transparent 70%); }
+.log { margin: 0; padding: 22px 20px; list-style: none; font: 400 13px/1.5 var(--mono); color: var(--soft); border-left: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+.log li { opacity: 0; transform: translateY(4px); animation: in .35s ease-out forwards; }
+.log .k { color: var(--cyan); } .log .ok { color: #8be3a8; } .log .n { color: #ffd29a; }
+.build footer { display: flex; justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--muted); }
+.build footer b { color: var(--paper); font-weight: 600; }
+@media (max-width: 560px) { .build .stage { grid-template-columns: 1fr; } .log { border-left: 0; border-top: 1px solid var(--rule); } }
+
+.l1 { animation-delay: .3s !important; } .l2 { animation-delay: 1.3s !important; } .l3 { animation-delay: 2.3s !important; } .l4 { animation-delay: 3.3s !important; } .l5 { animation-delay: 4.3s !important; }
+.trace { stroke-dasharray: 1000; stroke-dashoffset: 1000; animation: trace 1s ease-in-out forwards; }
+.fade { opacity: 0; animation: in .6s ease-out forwards; }
+.s1 { animation-delay: .4s; } .s2 { animation-delay: 1.4s; } .s3 { animation-delay: 2.4s; } .s4 { animation-delay: 3.4s; } .s5 { animation-delay: 4.4s; }
+.pen { opacity: 0; animation: in .3s ease-out 3.4s forwards, travel 1s ease-in-out 3.4s both; }
+.glow { opacity: 0; animation: glow 2.4s ease-in-out 4.4s infinite; }
+@keyframes trace { to { stroke-dashoffset: 0; } }
+@keyframes in { to { opacity: 1; transform: none; } }
+@keyframes travel { from { transform: translate(-104px, -60px); } to { transform: none; } }
+@keyframes glow { 0%, 100% { opacity: .35; } 50% { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) {
+  .log li, .fade, .pen, .glow { animation: none; opacity: 1; transform: none; }
+  .glow { opacity: .5; }
+  .trace { animation: none; stroke-dashoffset: 0; }
+}
 
 /* sections */
-section { padding: 64px 0; border-top: 1px solid var(--rule); }
-h2 { font: 750 clamp(28px, 3.4vw, 40px)/1.1 var(--wide); font-stretch: 116%; margin: 0 0 14px; }
-h3 { font: 680 19px/1.3 var(--wide); font-stretch: 105%; margin: 0 0 6px; }
-.intro { color: #c9d3f2; max-width: 40em; margin: 0 0 34px; }
-.two { display: grid; grid-template-columns: 1fr 1.1fr; gap: 44px; align-items: start; }
-@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+section { padding: 88px 0; border-top: 1px solid var(--rule); }
+h2 { font: 780 clamp(30px, 3.6vw, 46px)/1.04 var(--sans); font-stretch: 118%; letter-spacing: -.01em; margin: 0 0 16px; max-width: 18em; }
+h3 { font: 700 20px/1.25 var(--sans); font-stretch: 108%; margin: 0 0 6px; }
+.intro { font-size: 18.5px; color: var(--soft); max-width: 36em; margin: 0 0 44px; }
 
-pre { margin: 0; background: #0a1128; border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; overflow-x: auto; font: 400 14px/1.55 var(--mono); color: #d6e0ff; }
-.code { position: relative; margin-bottom: 18px; }
+/* product family as a parts list */
+.bom { width: 100%; border-collapse: collapse; }
+.bom th { text-align: left; font: 600 13px/1 var(--sans); color: var(--muted); padding: 0 16px 14px 0; border-bottom: 1px solid var(--rule); }
+.bom td { padding: 26px 16px 26px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.bom td.item { width: 64px; font: 700 15px/1.4 var(--sans); color: var(--muted); }
+.bom td.name { width: 30%; }
+.bom td.name h3 { font-size: 24px; margin-bottom: 4px; }
+.bom td.name p { margin: 0; color: var(--muted); font-size: 15px; }
+.bom td.what { color: var(--soft); }
+.bom td.what p { margin: 0 0 10px; }
+.bom td.state { width: 190px; text-align: right; padding-right: 0; }
+.tag { display: inline-block; font: 600 13.5px/1 var(--sans); padding: 8px 12px; border-radius: 99px; border: 1px solid var(--rule); color: var(--soft); white-space: nowrap; }
+.tag.live { background: rgba(139,227,168,.12); border-color: rgba(139,227,168,.45); color: #a6f0c0; }
+.tag.next { background: rgba(255,159,67,.12); border-color: rgba(255,159,67,.5); color: #ffc48c; }
+.bom tr.lead td { padding-top: 30px; padding-bottom: 30px; }
+.bom tr.lead h3 { font-size: 30px; font-stretch: 120%; }
+.bom .row-cta { margin-top: 14px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 15.5px; }
+@media (max-width: 820px) {
+  .bom thead { display: none; }
+  .bom, .bom tbody, .bom tr, .bom td { display: block; width: auto !important; text-align: left !important; }
+  .bom tr { border-bottom: 1px solid var(--rule); padding: 22px 0; }
+  .bom td { border: 0; padding: 4px 0; }
+}
+
+/* review */
+.review { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; }
+.review blockquote { margin: 0 0 40px; grid-column: 1 / -1; font: 600 clamp(22px, 2.4vw, 30px)/1.3 var(--sans); font-stretch: 104%; color: var(--paper); max-width: 30em; }
+.review blockquote footer { font: 400 15px/1.4 var(--sans); color: var(--muted); margin-top: 14px; }
+.fixes { list-style: none; margin: 0; padding: 0; }
+.fixes li { padding: 18px 0; border-top: 1px solid var(--rule); }
+.fixes li p { margin: 0; color: var(--soft); }
+.fixes .was { display: block; color: var(--muted); font-size: 15px; margin-bottom: 4px; }
+.fixes .was::before { content: "Complaint: "; }
+.col h3.head { font-size: 15px; font-weight: 650; color: var(--muted); margin-bottom: 12px; }
+.later li p { color: var(--muted); }
+@media (max-width: 860px) { .review { grid-template-columns: 1fr; } }
+
+/* proof */
+.proof { display: grid; grid-template-columns: 1.5fr 1fr; gap: 48px; align-items: center; }
+.proof img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--rule); display: block; }
+.facts { margin: 28px 0 0; display: grid; gap: 22px; }
+.facts dt { font: 780 36px/1 var(--sans); font-stretch: 116%; }
+.facts dd { margin: 6px 0 0; color: var(--soft); }
+@media (max-width: 860px) { .proof { grid-template-columns: 1fr; } }
+
+/* capabilities */
+.caps { columns: 2 340px; column-gap: 56px; margin: 0; }
+.caps div { break-inside: avoid; padding: 0 0 22px; }
+.caps dt { font-weight: 680; font-stretch: 106%; }
+.caps dd { margin: 3px 0 0; color: var(--soft); }
+
+/* agents */
+.two { display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: start; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+pre { margin: 0; background: #070d1e; border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; overflow-x: auto; font: 400 14px/1.6 var(--mono); color: #d6e0ff; }
+.code { position: relative; margin-bottom: 20px; }
 .code p { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
-.copy { position: absolute; top: 34px; right: 10px; background: var(--panel); color: var(--paper); border: 1px solid var(--rule); border-radius: 7px; font: 500 13px var(--wide); padding: 5px 10px; cursor: pointer; }
+.copy { position: absolute; top: 36px; right: 10px; background: var(--panel); color: var(--paper); border: 1px solid var(--rule); border-radius: 7px; font: 500 13px var(--sans); padding: 5px 10px; cursor: pointer; }
 .copy:hover { border-color: var(--cyan); }
 .k { color: var(--cyan); } .s { color: #ffd29a; }
+.agent-points { margin: 0; padding: 0; list-style: none; }
+.agent-points li { padding: 14px 0; border-top: 1px solid var(--rule); color: var(--soft); }
+.agent-points b { color: var(--paper); font-weight: 650; }
 
-.points { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
-.points li { padding-left: 22px; position: relative; }
-.points li::before { content: ""; position: absolute; left: 0; top: .55em; width: 9px; height: 9px; border: 2px solid var(--dim); }
-.points p { margin: 0; color: #c9d3f2; }
-
-.caps { columns: 2 320px; column-gap: 48px; margin: 0; }
-.caps div { break-inside: avoid; padding: 0 0 20px; }
-.caps dt { font-weight: 680; font-stretch: 105%; }
-.caps dd { margin: 2px 0 0; color: #c9d3f2; }
-
-.proof { margin: 0; }
-.proof img { width: 100%; border-radius: 12px; border: 1px solid var(--rule); display: block; }
-.proof figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
-
-table { width: 100%; border-collapse: collapse; font-size: 15px; }
-th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-thead th { font-weight: 650; color: var(--muted); }
-td:first-child { color: #c9d3f2; }
-td.us, th.us { background: rgba(56,214,255,.07); color: var(--paper); font-weight: 600; }
+/* size table */
 .tablewrap { overflow-x: auto; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width: 640px; }
+.cmp th, .cmp td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--rule); }
+.cmp thead th { color: var(--muted); font-weight: 600; }
+.cmp td:first-child { color: var(--soft); }
+.cmp .us { background: rgba(76,205,255,.08); color: var(--paper); font-weight: 650; }
 
-ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
-ol.steps li { counter-increment: s; }
-ol.steps li::before { content: counter(s); display: grid; place-items: center; width: 34px; height: 34px; border: 1.5px solid var(--dim); border-radius: 50%; color: var(--dim); font-weight: 700; margin-bottom: 12px; }
-ol.steps p { margin: 0; color: #c9d3f2; }
-@media (max-width: 900px) { ol.steps { grid-template-columns: 1fr; } }
+/* get it */
+.get { display: grid; grid-template-columns: 1.1fr 1fr; gap: 56px; align-items: center; }
+.get ol { margin: 0; padding-left: 1.3em; color: var(--soft); }
+.get ol li { padding: 6px 0; }
+@media (max-width: 860px) { .get { grid-template-columns: 1fr; } }
 
 /* title block footer */
-.title { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; border-top: 1px solid var(--rule); font-size: 14px; }
-.title > div { padding: 14px 18px; border-left: 1px solid var(--rule); }
+.title { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; border: 1px solid var(--rule); border-radius: 12px; margin: 0 0 40px; font-size: 14px; }
+.title > div { padding: 15px 18px; border-left: 1px solid var(--rule); }
 .title > div:first-child { border-left: 0; display: flex; gap: 12px; align-items: center; }
 .title small { display: block; color: var(--muted); font-size: 12px; }
 .title img { width: 30px; height: 30px; }
-@media (max-width: 760px) { .title { grid-template-columns: 1fr 1fr; } .title > div:nth-child(3) { border-left: 0; } }
+@media (max-width: 760px) { .title { grid-template-columns: 1fr 1fr; } .title > div:nth-child(3) { border-left: 0; } .title > div:nth-child(n+3) { border-top: 1px solid var(--rule); } }
+.legal { color: var(--muted); font-size: 14px; padding-bottom: 40px; }
 </style>
 </head>
 <body>
-<div class="sheet">
+<div class="wrap">
   <header class="bar">
-    <img src="/assets/cuba.svg" alt="" width="34" height="34"><b>Cuba</b>
-    <nav aria-label="Main"><a href="#agents">For AI agents</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="https://github.com/sikandervsn/cuba">GitHub</a></nav>
+    <a class="brand" href="/"><img src="/assets/cuba.svg" alt="" width="34" height="34"><b>Cuba</b></a>
+    <nav aria-label="Main">
+      <a href="#products">Products</a>
+      <a href="#review">1.1 review</a>
+      <a href="#agents">For AI agents</a>
+      <a href="https://github.com/sikandervsn/cuba">GitHub</a>
+      <a class="dl" href="#get">Download</a>
+    </nav>
   </header>
 
-  <main class="wrap">
-    <div class="hero">
-      <div>
-        <h1>Real CAD in 50&nbsp;MB. Opens in under a second.</h1>
-        <p class="lede">Cuba is a free parametric CAD with assemblies, drawings and simulation. People use the window; AI agents use the same commands through MCP. Every part either of them builds stays fully editable.</p>
-        <div class="cta">
-          <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">Download for Windows</a>
-          <a class="btn alt" href="#agents">Connect an AI agent</a>
-        </div>
-        <p class="fine">Version 1.0 for Windows 10 and 11, 64-bit. No account, no internet needed, installs without admin rights.</p>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Professional CAD in a 26&nbsp;MB download.</h1>
+      <p class="lede">Cuba is a parametric 3D CAD for Windows. Sketch, extrude, fillet, assemble and export STEP the way you would in SolidWorks or Fusion, in an app that opens in under a second and never asks you to sign in. Every click is also a JSON command, so AI agents can design with it too.</p>
+      <div class="cta">
+        <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn alt" href="https://github.com/sikandervsn/cuba">Source on GitHub</a>
       </div>
-
-      <figure class="scale" aria-labelledby="scale-cap">
-        <svg viewBox="0 0 540 290" role="img" aria-label="Install sizes drawn to scale: Cuba 50 MB, FreeCAD about 1 GB, Fusion 360 about 3 GB, SolidWorks about 15 GB">
-          <g font-family="Archivo, sans-serif" font-size="17" fill="#e8eeff">
-            <!-- 15 GB = 470 px -->
-            <text x="0" y="28">SolidWorks</text><rect x="0" y="38" width="470" height="18" fill="#2a3866"/>
-            <text x="0" y="90">Fusion 360</text><rect x="0" y="100" width="94" height="18" fill="#2a3866"/>
-            <text x="0" y="152">FreeCAD</text><rect x="0" y="162" width="31" height="18" fill="#2a3866"/>
-            <text x="0" y="214">Cuba</text><rect x="0" y="224" width="2.5" height="18" fill="#38d6ff"/>
-          </g>
-          <g class="dimline draw">
-            <path d="M0 62v14M470 62v14M4 70h462"/><path d="M4 70l8-4v8zM466 70l-8-4v8z" fill="#ff9f43"/>
-            <path d="M0 124v14M94 124v14M4 132h86"/><path d="M4 132l8-4v8zM90 132l-8-4v8z" fill="#ff9f43"/>
-            <path d="M0 186v14M31 186v14M4 194h23"/>
-            <path d="M2.5 248v20M60 258H2.5"/><path d="M2.5 258l8-4v8z" fill="#ff9f43"/>
-          </g>
-          <g font-family="Archivo, sans-serif" font-size="16" fill="#ff9f43">
-            <text x="478" y="74">15 GB</text><text x="102" y="136">~3 GB</text><text x="39" y="198">~1 GB</text><text x="66" y="262">50 MB</text>
-          </g>
-        </svg>
-        <figcaption id="scale-cap">Install size, drawn to scale. Cuba is the thin cyan line.</figcaption>
-      </figure>
+      <p class="fine">Version 1.1 for Windows 10 and 11. Free and open source (MIT or Apache 2.0). No admin rights needed.</p>
     </div>
 
-    <section id="agents" aria-labelledby="agents-h">
-      <div class="two">
-        <div>
-          <h2 id="agents-h">Built for AI agents from the first line</h2>
-          <p class="intro">Everything you can do in the window is a JSON command. An agent sends a whole part in one call, gets back volume, mass, bounding box and any errors, and the result opens in Cuba for a person to keep editing.</p>
-          <ul class="points">
-            <li><h3>One tool, the whole CAD</h3><p>Sketches, features, assemblies, drawings, exports and simulation through a single MCP tool.</p></li>
-            <li><h3>Fast enough to iterate</h3><p>A 4-part drone frame of 237 operations rebuilds in 17 seconds. A 6-part quadcopter frame takes 3.</p></li>
-            <li><h3>A guide written for agents</h3><p>Run <code>cuba agent-guide</code> or read <a href="/llms.txt">llms.txt</a>: commands, coordinate rules and tips for fast, correct models.</p></li>
-          </ul>
-        </div>
-        <div>
-          <div class="code">
-            <p>Claude Code</p>
-            <button class="copy" type="button" data-copy="claude mcp add cuba -- cuba mcp">Copy</button>
-            <pre>claude mcp add cuba -- cuba mcp</pre>
-          </div>
-          <div class="code">
-            <p>Claude Desktop, Cursor or any MCP client</p>
-            <button class="copy" type="button" data-copy='{"mcpServers": {"cuba": {"command": "cuba", "args": ["mcp"]}}}'>Copy</button>
-            <pre>{ <span class="k">"mcpServers"</span>: { <span class="k">"cuba"</span>: {
-    <span class="k">"command"</span>: <span class="s">"cuba"</span>, <span class="k">"args"</span>: [<span class="s">"mcp"</span>] } } }</pre>
-          </div>
-          <div class="code">
-            <p>What an agent sends: a plate with four holes</p>
-            <pre>[{<span class="k">"cmd"</span>:<span class="s">"add"</span>,<span class="k">"feature"</span>:{<span class="k">"type"</span>:<span class="s">"Sketch"</span>,<span class="k">"plane"</span>:<span class="s">"XY"</span>,<span class="k">"shapes"</span>:[
-   {<span class="k">"shape"</span>:<span class="s">"Rect"</span>,<span class="k">"x0"</span>:-40,<span class="k">"y0"</span>:-30,<span class="k">"x1"</span>:40,<span class="k">"y1"</span>:30},
-   {<span class="k">"shape"</span>:<span class="s">"Circle"</span>,<span class="k">"cx"</span>:-32,<span class="k">"cy"</span>:-22,<span class="k">"r"</span>:2.5}, …]}},
- {<span class="k">"cmd"</span>:<span class="s">"add"</span>,<span class="k">"feature"</span>:{<span class="k">"type"</span>:<span class="s">"Extrude"</span>,<span class="k">"sketch"</span>:0,<span class="k">"distance"</span>:5,<span class="k">"op"</span>:<span class="s">"Join"</span>}}]</pre>
-          </div>
-        </div>
+    <figure class="build" aria-label="An agent building a part in Cuba">
+      <div class="stage">
+        <svg viewBox="0 0 400 400" role="img" aria-label="An isometric part being sketched, extruded and drilled, with a pen tracing its last face">
+          <defs>
+            <linearGradient id="gt" x1="0" y1="95" x2="0" y2="215" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a8ecff"/><stop offset="1" stop-color="#4ccdff"/></linearGradient>
+            <linearGradient id="gl" x1="0" y1="155" x2="0" y2="335" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7c68ff"/><stop offset="1" stop-color="#4834cd"/></linearGradient>
+            <radialGradient id="gp"><stop offset="0" stop-color="#ff9f43" stop-opacity=".6"/><stop offset="1" stop-color="#ff9f43" stop-opacity="0"/></radialGradient>
+          </defs>
+          <!-- 1 sketch: the outline on the top plane -->
+          <polygon class="trace s1" points="200,95 304,155 200,215 96,155" fill="none" stroke="#e8f6ff" stroke-width="2" style="animation-delay:.4s"/>
+          <!-- 2 extrude: solid top and left faces -->
+          <polygon class="fade s2" points="200,99 299,156 200,211 101,156" fill="url(#gt)"/>
+          <polygon class="fade s2" points="96,160 196,218 196,331 96,273" fill="url(#gl)"/>
+          <!-- 3 hole -->
+          <g class="fade s3">
+            <ellipse cx="200" cy="155" rx="37" ry="21" fill="#1a2a55"/>
+            <path d="M163 155 a37 21 0 0 1 74 0" fill="none" stroke="#2f4b8f" stroke-width="5"/>
+          </g>
+          <!-- 4 pen traces the last face -->
+          <polyline class="trace s4" points="200,215 304,155 304,275 260,300" fill="none" stroke="#e8f6ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" style="animation-delay:3.4s"/>
+          <line class="fade s5" x1="252" y1="305" x2="200" y2="335" stroke="#e8f6ff" stroke-opacity=".55" stroke-width="4" stroke-dasharray="9 9"/>
+          <circle class="glow" cx="260" cy="300" r="46" fill="url(#gp)"/>
+          <g class="pen"><circle cx="260" cy="300" r="13" fill="#ff9f43"/><circle cx="260" cy="300" r="6" fill="#fff6e8"/></g>
+        </svg>
+        <ol class="log">
+          <li class="l1"><span class="k">add</span> Sketch on <span class="n">XY</span>: rect <span class="n">60 × 60</span></li>
+          <li class="l2"><span class="k">add</span> Extrude <span class="n">40 mm</span>, join</li>
+          <li class="l3"><span class="k">add</span> Hole <span class="n">M8</span> tapped, through</li>
+          <li class="l4"><span class="k">add</span> Sketch on face: <span class="n">right side</span></li>
+          <li class="l5"><span class="ok">✓ 4 features, 142.5 cm³, 1.12 kg steel</span></li>
+        </ol>
       </div>
-    </section>
+      <footer><span>The same steps work from a mouse or from an AI agent.</span><b>17 s for a 237-step drone</b></footer>
+    </figure>
+  </div>
 
-    <section id="features" aria-labelledby="features-h">
-      <h2 id="features-h">What's in version 1.0</h2>
-      <p class="intro">A complete modelling loop, from sketch to simulated, exported part.</p>
-      <dl class="caps">
-        <div><dt>Parametric history</dt><dd>Every step stays editable. Change a number early on and only what follows is rebuilt.</dd></div>
-        <div><dt>Sketches with constraints</dt><dd>Lines, arcs, splines, slots and polygons with a solver for coincident, tangent, parallel, distance and angle constraints.</dd></div>
-        <div><dt>Solid features</dt><dd>Extrude, revolve, sweep, loft, coil, primitives, fillet, chamfer, shell, draft, patterns, mirror and threaded holes.</dd></div>
-        <div><dt>Direct edits</dt><dd>Push and pull faces, delete faces and split bodies when there's no history to edit.</dd></div>
-        <div><dt>Assemblies</dt><dd>Planar and concentric mates, a degree-of-freedom check, interference detection and section views.</dd></div>
-        <div><dt>Drawings</dt><dd>A4 sheets with front, top, side and iso views, hidden lines and overall dimensions.</dd></div>
-        <div><dt>Simulation</dt><dd>Static stress, heat and vibration modes, shown as colours on the part.</dd></div>
-        <div><dt>Files</dt><dd>Open STL, 3MF, STEP and IGES; export STL, 3MF, STEP and SVG drawings. Imported meshes become editable solids.</dd></div>
-      </dl>
-    </section>
+  <section id="products" aria-labelledby="p-h">
+    <h2 id="p-h">One family of engineering tools.</h2>
+    <p class="intro">Cuba is the first. Each tool stays small, starts fast, works offline, and can be driven by a person or by an AI agent through the same commands.</p>
+    <table class="bom">
+      <thead><tr><th>Item</th><th>Product</th><th>What it does</th><th style="text-align:right">Status</th></tr></thead>
+      <tbody>
+        <tr class="lead">
+          <td class="item">1</td>
+          <td class="name"><h3>Cuba</h3><p>Parametric 3D CAD</p></td>
+          <td class="what">
+            <p>Sketches with constraints, extrude, revolve, sweep, loft, fillet, shell, hole wizard, sheet metal, assemblies with mates, drawings, STEP, STL and 3MF.</p>
+            <div class="row-cta"><a href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">Download 1.1</a><a href="#review">What changed in 1.1</a></div>
+          </td>
+          <td class="state"><span class="tag live">Available now</span></td>
+        </tr>
+        <tr>
+          <td class="item">2</td>
+          <td class="name"><h3>Cuba Sim</h3><p>Real-world simulation</p></td>
+          <td class="what">
+            <p>A dedicated simulator for 3D and 2D physics: stress and deflection, heat, vibration, motion, and later fluids. It opens Cuba designs directly and shows results on the live model.</p>
+            <div class="row-cta"><a href="https://github.com/sikandervsn/cuba/releases">Watch releases on GitHub</a></div>
+          </td>
+          <td class="state"><span class="tag next">In development</span></td>
+        </tr>
+        <tr>
+          <td class="item">3</td>
+          <td class="name"><h3>Cuba Agent</h3><p>Describe it, get a part</p></td>
+          <td class="what"><p>Type or sketch what you need and get a full, editable feature tree in Cuba, not a dead mesh. Built on the same command language agents already use.</p></td>
+          <td class="state"><span class="tag">Planned</span></td>
+        </tr>
+        <tr>
+          <td class="item">4</td>
+          <td class="name"><h3>Cuba Web</h3><p>Cuba in the browser, plus macOS and Linux</p></td>
+          <td class="what"><p>The same app compiled for the browser, so you can open and share a design with nothing to install.</p></td>
+          <td class="state"><span class="tag">Planned</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 
-    <section aria-labelledby="proof-h">
-      <h2 id="proof-h">Built in Cuba by an AI agent</h2>
-      <figure class="proof">
-        <img src="/assets/f450.jpg" alt="An F450 quadcopter frame in Cuba: top and bottom plates, four hollow arms with motor mounts" loading="lazy" width="840" height="500">
-        <figcaption>F450 quadcopter frame: 450 mm motor to motor, six parts, 238 g in nylon. Generated from 115 commands in 3.5 seconds, then opened and edited in the window.</figcaption>
-      </figure>
-    </section>
-
-    <section id="compare" aria-labelledby="compare-h">
-      <h2 id="compare-h">How it compares</h2>
-      <p class="intro">Cuba doesn't have 25 years of features yet. It's small, fast, free and agent-ready today; the <a href="https://github.com/sikandervsn/cuba/blob/main/docs/COMPARISON.md">full comparison and roadmap</a> lists what comes next.</p>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th scope="col"></th><th scope="col" class="us">Cuba 1.0</th><th scope="col">SolidWorks</th><th scope="col">Fusion 360</th><th scope="col">Onshape</th><th scope="col">FreeCAD</th></tr></thead>
-          <tbody>
-            <tr><td>Install size</td><td class="us">50 MB</td><td>about 15 GB</td><td>about 3 GB</td><td>runs in a browser</td><td>about 1 GB</td></tr>
-            <tr><td>Account or internet</td><td class="us">not needed</td><td>licence</td><td>required</td><td>required</td><td>not needed</td></tr>
-            <tr><td>Price</td><td class="us">free, open source</td><td>paid</td><td>subscription</td><td>subscription</td><td>free</td></tr>
-            <tr><td>AI agents (MCP)</td><td class="us">built in</td><td>no</td><td>through an API</td><td>through an API</td><td>through Python</td></tr>
-            <tr><td>Parametric modelling</td><td class="us">yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
-            <tr><td>Assemblies</td><td class="us">basic mates</td><td>full</td><td>full</td><td>full</td><td>basic</td></tr>
-            <tr><td>Simulation</td><td class="us">static, thermal, modal</td><td>full</td><td>full</td><td>basic</td><td>basic</td></tr>
-            <tr><td>Surfacing, CAM, collaboration</td><td class="us">on the roadmap</td><td>yes</td><td>yes</td><td>yes</td><td>partly</td></tr>
-          </tbody>
-        </table>
+  <section id="review" aria-labelledby="r-h">
+    <h2 id="r-h">We reviewed Cuba the way a SolidWorks user would, and it hurt.</h2>
+    <p class="intro">Then we fixed the biggest problems first. The full review, including everything still missing, is <a href="https://github.com/sikandervsn/cuba/blob/main/docs/CRITIQUE.md">on GitHub</a>.</p>
+    <div class="review">
+      <blockquote>“Every SolidWorks part starts with: click the top face, sketch. In Cuba I had to type an offset I first had to measure.”<footer>From our review of Cuba 1.0, written from the chair of a long-time SolidWorks and Fusion user</footer></blockquote>
+      <div class="col">
+        <h3 class="head">Fixed in 1.1</h3>
+        <ul class="fixes">
+          <li><span class="was">I can't sketch on a face.</span><p>Click a flat face and the sketch plane moves onto it.</p></li>
+          <li><span class="was">One crash and an hour of work is gone.</span><p>Cuba autosaves every minute and offers to restore after a crash.</p></li>
+          <li><span class="was">I can't change the order of features.</span><p>Move any step up or down. Cuba refuses a move that would put a feature above the sketch it uses.</p></li>
+          <li><span class="was">Zoom goes to the centre, not the mouse.</span><p>It zooms to the point under the mouse now.</p></li>
+          <li><span class="was">Number fields don't take math.</span><p>Type <code>25.4*2</code>, <code>(40-6)/2</code> or <code>1.5in</code> in any field.</p></li>
+          <li><span class="was">No centre of gravity.</span><p>Mass properties show volume, area, mass and centre of mass.</p></li>
+        </ul>
       </div>
-    </section>
+      <div class="col">
+        <h3 class="head">Still on the list</h3>
+        <ul class="fixes later">
+          <li><span class="was">Fillets are tied to coordinates.</span><p>Persistent face and edge names, so edits upstream never break them.</p></li>
+          <li><span class="was">No named parameters.</span><p>Global variables and equations, like <code>wall = 3</code>.</p></li>
+          <li><span class="was">Drawings are automatic only.</span><p>Section and detail views, tolerances, BOM tables, PDF and DXF.</p></li>
+          <li><span class="was">Only two kinds of mates.</span><p>Distance, angle, gear and slot mates, sub-assemblies, exploded views.</p></li>
+          <li><span class="was">No standard parts.</span><p>A library of screws, bearings and extrusions.</p></li>
+        </ul>
+      </div>
+    </div>
+  </section>
 
-    <section aria-labelledby="start-h">
-      <h2 id="start-h">Get started</h2>
-      <ol class="steps">
-        <li><h3>Download and run the installer</h3><p>Pick what it sets up: PATH, opening .cuba files, "Open with Cuba" for STL, 3MF and STEP, and shortcuts. Windows may warn about a new app the first time: choose More info, then Run anyway.</p></li>
-        <li><h3>Open or draw a part</h3><p>Drag an STL or STEP file onto the window, or start a sketch with R for rectangle and C for circle.</p></li>
-        <li><h3>Hand it to your agent</h3><p>Add Cuba as an MCP server and ask for a part in plain words. Open what it builds to keep editing.</p></li>
-      </ol>
-    </section>
+  <section aria-labelledby="f-h">
+    <div class="proof">
+      <figure style="margin:0"><img src="/assets/f450.jpg" alt="An F450 quadcopter frame in Cuba: top and bottom plates and four hollow arms with motor mounts, each part in its own colour" width="840" height="500" loading="lazy"></figure>
+      <div>
+        <h2 id="f-h">A real drone frame, built by an agent in 3.5 seconds.</h2>
+        <dl class="facts">
+          <div><dt>6 parts</dt><dd>Plates, four tapered hollow arms, motor mounts and a 30.5 mm flight-controller pattern.</dd></div>
+          <div><dt>238 g</dt><dd>In nylon, with an interference check that comes back clean.</dd></div>
+          <div><dt>100% editable</dt><dd>Open it and change any step by hand, the same as a part you drew yourself.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-h">
+    <h2 id="c-h">What's in Cuba 1.1</h2>
+    <p class="intro">The modelling tools you already know, laid out the way you expect: a ribbon on top, the feature browser on the left, properties on the right and the timeline at the bottom.</p>
+    <dl class="caps">
+      <div><dt>Sketcher</dt><dd>Lines with tangent arcs, rectangles, circles, polygons, slots and splines. Trim, offset and round corners. Sketch on any main plane or on a part face.</dd></div>
+      <div><dt>Constraints</dt><dd>Horizontal, parallel, tangent, equal, coincident and more, with lengths, radii and angles. Fully defined sketches turn green.</dd></div>
+      <div><dt>Solids</dt><dd>Extrude, revolve, sweep with twist, loft, coil, and boxes, cylinders, spheres and tori.</dd></div>
+      <div><dt>Modify</dt><dd>Fillet, chamfer, shell, draft, push and pull faces, delete face, split, patterns and mirror.</dd></div>
+      <div><dt>Hole wizard</dt><dd>Plain, tapped M2 to M24 with the right drill size, counterbore and countersink.</dd></div>
+      <div><dt>Assemblies</dt><dd>Many parts with their own history and material, planar and concentric mates, an interference check and total mass.</dd></div>
+      <div><dt>History</dt><dd>Edit any step, suppress, delete or reorder it, and undo everything. Edits replay only from the step you changed.</dd></div>
+      <div><dt>Files</dt><dd>Open STL, 3MF (including Bambu and Prusa projects), STEP and IGES. Save STEP, STL, 3MF and A4 drawings.</dd></div>
+      <div><dt>Inspect</dt><dd>Measure, section views, and mass properties with centre of mass.</dd></div>
+      <div><dt>Viewport</dt><dd>GPU rendering with anti-aliasing and crisp edges, and zoom to the mouse. It runs on integrated graphics.</dd></div>
+    </dl>
+  </section>
+
+  <section id="agents" aria-labelledby="a-h">
+    <div class="two">
+      <div>
+        <h2 id="a-h">Built for AI agents from the first line.</h2>
+        <p class="intro" style="margin-bottom:24px">Cuba ships an MCP server and a guide written for models. Agents send whole parts as JSON, get volume, mass and errors back, and leave a design a person can keep editing.</p>
+        <ul class="agent-points">
+          <li><b>One tool, every command.</b> Sketch, extrude, assemble, export: anything the window can do.</li>
+          <li><b>Self-checking.</b> Every reply includes volume, area, centre of mass and any failed step, so the agent can verify its own work.</li>
+          <li><b>Fast in batches.</b> 237 commands rebuild a 4-part drone in 17 seconds.</li>
+          <li><b>Readable guide.</b> <a href="/llms.txt">/llms.txt</a> tells a model everything it needs.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="code"><p>Connect Claude Code (or any MCP client)</p>
+<pre id="c1"><span class="k">claude</span> mcp add cuba -- cuba mcp</pre><button class="copy" data-for="c1">Copy</button></div>
+        <div class="code"><p>Or run a script without opening the window</p>
+<pre id="c2"><span class="k">cuba</span> run plate.json</pre><button class="copy" data-for="c2">Copy</button></div>
+        <div class="code"><p>plate.json: a plate with a boss and a hole</p>
+<pre>[{<span class="s">"cmd"</span>:<span class="s">"add"</span>,<span class="s">"feature"</span>:{<span class="s">"type"</span>:<span class="s">"Box"</span>,<span class="s">"corner"</span>:[-40,-30,0],
+   <span class="s">"size"</span>:[80,60,5],<span class="s">"op"</span>:<span class="s">"Join"</span>}},
+ {<span class="s">"cmd"</span>:<span class="s">"add"</span>,<span class="s">"feature"</span>:{<span class="s">"type"</span>:<span class="s">"Cylinder"</span>,<span class="s">"base"</span>:[0,0,5],<span class="s">"axis"</span>:<span class="s">"Z"</span>,
+   <span class="s">"radius"</span>:10,<span class="s">"height"</span>:12,<span class="s">"op"</span>:<span class="s">"Join"</span>}},
+ {<span class="s">"cmd"</span>:<span class="s">"add"</span>,<span class="s">"feature"</span>:{<span class="s">"type"</span>:<span class="s">"Hole"</span>,<span class="s">"at"</span>:[0,0,17],<span class="s">"axis"</span>:<span class="s">"Z"</span>,
+   <span class="s">"diameter"</span>:8,<span class="s">"depth"</span>:17,<span class="s">"thread"</span>:<span class="s">""</span>,<span class="s">"kind"</span>:{<span class="s">"style"</span>:<span class="s">"Simple"</span>}}}]</pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="s-h">
+    <h2 id="s-h">Small enough to just try.</h2>
+    <p class="intro">The big tools are excellent and enormous. Cuba is for the times you want to open a part, change it and get on with your day.</p>
+    <div class="tablewrap">
+      <table class="cmp">
+        <thead><tr><th></th><th class="us">Cuba 1.1</th><th>SolidWorks</th><th>Fusion</th><th>FreeCAD</th></tr></thead>
+        <tbody>
+          <tr><td>Download</td><td class="us">26 MB</td><td>about 15 GB</td><td>about 3 GB</td><td>about 1 GB</td></tr>
+          <tr><td>Opens in</td><td class="us">under 1 s</td><td>20 to 60 s</td><td>15 to 40 s</td><td>5 to 10 s</td></tr>
+          <tr><td>Account or internet</td><td class="us">not needed</td><td>licence</td><td>required</td><td>not needed</td></tr>
+          <tr><td>Price</td><td class="us">free</td><td>paid</td><td>subscription</td><td>free</td></tr>
+          <tr><td>AI agents can drive it</td><td class="us">yes, MCP built in</td><td>no</td><td>API only</td><td>Python</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="get" aria-labelledby="g-h">
+    <div class="get">
+      <div>
+        <h2 id="g-h">Install Cuba in under a minute.</h2>
+        <ol>
+          <li>Download <b>Cuba-Setup-x64.exe</b> (26 MB).</li>
+          <li>Run it. It installs for your user only, with no admin prompt.</li>
+          <li>Open Cuba from the Start menu or the desktop, or double-click any STL, 3MF or STEP file and choose Cuba.</li>
+        </ol>
+        <p class="fine">Windows may warn that the installer is unrecognised, because it isn't code-signed yet. Choose More info, then Run anyway. The source is on GitHub if you'd rather build it yourself.</p>
+      </div>
+      <div class="cta">
+        <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          Download Cuba 1.1
+        </a>
+        <a class="btn alt" href="https://github.com/sikandervsn/cuba/releases">All releases</a>
+      </div>
+    </div>
+  </section>
   </main>
 
-  <footer class="title">
-    <div><img src="/assets/cuba.svg" alt="" width="30" height="30"><div><small>Title</small>Cuba, lightweight CAD for people and AI agents</div></div>
-    <div><small>Version</small>1.0.0</div>
-    <div><small>Licence</small>MIT or Apache 2.0</div>
-    <div><small>Source</small><a href="https://github.com/sikandervsn/cuba">GitHub</a> · <a href="https://github.com/sikandervsn/cuba/blob/main/SECURITY.md">Security</a></div>
+  <footer>
+    <div class="title">
+      <div><img src="/assets/cuba.svg" alt="" width="30" height="30"><div><small>Title</small>Cuba, CAD for people and AI agents</div></div>
+      <div><small>Version</small>1.1</div>
+      <div><small>Licence</small>MIT or Apache 2.0</div>
+      <div><small>Source</small><a href="https://github.com/sikandervsn/cuba">github.com/sikandervsn/cuba</a></div>
+    </div>
+    <p class="legal">SolidWorks, Fusion and FreeCAD are trademarks of their owners. Sizes and start times are typical figures for a recent laptop.</p>
   </footer>
 </div>
 <script>
-for (const b of document.querySelectorAll('.copy')) b.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1600); }
-  catch { b.textContent = 'Select and copy'; }
+document.querySelectorAll('.copy').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = document.getElementById(b.dataset.for).innerText;
+    navigator.clipboard.writeText(t).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+  });
 });
 </script>
 </body>

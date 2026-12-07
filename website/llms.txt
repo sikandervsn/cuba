@@ -1,6 +1,6 @@
 # Cuba — guide for AI agents
 
-Cuba is a lightweight parametric CAD (B-rep solids, assemblies, drawings, FEA) that an agent drives with JSON.
+Cuba is a lightweight parametric CAD (B-rep solids, assemblies, drawings) that an agent drives with JSON.
 Everything the GUI does is a JSON command, so whatever you build opens in the Cuba window for a person to keep editing.
 Print this guide with `cuba agent-guide`. Units: **mm** and **degrees**.
 
@@ -18,7 +18,7 @@ The MCP server exposes one tool, `cuba`, taking `{"commands": [...]}`. The docum
 ## 2. Fastest way to work
 
 1. **Send a whole part per call.** Commands in one call run in batch mode: nothing is meshed until the end, and runs of consecutive `Cut` features are merged into one boolean. One call with 200 commands is far faster than 200 calls.
-2. **Ask for `info` only at the end** (it is returned automatically). Every reply carries `volume_mm3`, `bbox_mm`, `mass_kg`, per-part errors and the feature list. Use these to verify instead of exporting.
+2. **Ask for `info` only at the end** (it is returned automatically). Every reply carries `volume_mm3`, `bbox_mm`, `mass_kg`, `area_mm2`, `center_of_mass_mm`, `bodies` (separate solids), per-part errors and the feature list. Use these to verify instead of exporting.
 3. **Prefer primitives** (`Box`, `Cylinder`, `Sphere`, `Torus`) over sketch+extrude when the shape is a primitive. `Box.rot` and `Cylinder.dir` place them in any orientation.
 4. **Holes inside a sketch outline are cut automatically**: one `Sketch` with an outline plus circles, then one `Extrude`, is a plate with holes in a single feature.
 5. **Repeat with patterns**, not copies: `CircularPattern`, `Pattern`, `Mirror`.
@@ -41,10 +41,10 @@ The MCP server exposes one tool, `cuba`, taking `{"commands": [...]}`. The docum
 
 ## 4. Commands
 
-`add{feature}` · `edit{index,feature}` · `delete{index}` · `suppress{index,off}` · `undo` · `redo` · `new`
+`add{feature}` · `edit{index,feature}` · `delete{index}` · `suppress{index,off}` · `reorder{index,to}` (move a step; refused if it would come before the sketch it uses) · `undo` · `redo` · `new`
 `material{name}`: steel, stainless, aluminum, titanium, copper, pla, petg, abs, nylon
 `save{path}` (.cuba) · `load{path}` · `export_stl{path}` · `export_step{path}` · `export3mf{path}` · `export_drawing{path}` (A4 SVG, 4 views, dimensions)
-`simulate{spec}` · `info` · `interference`
+`info` · `interference`
 Parts: `add_part{name}` · `select_part{index}` · `set_part{index,name,at,rot,fixed,hidden}` · `copy_part{index}` · `delete_part{index}` · `import_part{path}`
 Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offset,flip}`, `Concentric{a,fa,b,fb}` (fa/fb = a point on the face, part coordinates).
 
@@ -73,12 +73,7 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 
 Imported STL/3MF meshes open instantly as mesh bodies; the first feature that edits them turns them into real solids (closed meshes only).
 
-## 6. Simulation
-
-`simulate{spec: {analysis: "static"|"thermal"|"modal", fix: ["zmin"], loads: [{region: "xmax", force: [0,0,-100]}], heat, temps, modes, resolution}}`
-Regions: `xmin xmax ymin ymax zmin zmax all` or `box:x0,y0,z0,x1,y1,z1`. Results: max von Mises (MPa), displacement, safety factor, temperatures or natural frequencies. A part made of several separate pieces is refused: join them first.
-
-## 7. Example: plate with four holes and a boss
+## 6. Example: plate with four holes and a boss
 
 ```json
 [{"cmd":"material","name":"aluminum"},
@@ -96,7 +91,7 @@ Regions: `xmin xmax ymin ymax zmin zmax all` or `box:x0,y0,z0,x1,y1,z1`. Results
 
 Bigger worked examples ship with Cuba: `examples/f450_frame.json` (6-part quadcopter frame, ~3 s) and `examples/interceptor_drone.json` (4-part drone, 237 commands, ~17 s).
 
-## 8. Common errors
+## 7. Common errors
 
 | Message | Fix |
 |---|---|
@@ -104,4 +99,3 @@ Bigger worked examples ship with Cuba: `examples/f450_frame.json` (6-part quadco
 | `nothing to cut or intersect yet` | the first solid feature must be `Join` |
 | `the plane does not cut the part` | `Split` offset outside the part |
 | `mesh ... can be viewed, moved, measured and exported but not edited` | the STL is open or has touching parts: repair it, or split it into closed shells |
-| `simulator not found` | `cuba-sim` must sit next to `cuba` (the installer does this) |

@@ -1,10 +1,10 @@
 # Cuba vs professional CAD, and what it needs to compete
 
-Honest snapshot of Cuba **1.0** against the tools engineers use today. ✅ = has it, ◐ = basic version, ✗ = missing.
+Honest snapshot of Cuba **1.1** against the tools engineers use today. ✅ = has it, ◐ = basic version, ✗ = missing.
 
 ## At a glance
 
-| | **Cuba 1.0** | SolidWorks | Fusion 360 | Onshape | FreeCAD | CATIA / NX / Creo |
+| | **Cuba 1.1** | SolidWorks | Fusion 360 | Onshape | FreeCAD | CATIA / NX / Creo |
 |---|---|---|---|---|---|---|
 | Install size | **~50 MB** | ~15 GB | ~3 GB | browser | ~1 GB | 10–30 GB |
 | Starts in (typical) | **< 1 s** | 20–60 s | 15–40 s | 10 s + login | 5–10 s | 30 s+ |
@@ -20,7 +20,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. ✅ = has
 | Assemblies + mates | ◐ planar, concentric | ✅ | ✅ | ✅ | ◐ | ✅ |
 | Interference / section / measure | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 2D drawings | ◐ auto 4-view SVG | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Simulation | ◐ voxel static/thermal/modal | ✅ | ✅ | ◐ | ◐ | ✅ |
+| Simulation | → separate product, Cuba Sim (upcoming) | ✅ | ✅ | ◐ | ◐ | ✅ |
 | STEP / IGES / STL / 3MF | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Surfacing | ✗ | ✅ | ✅ | ✅ | ◐ | ✅ |
 | CAM | ✗ | add-on | ✅ | partner | ◐ | ✅ |
@@ -40,7 +40,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. ✅ = has
 4. **Parameters and equations**: global variables, expressions in any field, configurations / design tables.
 5. **Multi-body parts**: bodies list, combine, keep tool body, move/copy body.
 6. **Robust fillets**: variable radius, face fillets, setback, and clear error highlighting when a fillet fails.
-7. **Autosave and crash recovery**; rollback bar and feature reordering.
+7. ~~Autosave and crash recovery; feature reordering~~ (done in 1.1); rollback bar.
 
 ### P1 — assemblies and drawings (makes it usable for products)
 8. **Full mate set**: distance, angle, tangent, gear, rack, slot, cam, limit mates; sub-assemblies; component patterns.

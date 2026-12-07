@@ -1,20 +1,17 @@
 # Cuba
 
-**An extremely lightweight professional 3D design tool with built-in simulation — for people and AI agents.**
+**A lightweight professional 3D CAD tool, for people and AI agents.**
 
 Cuba = parametric CAD (sketches, constraints, extrude/revolve/loft/sweep, fillet/chamfer/shell, assemblies,
-sheet metal, STEP/STL/3MF) from the lite [SolidCraft](https://github.com/tangency-labs/solidcraft) engine
-+ Cuba's own simulator (stress, thermal, vibration). One command, one MCP server, no GPU required.
+sheet metal, STEP/STL/3MF) on the lite [SolidCraft](https://github.com/tangency-labs/solidcraft) B-rep engine.
+One 26 MB installer, one command, one MCP server. Runs on integrated graphics.
 
-**[Download Cuba 1.0 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
+Simulation has moved out of Cuba into its own upcoming product, **Cuba Sim** (3D and 2D real-world physics). The prototype solver lives at the repo root (`src/`, binary `cuba-sim`).
 
-| Part | Size | Status |
-|---|---|---|
-| **Cuba** (`studio/`: GUI + CLI + MCP, full modelling) | ~50 MB single exe | 1.0 |
-| `cuba-sim` (simulator: stress, thermal, modal) | ~0.5 MB | working, validated |
+**[Download Cuba 1.1 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
 
-Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba + simulator: **about 50 MB**, no account, works offline, runs on integrated graphics.
-How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
+Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba: **26 MB installer, 50 MB installed**, no account, works offline.
+A SolidWorks/Fusion user's honest review and what it changed: **[docs/CRITIQUE.md](docs/CRITIQUE.md)**. How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
 
 ## Cuba
 ```bash
@@ -25,13 +22,12 @@ cuba agent-guide                     # the guide for AI agents (also AGENT_GUIDE
 ```
 Build from source:
 ```bash
-cargo build --release                # repo root: target/release/cuba-sim (simulator)
-cd studio && cargo build --release   # target/release/cuba; put cuba-sim beside it for Simulate
+cd studio && cargo build --release   # target/release/cuba
 cargo build --profile fast           # while developing: full-speed code, rebuilds in seconds
-# installer: CUBA_PAYLOAD=<folder with cuba.exe + cuba-sim.exe> cargo build --release --bin cuba-setup --features setup
+# installer: CUBA_PAYLOAD=<folder with cuba.exe> cargo build --release --bin cuba-setup --features setup
 ```
-- **Layout** like other CAD tools: File menu, ribbon tabs SKETCH · SOLID · MODIFY · INSPECT · ASSEMBLE · SIMULATE with labelled tool buttons, Browser (left), Properties (right), Timeline (bottom). Shortcuts: L line, R rectangle, C circle, P polygon, T trim, D constrain, E extrude, F fillet, Q push/pull, H hole, M measure, Ctrl+S save. File › Open also runs the JSON example scripts. Simulation runs in the background.
-- **Sketch** on XY/XZ/YZ at any offset: line (polyline with tangent arcs, key A), rectangle, circle, polygon, slot, spline (smooth curve through clicked points)
+- **Layout** like other CAD tools: File menu, ribbon tabs SKETCH · SOLID · MODIFY · INSPECT · ASSEMBLE with labelled tool buttons, Browser (left), Properties (right), Timeline (bottom). Shortcuts: L line, R rectangle, C circle, P polygon, T trim, D constrain, E extrude, F fillet, Q push/pull, H hole, M measure, Ctrl+S save. File › Open also runs the JSON example scripts.
+- **Sketch** on XY/XZ/YZ at any offset, or **on a face** (click a flat face): line (polyline with tangent arcs, key A), rectangle, circle, polygon, slot, spline (smooth curve through clicked points)
   (snap 1 mm; shapes inside shapes become holes). **Trim**: click the piece between crossings to delete it, the rest
   rejoins into one outline. **Offset** any shape (sharp corners kept, arcs stay arcs), **round corner** (sketch fillet), bend any side into an arc.
 - **Sketch constraints and dimensions**: horizontal, vertical, parallel, perpendicular, equal, coincident, concentric,
@@ -46,67 +42,27 @@ cargo build --profile fast           # while developing: full-speed code, rebuil
 - **Assemblies**: many parts in one design, each with its own timeline and material. Mates: planar (face on face, with gap),
   flush, concentric (pin in hole); own solver moves parts minimally and counts free DOF; drag parts with Move; ground (📌),
   hide, copy, insert parts from other .cuba files; interference check; STEP/STL export the whole assembly; total mass.
-- **Parametric timeline**: click any step to edit its numbers, suppress, delete; undo/redo (Ctrl+Z/Y). The solid after every step is cached, so editing a late step replays only from there; scripts replay once at the end and batch consecutive cuts into one boolean; the exact volume runs on its own thread while the part is meshed. Big designs open in the background.
+- **Parametric timeline**: click any step to edit its numbers, suppress, delete, **reorder** (▲/▼; a step can never move above the sketch it uses); undo/redo (Ctrl+Z/Y). The solid after every step is cached, so editing a late step replays only from there; scripts replay once at the end and batch consecutive cuts into one boolean; the exact volume runs on its own thread while the part is meshed. Big designs open in the background.
 - **Files**: `.cuba` (JSON), STL and 3MF import (Bambu/Prusa multi-file 3MF too; meshes open instantly and become editable solids on the first edit), STEP/IGES import (exact round trip), STEP export (other CAD), STL and 3MF export (3D printing; 3MF keeps each part as its own object). Material + live mass/volume.
-- **Simulate tab**: stress / heat / vibration coloured right on the 3D model (orbit it, colour legend), or as a deformed picture, and a safe/marginal/fail verdict.
+- **Math in every number field**: `25.4*2`, `(40-6)/2`, `1.5in`, `sqrt(2)*10`, `pi`.
+- **Mass properties**: volume, surface area, mass, centre of mass, bounding box (Inspect › Mass; also in `info`).
+- **Crash recovery**: the design is autosaved every minute; after a crash Cuba offers to restore it.
 - **Drawings**: A4 SVG sheet with front/top/right/iso views, hidden lines dashed, overall dimensions, scale and title block.
 - **Section view**: cut the model open along X, Y or Z with a slider; cut faces show red inside.
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Real-world test**: `examples/interceptor_drone.json` rebuilds a 4-part bayonet-locked drone frame (237 commands: ogive nose, battery rails, trussed arm hub with motor pads, skirt) in about 16 s; every part matches the reference STLs within 0.25 % of volume with identical bounding boxes.
 - **F450 quad frame**: `examples/f450_frame.json` builds a 450 mm X-quad (bottom plate with battery-strap slots, top plate with a 30.5 mm FC pattern, 4 hollow tapered arms with 16/19 mm motor mounts) as a 6-part assembly in about 3.5 s; 238 g in nylon, no interference.
-- **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan/zoom.
+- **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan, zoom to the mouse.
 - **Viewport** on the GPU (OpenGL 3.3): real depth buffer, 4× anti-aliasing, smooth shading within faces, crisp edges, per-pixel section clipping. Drag files onto the window to open them.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
 
-```bash
-cuba-sim mcp             # simulation-only MCP server (fea_simulate)
-cuba-sim run spec.json   # simulation from the command line
-```
-Cuba finds the CAD engine via `$CUBA_CAD`, beside the `cuba` binary, or on `PATH`.
-Without it, `cuba mcp` serves simulation only.
-
-**Continuing this project? Start with [docs/HANDOFF.md](docs/HANDOFF.md).** CAD engine setup: `scripts/setup-cad.sh`.
+**Continuing this project? Start with [docs/HANDOFF.md](docs/HANDOFF.md).**
 
 ## Roadmap
-1. Lite CAD engine: drop GPU/plugins (done), then HTTP and shader tooling; static musl + ARM builds.
-2. Better meshing on curved parts; buckling, convection, multi-material.
-3. Browser (WASM) build, macOS and Linux installers. Full list: docs/COMPARISON.md.
+1. Persistent face/edge names, named parameters, sketch on angled faces, reference planes.
+2. Drawings with sections, tolerances and BOM; more mates; standard parts library.
+3. macOS and Linux installers, browser (WASM) build. Full list: [docs/COMPARISON.md](docs/COMPARISON.md).
 
----
-
-## Simulation (`cuba run`, MCP tool `fea_simulate`)
-Analyses: **static stress** (displacement, von Mises, safety factor), **steady thermal**, **modal** (natural frequencies).
-Output: JSON for the agent + optional PNG picture (software-rendered) + optional per-voxel field (`"field":"f.json"`) for colouring a model.
-
-## Use
-```bash
-cargo build --release            # target/release/cuba-sim
-cuba-sim run '{"model":"bracket.stl","material":"pla","fix":["xmin"],"loads":[{"region":"xmax","force":[0,0,-50]}],"png":"out.png"}'
-cuba-sim run spec.json
-cuba-sim mcp                 # stdio MCP server, tool: simulate
-```
-Inside Cuba the Simulate tab and the `simulate` command call `cuba-sim` for you.
-
-Run `cuba-sim` with no args for the full spec. Units: mm, N, MPa, W, °C, Hz.
-Regions: `xmin xmax ymin ymax zmin zmax all box:x0,y0,z0,x1,y1,z1`.
-Materials: steel stainless aluminum titanium copper pla petg abs nylon, or custom `{E,nu,yield,density,k}`.
-
-## How it works
-STL → voxels (ray parity) → uniform hex8 elements. Every element is the same cube, so one element matrix
-(with incompatible modes, condensed once — no shear locking) serves the whole mesh: matrix-free
-Jacobi-PCG, tiny memory. Stresses are recovered at element corners. Modal uses inverse iteration
-with M-orthogonal deflation and lumped mass. Loads are spread over a region by exposed face area.
-
-## Validation (`tests/validate.sh`)
-| Case | Theory | cuba |
-|---|---|---|
-| Cantilever 100×10×10 steel, 100 N: tip deflection | 0.2016 mm | 0.2006 mm |
-| Same: bending stress near root | 59–60 MPa | 60.8 MPa (away from supports) |
-| Same: 1st natural frequency | ~810 Hz | 813.5 Hz (×2, square section) |
-| Bar, 5 W through 100 mm steel: ΔT | 100 °C | 100.0 °C |
-| Cylinder STL r10×50, 1 kN tension: stretch | 7.96e-4 mm | 7.84e-4 mm |
-
-## Limits
-Voxel boundaries are stair-stepped: stresses on curved surfaces read ~10–15% high, raise `resolution`
-for detail. Fixed supports and sharp corners produce singular peaks (use `*_away_from_supports`).
-Linear elastic, single material, no contact, no convection/radiation yet.
+## Cuba Sim (upcoming)
+The voxel FEA prototype (static stress, steady heat, modal) is at the repo root: `cargo build --release` → `target/release/cuba-sim`, `cuba-sim run spec.json`, `tests/validate.sh`
+(cantilever tip deflection 0.2006 mm vs 0.2016 theory, 1st mode 813.5 Hz vs ~810, ΔT 100.0 °C vs 100). It is the starting point for Cuba Sim, a separate app with real 3D and 2D simulation.
