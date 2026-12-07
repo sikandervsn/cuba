@@ -127,6 +127,8 @@ pub enum Command {
     /// A4 SVG drawing: front, top, right and iso views with hidden lines and overall sizes.
     ExportDrawing { path: String },
     Save { path: String },
+    /// PNG picture of every visible part (so an agent can look at its work).
+    Render { path: String, #[serde(default)] view: String, #[serde(default = "px800")] size: u32 },
     Load { path: String },
     /// Spec as `cuba run` takes it, without `model`/`material` (filled in from the part).
     Info,
@@ -827,6 +829,13 @@ impl Doc {
                 std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved drawing: {path}");
             }
+            Command::Render { path, view, size } => {
+                self.sync();
+                let m = self.asm_mesh();
+                let png = render_png(&m, &view, size)?;
+                std::fs::write(&path, png).map_err(|e| format!("{path}: {e}"))?;
+                self.status = format!("Saved picture: {path}");
+            }
             Command::Save { path } => {
                 self.sync();
                 let v = json!({ "cuba": 2, "parts": self.parts, "mates": self.mates });
@@ -1177,6 +1186,115 @@ fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
 }
 
 fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }
+
+fn px800() -> u32 { 800 }
+
+/// Software-rendered picture of a mesh: shaded faces, dark outlines where faces meet, fitted to the frame.
+/// view: iso (default), top, bottom, front, back, right, left.
+pub fn render_png(m: &TriMesh, view: &str, size: u32) -> Result<Vec<u8>, String> {
+    if m.tris.is_empty() { return Err("nothing to render yet".into()); }
+    let out = size.clamp(64, 1024) as usize;
+    let n = out * 2; // 2x supersampling
+    let nz = |v: [f64; 3]| { let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12); [v[0] / l, v[1] / l, v[2] / l] };
+    let cr = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dt = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (yaw, pitch) = (-0.9f64, 0.55f64);
+    let (f, up) = match view.to_ascii_lowercase().as_str() {
+        "top" => ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        "bottom" => ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        "front" => ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        "back" => ([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+        "right" => ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        "left" => ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        "" | "iso" => (nz([-(pitch.cos() * yaw.cos()), -(pitch.cos() * yaw.sin()), -pitch.sin()]), [0.0, 0.0, 1.0]),
+        v => return Err(format!("unknown view {v}: use iso, top, bottom, front, back, right or left")),
+    };
+    let r = nz(cr(f, up));
+    let u = cr(r, f);
+    let light = nz([-f[0] + u[0] * 0.6 - r[0] * 0.4, -f[1] + u[1] * 0.6 - r[1] * 0.4, -f[2] + u[2] * 0.6 - r[2] * 0.4]);
+    let pts: Vec<[f64; 3]> = m.pos.iter().map(|p| { let p = p.map(|x| x as f64); [dt(p, r), dt(p, u), dt(p, f)] }).collect();
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &pts { for k in 0..2 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
+    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-9);
+    let sc = n as f64 * 0.86 / span;
+    let (cx, cy) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
+    let scr: Vec<[f64; 3]> = pts.iter().map(|p| [(p[0] - cx) * sc + n as f64 / 2.0, n as f64 / 2.0 - (p[1] - cy) * sc, p[2]]).collect();
+    let mut depth = vec![f64::MAX; n * n];
+    let mut id = vec![u32::MAX; n * n];
+    let mut col = vec![0f32; n * n];
+    let mut nrm = vec![[0f32; 3]; n * n];
+    for (ti, t) in m.tris.iter().enumerate() {
+        let [a, b, c] = t.map(|i| scr[i as usize]);
+        let [a3, b3, c3] = t.map(|i| m.pos[i as usize].map(|x| x as f64));
+        let mut nn = nz(cr([b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]], [c3[0] - a3[0], c3[1] - a3[1], c3[2] - a3[2]]));
+        if dt(nn, f) > 0.0 { nn = nn.map(|x| -x); }
+        let shade = (0.42 + 0.58 * dt(nn, light).max(0.0)) as f32;
+        let n32 = nn.map(|x| x as f32);
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area.abs() < 1e-12 { continue; }
+        let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as usize;
+        let x1 = (a[0].max(b[0]).max(c[0]).ceil() as usize).min(n - 1);
+        let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as usize;
+        let y1 = (a[1].max(b[1]).max(c[1]).ceil() as usize).min(n - 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
+                let w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 { continue; }
+                let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                let k = y * n + x;
+                if z < depth[k] { depth[k] = z; id[k] = ti as u32; col[k] = shade; nrm[k] = n32; }
+            }
+        }
+    }
+    // Outlines where the surface folds (normals differ by more than ~30°), at silhouettes and at depth jumps.
+    let jump = span * 0.015;
+    let base = [150.0f32, 175.0, 205.0];
+    let bg = [30u8, 34, 42];
+    let mut rgb = vec![0u8; out * out * 3];
+    for oy in 0..out {
+        for ox in 0..out {
+            let mut acc = [0f32; 3];
+            for (sx, sy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (x, y) = (ox * 2 + sx, oy * 2 + sy);
+                let k = y * n + x;
+                let c = if id[k] == u32::MAX { bg.map(|v| v as f32) } else {
+                    let edge = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+                        let (xx, yy) = (x as i64 + dx, y as i64 + dy);
+                        if xx < 0 || yy < 0 || xx >= n as i64 || yy >= n as i64 { return true; }
+                        let j = yy as usize * n + xx as usize;
+                        if id[j] == u32::MAX { return true; }
+                        let (a, b) = (nrm[k], nrm[j]);
+                        a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0.87 || (depth[j] - depth[k]).abs() > jump
+                    });
+                    if edge { [18.0, 21.0, 28.0] } else { base.map(|v| v * col[k]) }
+                };
+                for j in 0..3 { acc[j] += c[j] / 4.0; }
+            }
+            let o = (oy * out + ox) * 3;
+            for j in 0..3 { rgb[o + j] = acc[j].round().clamp(0.0, 255.0) as u8; }
+        }
+    }
+    let mut raw = Vec::with_capacity(out * (out * 3 + 1));
+    for y in 0..out { raw.push(0); raw.extend_from_slice(&rgb[y * out * 3..(y + 1) * out * 3]); }
+    let chunk = |t: &[u8], d: &[u8]| -> Vec<u8> {
+        let mut v = (d.len() as u32).to_be_bytes().to_vec();
+        let mut td = t.to_vec(); td.extend_from_slice(d);
+        v.extend_from_slice(&td);
+        v.extend_from_slice(&crc32(&td).to_be_bytes());
+        v
+    };
+    let mut ih = Vec::new();
+    ih.extend_from_slice(&(out as u32).to_be_bytes()); ih.extend_from_slice(&(out as u32).to_be_bytes());
+    ih.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    png.extend(chunk(b"IHDR", &ih));
+    png.extend(chunk(b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6)));
+    png.extend(chunk(b"IEND", &[]));
+    Ok(png)
+}
 
 fn crc32(d: &[u8]) -> u32 {
     let mut c = !0u32;

@@ -12,7 +12,7 @@ pub struct Geometry { pub gen: u64, pub tris: Vec<f32>, pub lines: Vec<f32> }
 /// Camera for one frame (same model as the CPU `View`).
 #[derive(Clone, Copy)]
 pub struct Cam3 { pub eye: [f32; 3], pub r: [f32; 3], pub u: [f32; 3], pub f: [f32; 3], pub sx: f32, pub sy: f32, pub near: f32, pub far: f32, /// section: keep points with dot(p, n) <= w
-    pub clip: [f32; 4] }
+    pub clip: [f32; 4], pub ortho: bool }
 
 struct Gpu { prog: glow::Program, vao: glow::VertexArray, vbo: glow::Buffer, lvao: glow::VertexArray, lvbo: glow::Buffer, gen: u64, ntri: i32, nline: i32 }
 
@@ -23,12 +23,14 @@ const VS: &str = r#"
 in vec3 a_pos; in vec3 a_nrm; in vec3 a_col;
 uniform vec3 u_eye; uniform vec3 u_r; uniform vec3 u_u; uniform vec3 u_f;
 uniform vec4 u_proj; // sx sy near far
+uniform float u_ortho;
 out vec3 v_nrm; out vec3 v_col; out vec3 v_view; out vec3 v_pos;
 void main() {
     vec3 d = a_pos - u_eye;
     float x = dot(d, u_r); float y = dot(d, u_u); float z = dot(d, u_f);
     float n = u_proj.z; float f = u_proj.w;
-    gl_Position = vec4(x * u_proj.x, y * u_proj.y, z * (f + n) / (f - n) - 2.0 * f * n / (f - n), z);
+    if (u_ortho > 0.5) gl_Position = vec4(x * u_proj.x, y * u_proj.y, 2.0 * (z - n) / (f - n) - 1.0, 1.0);
+    else gl_Position = vec4(x * u_proj.x, y * u_proj.y, z * (f + n) / (f - n) - 2.0 * f * n / (f - n), z);
     v_nrm = a_nrm; v_col = a_col; v_view = -d; v_pos = a_pos;
 }"#;
 
@@ -115,6 +117,7 @@ impl Renderer {
                 gl.uniform_3_f32_slice(u("u_u").as_ref(), &cam.u);
                 gl.uniform_3_f32_slice(u("u_f").as_ref(), &cam.f);
                 gl.uniform_4_f32(u("u_proj").as_ref(), cam.sx, cam.sy, cam.near, cam.far);
+                gl.uniform_1_f32(u("u_ortho").as_ref(), if cam.ortho { 1.0 } else { 0.0 });
                 gl.uniform_3_f32_slice(u("u_light").as_ref(), &light);
                 gl.uniform_4_f32_slice(u("u_clip").as_ref(), &cam.clip);
                 gl.enable(glow::DEPTH_TEST);

@@ -52,7 +52,10 @@ cargo build --profile fast           # while developing: full-speed code, rebuil
 - **Measure**: distance between two clicked points (snaps to corners, shows dx/dy/dz) and face area.
 - **Real-world test**: `examples/interceptor_drone.json` rebuilds a 4-part bayonet-locked drone frame (237 commands: ogive nose, battery rails, trussed arm hub with motor pads, skirt) in about 16 s; every part matches the reference STLs within 0.25 % of volume with identical bounding boxes.
 - **F450 quad frame**: `examples/f450_frame.json` builds a 450 mm X-quad (bottom plate with battery-strap slots, top plate with a 30.5 mm FC pattern, 4 hollow tapered arms with 16/19 mm motor mounts) as a 6-part assembly in about 3.5 s; 238 g in nylon, no interference.
-- **Beginner hints** on every tool; Iso/Top/Front/Right views, fit, orbit/pan, zoom to the mouse.
+- **Command palette** (Ctrl+K): type any command (fillet, export STEP, view top) and press Enter. **Open recent** in the File menu.
+- **Views**: Iso/Top/Front/Right buttons and keys 0/1/3/7, perspective or orthographic (true-scale) with 5, fit, orbit/pan, zoom to the mouse. Beginner hints on every tool.
+- **Pictures for agents**: the `render` command saves a shaded PNG of the design from any view, so an AI agent can look at what it built.
+- **Safe MCP server**: `cuba mcp` only reads and writes files inside the folder it starts in (`--root <folder>` to choose it, `--any-path` to lift the limit).
 - **Viewport** on the GPU (OpenGL 3.3): real depth buffer, 4× anti-aliasing, smooth shading within faces, crisp edges, per-pixel section clipping. Drag files onto the window to open them.
 - The B-rep kernel is SolidCraft's (pure Rust, MIT/Apache), linked as a library: 85 crates, not the full app's 671.
 

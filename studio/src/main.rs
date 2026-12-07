@@ -41,7 +41,7 @@ set_part{index, name, at:[x,y,z] mm, rot:[rx,ry,rz] degrees about X then Y then 
 import_part{path of a .cuba} | add_mate{mate} | edit_mate{index,mate} | delete_mate{index} | interference (overlap volume per pair of parts). \
 Mates (\"mate\"): Planar{a,fa,b,fb,offset,flip} (flat faces touch, gap offset; flip = flush, facing the same way) | Concentric{a,fa,b,fb} (round faces share an axis); \
 a,b = part indices, fa,fb = a point on the face in that part's own coordinates. The solver moves unfixed parts minimally; info reports mates_ok and assembly_dof. \
-export_stl/export_step write every visible part, placed. Units mm, degrees.";
+export_stl/export_step write every visible part, placed. reorder{index,to} moves a step (never above the sketch it uses). render{path, view: iso|top|bottom|front|back|right|left, size px} saves a PNG picture of the model: look at it to check your work. Files can only be read or written inside the folder the server started in. Units mm, degrees.";
 
 pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     let list: Vec<Command> = serde_json::from_value(if cmds.is_array() { cmds } else { json!([cmds]) }).map_err(|e| e.to_string())?;
@@ -64,7 +64,36 @@ pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     Ok(last)
 }
 
-fn mcp() {
+/// Every file path a command list would read or write (save, load, exports, imports, render).
+fn paths_in(cmds: &Value) -> Vec<String> {
+    let mut v = Vec::new();
+    let list: Vec<&Value> = match cmds { Value::Array(a) => a.iter().collect(), o => vec![o] };
+    for c in list {
+        if let Some(p) = c.get("path").and_then(Value::as_str) { v.push(p.to_string()); }
+        if let Some(p) = c.get("feature").and_then(|f| f.get("path")).and_then(Value::as_str) { v.push(p.to_string()); }
+    }
+    v
+}
+
+/// Is `p` inside `root`? Resolved lexically (relative paths are taken from the root, ".." is followed).
+fn inside(root: &std::path::Path, p: &str) -> bool {
+    use std::path::Component;
+    let pb = std::path::Path::new(p);
+    let abs = if pb.is_absolute() { pb.to_path_buf() } else { root.join(pb) };
+    let mut out = std::path::PathBuf::new();
+    for c in abs.components() { match c { Component::ParentDir => { out.pop(); } Component::CurDir => {} c => out.push(c) } }
+    let (a, b) = (out.to_string_lossy().to_lowercase().replace('\\', "/"), root.to_string_lossy().to_lowercase().replace('\\', "/"));
+    let b = b.trim_end_matches('/');
+    a == b || a.starts_with(&format!("{b}/"))
+}
+
+fn mcp(args: &[String]) {
+    // Agents may only touch files under the folder the server runs in (or --root DIR); --any-path lifts this.
+    let any = args.iter().any(|a| a == "--any-path");
+    let root = args.iter().position(|a| a == "--root").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+    let root = std::fs::canonicalize(&root).map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())).unwrap_or(root);
+    if !any { let _ = std::env::set_current_dir(&root); }
     let mut doc = Doc::new();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
@@ -76,7 +105,9 @@ fn mcp() {
             "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "cuba", "version": env!("CARGO_PKG_VERSION")}}),
             "tools/list" => json!({"tools": [{"name": "cuba", "description": TOOL_DOC, "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}}, "required": ["commands"]}}]}),
             "tools/call" => {
-                let r = run_all(&mut doc, req["params"]["arguments"]["commands"].clone());
+                let cmds = req["params"]["arguments"]["commands"].clone();
+                let bad: Vec<String> = if any { vec![] } else { paths_in(&cmds).into_iter().filter(|p| !inside(&root, p)).collect() };
+                let r = if bad.is_empty() { run_all(&mut doc, cmds) } else { Err(format!("refused: {} is outside the working folder {} (start the server with --root <folder> or --any-path)", bad.join(", "), root.display())) };
                 let (text, err) = match r { Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false), Err(e) => (e, true) };
                 json!({"content": [{"type": "text", "text": text}], "isError": err})
             }
@@ -99,7 +130,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("mcp" | "run" | "agent-guide" | "--agent-guide" | "--version" | "-V" | "--help" | "-h")) { attach_console(); }
     match args.first().map(String::as_str) {
-        Some("mcp") => mcp(),
+        Some("mcp") => mcp(&args[1..]),
         Some("run") => {
             let src = args.get(1).map(|a| std::fs::read_to_string(a).unwrap_or_else(|_| a.clone())).unwrap_or_default();
             let mut doc = Doc::new();
@@ -110,7 +141,7 @@ fn main() {
         }
         Some("agent-guide" | "--agent-guide") => print!("{}", include_str!("../AGENT_GUIDE.md")),
         Some("--version" | "-V") => println!("cuba {}", env!("CARGO_PKG_VERSION")),
-        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp | agent-guide | --version\n\n{TOOL_DOC}"),
+        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp [--root DIR | --any-path] | agent-guide | --version\n\n{TOOL_DOC}"),
         _ => {
             #[cfg(feature = "gui")]
             if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba: {e}"); std::process::exit(1); }

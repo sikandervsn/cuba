@@ -14,6 +14,7 @@ Print this guide with `cuba agent-guide`. Units: **mm** and **degrees**.
 | Open in the GUI | `cuba design.json` or `cuba part.cuba` (also `.stl .3mf .step .igs`) |
 
 The MCP server exposes one tool, `cuba`, taking `{"commands": [...]}`. The document persists between calls in one session.
+File paths (`save`, `load`, exports, `render`, `import_part`) must stay inside the folder the server was started in; anything outside is refused. Start it with `cuba mcp --root <folder>` to choose that folder, or `cuba mcp --any-path` to allow any path.
 
 ## 2. Fastest way to work
 
@@ -44,6 +45,7 @@ The MCP server exposes one tool, `cuba`, taking `{"commands": [...]}`. The docum
 `add{feature}` · `edit{index,feature}` · `delete{index}` · `suppress{index,off}` · `reorder{index,to}` (move a step; refused if it would come before the sketch it uses) · `undo` · `redo` · `new`
 `material{name}`: steel, stainless, aluminum, titanium, copper, pla, petg, abs, nylon
 `save{path}` (.cuba) · `load{path}` · `export_stl{path}` · `export_step{path}` · `export3mf{path}` · `export_drawing{path}` (A4 SVG, 4 views, dimensions)
+`render{path, view, size}`: PNG picture of the design, so you can look at what you built. `view`: iso (default), top, bottom, front, back, left, right; `size` 64–1024 px (default 800)
 `info` · `interference`
 Parts: `add_part{name}` · `select_part{index}` · `set_part{index,name,at,rot,fixed,hidden}` · `copy_part{index}` · `delete_part{index}` · `import_part{path}`
 Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offset,flip}`, `Concentric{a,fa,b,fb}` (fa/fb = a point on the face, part coordinates).

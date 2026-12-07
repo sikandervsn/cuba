@@ -151,7 +151,7 @@ fn theme() -> egui::Visuals {
     v
 }
 
-struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3] }
+struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3], ortho: bool }
 
 struct App {
     logo: Option<egui::TextureHandle>,
@@ -196,6 +196,9 @@ struct App {
     autosave: (std::time::Instant, u64),
     recover: Option<std::path::PathBuf>,
     show_mass: bool,
+    /// Command palette (Ctrl+K): open, query text, highlighted row.
+    palette: Option<(String, usize)>,
+    recent: Vec<String>,
     interf: Option<Value>,
 }
 
@@ -207,7 +210,8 @@ fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * 
 fn norm(a: V3) -> V3 { let l = dot(a, a).sqrt().max(1e-12); [a[0] / l, a[1] / l, a[2] / l] }
 fn f3(a: [f64; 3]) -> V3 { [a[0] as f32, a[1] as f32, a[2] as f32] }
 
-struct View { eye: V3, r: V3, u: V3, f: V3, focal: f32, c: Pos2 }
+/// ortho: pixels per mm when the view is orthographic (parallel lines stay parallel), else 0.
+struct View { eye: V3, r: V3, u: V3, f: V3, focal: f32, c: Pos2, ortho: f32 }
 
 impl View {
     fn new(cam: &Cam, rect: Rect) -> View {
@@ -216,14 +220,29 @@ impl View {
         let f = norm(sub(cam.target, eye));
         let up = if cp.abs() < 1e-3 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
         let r = norm(cross(f, up));
-        View { eye, r, u: cross(r, f), f, focal: rect.height() / (2.0 * 0.4f32.tan()), c: rect.center() }
+        let focal = rect.height() / (2.0 * 0.4f32.tan());
+        if cam.ortho {
+            // Same scale as perspective at the target, camera pulled far back so nothing is clipped.
+            let back = cam.dist + 20000.0;
+            let eye = [cam.target[0] - f[0] * back, cam.target[1] - f[1] * back, cam.target[2] - f[2] * back];
+            return View { eye, r, u: cross(r, f), f, focal, c: rect.center(), ortho: focal / cam.dist };
+        }
+        View { eye, r, u: cross(r, f), f, focal, c: rect.center(), ortho: 0.0 }
+    }
+    /// Where the pick ray for a screen point starts (the eye, or a point on the eye plane in orthographic view).
+    fn org(&self, s: Pos2) -> V3 {
+        if self.ortho <= 0.0 { return self.eye; }
+        let (sx, sy) = ((s.x - self.c.x) / self.ortho, (s.y - self.c.y) / self.ortho);
+        [self.eye[0] + self.r[0] * sx - self.u[0] * sy, self.eye[1] + self.r[1] * sx - self.u[1] * sy, self.eye[2] + self.r[2] * sx - self.u[2] * sy]
     }
     fn project(&self, p: V3) -> Option<(Pos2, f32)> {
         let d = sub(p, self.eye);
         let z = dot(d, self.f);
+        if self.ortho > 0.0 { return (z > 1e-3).then(|| (Pos2::new(self.c.x + dot(d, self.r) * self.ortho, self.c.y - dot(d, self.u) * self.ortho), z)); }
         (z > 1e-3).then(|| (Pos2::new(self.c.x + dot(d, self.r) / z * self.focal, self.c.y - dot(d, self.u) / z * self.focal), z))
     }
     fn ray(&self, s: Pos2) -> V3 {
+        if self.ortho > 0.0 { return self.f; }
         let (sx, sy) = ((s.x - self.c.x) / self.focal, (s.y - self.c.y) / self.focal);
         norm([self.f[0] + self.r[0] * sx - self.u[0] * sy, self.f[1] + self.r[1] * sx - self.u[1] * sy, self.f[2] + self.r[2] * sx - self.u[2] * sy])
     }
@@ -233,11 +252,12 @@ impl View {
         let (o, x, y) = ([p.origin.x as f32, p.origin.y as f32, p.origin.z as f32], [p.x.x as f32, p.x.y as f32, p.x.z as f32], [p.y.x as f32, p.y.y as f32, p.y.z as f32]);
         let n = cross(x, y);
         let d = self.ray(s);
+        let e = self.org(s);
         let dn = dot(d, n);
         if dn.abs() < 1e-6 { return None; }
-        let t = dot(sub(o, self.eye), n) / dn;
+        let t = dot(sub(o, e), n) / dn;
         if t <= 0.0 { return None; }
-        let h = sub([self.eye[0] + d[0] * t, self.eye[1] + d[1] * t, self.eye[2] + d[2] * t], o);
+        let h = sub([e[0] + d[0] * t, e[1] + d[1] * t, e[2] + d[2] * t], o);
         Some([dot(h, x) as f64, dot(h, y) as f64])
     }
 }
@@ -340,6 +360,27 @@ pub fn calc(src: &str) -> Option<f64> {
     p.ws();
     (p.i == p.s.len() && v.is_finite()).then_some(v)
 }
+
+fn recent_path() -> Option<std::path::PathBuf> { autosave_path().map(|p| p.with_file_name("recent.txt")) }
+fn load_recent() -> Vec<String> {
+    recent_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(String::from).take(8).collect()).unwrap_or_default()
+}
+
+/// Everything the command palette (Ctrl+K) can run: name, shortcut, what it does.
+const ACTIONS: [(&str, &str, &str); 36] = [
+    ("New design", "", "Start an empty design"), ("Open…", "", "Open a design, script, STL, 3MF, STEP or IGES"), ("Save", "Ctrl+S", "Save the design"), ("Save as…", "", "Save under a new name"),
+    ("Undo", "Ctrl+Z", "Undo the last change"), ("Redo", "Ctrl+Y", "Redo"),
+    ("Line", "L", "Sketch lines and arcs"), ("Rectangle", "R", "Sketch a rectangle"), ("Circle", "C", "Sketch a circle"), ("Polygon", "P", "Sketch a regular polygon"),
+    ("Slot", "", "Sketch a slot"), ("Spline", "", "Sketch a smooth curve"), ("Trim", "T", "Trim sketch curves"), ("Constrain", "D", "Select sketch items to constrain"),
+    ("Sketch on face", "", "Click a flat face to sketch on it"), ("Finish sketch", "Esc", "Close the sketch"),
+    ("Extrude", "E", "Pull the last sketch into a solid"), ("Revolve", "", "Spin the last sketch into a solid"),
+    ("Box", "", "Add a box"), ("Cylinder", "", "Add a cylinder"), ("Hole", "H", "Click a face to drill a hole"),
+    ("Fillet", "F", "Round edges"), ("Chamfer", "", "Bevel edges"), ("Push/pull", "Q", "Move faces in or out"),
+    ("Measure", "M", "Distance between points, face area"), ("Mass properties", "", "Volume, area, mass, centre of mass"),
+    ("View iso", "0", "Look from the corner"), ("View front", "1", "Look from the front"), ("View right", "3", "Look from the right"), ("View top", "7", "Look from above"),
+    ("Fit view", "F key: double-click", "Fit everything in view"), ("Orthographic / perspective", "5", "Toggle true-scale view"),
+    ("Export STEP", "", "For other CAD"), ("Export STL", "", "For 3D printing"), ("Export 3MF", "", "For slicers, keeps parts"), ("Export drawing", "", "A4 SVG with four views"),
+];
 
 fn autosave_path() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Cuba").join("autosave.cuba"))
@@ -511,10 +552,10 @@ impl App {
         App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
-            doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
+            doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(),
         }
     }
 
@@ -901,6 +942,15 @@ impl App {
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
                 if ui.button("🗋  New").clicked() { self.exec(Command::New); self.selected = None; self.path = None; ui.close(); }
                 if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).add_filter("Cuba design or script", &["cuba", "json"]).add_filter("Mesh (STL, 3MF)", &["stl", "3mf"]).add_filter("CAD (STEP, IGES)", &["step", "stp", "igs", "iges"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p, ui.ctx()); } ui.close(); }
+                if !self.recent.is_empty() {
+                    ui.menu_button("🕘  Open recent", |ui| {
+                        for p in self.recent.clone() {
+                            let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p.clone());
+                            if ui.button(name).on_hover_text(&p).clicked() { self.open(p, ui.ctx()); ui.close(); }
+                        }
+                    });
+                }
+                if ui.button("⌘  Command palette").on_hover_text("Ctrl+K").clicked() { self.palette = Some((String::new(), 0)); ui.close(); }
                 if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.save(false); ui.close(); }
                 if ui.button("💾  Save as…").clicked() { self.save(true); ui.close(); }
                 ui.separator();
@@ -960,6 +1010,7 @@ impl App {
     /// big designs take a while to build and the window stays responsive meanwhile.
     fn open(&mut self, p: String, ctx: &egui::Context) {
         if self.loading.is_some() { return; }
+        self.remember(&p);
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
         let path = p.clone();
@@ -1018,7 +1069,7 @@ impl App {
 
     fn save(&mut self, ask: bool) {
         let p = if ask || self.path.is_none() { self.file_dialog(true, "cuba", "Cuba design") } else { self.path.clone() };
-        if let Some(p) = p { self.exec(Command::Save { path: p.clone() }); self.path = Some(p); }
+        if let Some(p) = p { self.exec(Command::Save { path: p.clone() }); self.remember(&p); self.path = Some(p); }
     }
 
     /// Section view: hide everything past a plane across X, Y or Z; cut faces show red inside.
@@ -1371,9 +1422,9 @@ impl App {
                 let t = mm.tris[ti];
                 let [a, b, c] = t.map(|i| pos[i as usize]);
                 let n = norm(cross(sub(b, a), sub(c, a)));
-                let d = v.ray(h);
-                let s = dot(sub(a, v.eye), n) / dot(d, n);
-                let hit = [(v.eye[0] + d[0] * s) as f64, (v.eye[1] + d[1] * s) as f64, (v.eye[2] + d[2] * s) as f64];
+                let d = v.ray(h); let eye = v.org(h);
+                let s = dot(sub(a, eye), n) / dot(d, n);
+                let hit = [(eye[0] + d[0] * s) as f64, (eye[1] + d[1] * s) as f64, (eye[2] + d[2] * s) as f64];
                 let local = unapply(&self.doc.parts[pi].matrix(), hit).map(|x| (x * 1e4).round() / 1e4);
                 match (self.tool, self.mate_a) {
                     (Tool::Mate(_), None) => self.mate_a = Some((pi, local)),
@@ -1429,9 +1480,9 @@ impl App {
                 // Keep the point under the mouse (on the plane through the target) fixed on screen.
                 if let Some(h) = resp.hover_pos() {
                     let v = View::new(&self.cam, rect);
-                    let d = v.ray(h);
-                    let t = self.cam.dist / dot(d, v.f).max(1e-3);
-                    let q = [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t, v.eye[2] + d[2] * t];
+                    let d = v.ray(h); let eye = v.org(h);
+                    let t = if v.ortho > 0.0 { self.cam.dist + 20000.0 } else { self.cam.dist / dot(d, v.f).max(1e-3) };
+                    let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
                     for i in 0..3 { self.cam.target[i] = q[i] + (self.cam.target[i] - q[i]) * k; }
                 }
                 self.cam.dist = nd;
@@ -1517,7 +1568,11 @@ impl App {
         }
         if rebuild { self.geo = std::sync::Arc::new(crate::gl3d::Geometry { gen: key, tris: gt, lines: gl_lines }); }
         let clip = match sec { Some((k, o, flip)) => { let s = if flip { -1.0 } else { 1.0 }; let mut n = [0.0f32; 4]; n[k] = s; n[3] = s * o; n } None => [0.0, 0.0, 0.0, 1e30] };
-        let cam3 = crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip };
+        let cam3 = if v.ortho > 0.0 {
+            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.ortho / (rect.width() / 2.0), sy: v.ortho / (rect.height() / 2.0), near: 1.0, far: self.cam.dist * 40.0 + 42000.0, clip, ortho: true }
+        } else {
+            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip, ortho: false }
+        };
         p.add(Shape::Callback(self.r3d.callback(rect, self.geo.clone(), cam3, light)));
         if assy { self.asm_view(&p, &v, &zb, &owner, &resp, hover, rect); }
         let m = &self.doc.mesh;
@@ -1587,18 +1642,18 @@ impl App {
                             } else if self.tool == Tool::PickFaces {
                                 let [a, b, c] = m.tris[ti].map(|i| m.pos[i as usize]);
                                 let n = norm(cross(sub(b, a), sub(c, a)));
-                                let d = v.ray(h);
-                                let s = dot(sub(a, v.eye), n) / dot(d, n);
+                                let d = v.ray(h); let eye = v.org(h);
+                                let s = dot(sub(a, eye), n) / dot(d, n);
                                 let _ = face;
-                                self.picked.push([(v.eye[0] + d[0] * s) as f64, (v.eye[1] + d[1] * s) as f64, (v.eye[2] + d[2] * s) as f64].map(|x| (x * 1e3).round() / 1e3));
+                                self.picked.push([(eye[0] + d[0] * s) as f64, (eye[1] + d[1] * s) as f64, (eye[2] + d[2] * s) as f64].map(|x| (x * 1e3).round() / 1e3));
                             } else {
                                 // Hole: hit point on the face, drilled against the face normal's main axis.
                                 let t = m.tris[ti];
                                 let [a, b, c] = t.map(|i| m.pos[i as usize]);
                                 let n = norm(cross(sub(b, a), sub(c, a)));
-                                let d = v.ray(h);
-                                let t = dot(sub(a, v.eye), n) / dot(d, n);
-                                let hit = [(v.eye[0] + d[0] * t) as f64, (v.eye[1] + d[1] * t) as f64, (v.eye[2] + d[2] * t) as f64];
+                                let d = v.ray(h); let eye = v.org(h);
+                                let t = dot(sub(a, eye), n) / dot(d, n);
+                                let hit = [(eye[0] + d[0] * t) as f64, (eye[1] + d[1] * t) as f64, (eye[2] + d[2] * t) as f64];
                                 let ax = if n[0].abs() > n[1].abs() && n[0].abs() > n[2].abs() { Axis::X } else if n[1].abs() > n[2].abs() { Axis::Y } else { Axis::Z };
                                 let sgn = match ax { Axis::X => n[0], Axis::Y => n[1], Axis::Z => n[2] };
                                 let hit = hit.map(|x| (x * 10.0).round() / 10.0);
@@ -1627,9 +1682,9 @@ impl App {
                     let t = m.tris[ti];
                     let [a, b, c] = t.map(|i| m.pos[i as usize]);
                     let n = norm(cross(sub(b, a), sub(c, a)));
-                    let d = v.ray(h);
-                    let s = dot(sub(a, v.eye), n) / dot(d, n);
-                    let mut hit = [v.eye[0] + d[0] * s, v.eye[1] + d[1] * s, v.eye[2] + d[2] * s];
+                    let d = v.ray(h); let eye = v.org(h);
+                    let s = dot(sub(a, eye), n) / dot(d, n);
+                    let mut hit = [eye[0] + d[0] * s, eye[1] + d[1] * s, eye[2] + d[2] * s];
                     for q in [a, b, c] { if v.project(q).is_some_and(|(sp, _)| (sp - h).length() < 10.0) { hit = q; } }
                     let face = m.tri_face.get(ti).copied();
                     let area: f32 = m.tris.iter().zip(&m.tri_face).filter(|(_, f)| Some(**f) == face).map(|(t, _)| { let [a, b, c] = t.map(|i| m.pos[i as usize]); let x = cross(sub(b, a), sub(c, a)); dot(x, x).sqrt() / 2.0 }).sum();
@@ -1785,6 +1840,8 @@ impl App {
         b("Front", Vec2::new(-120.0, 36.0), -std::f32::consts::FRAC_PI_2, 0.0);
         b("Right", Vec2::new(-62.0, 36.0), 0.0, 0.0);
         if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 62.0), Vec2::new(112.0, 22.0)), egui::Button::new("Fit view").small()).clicked() { self.fit(); }
+        let o = self.cam.ortho;
+        if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 88.0), Vec2::new(112.0, 22.0)), egui::Button::new(if o { "▣ Orthographic" } else { "◩ Perspective" }).small().selected(o)).on_hover_text("Switch between perspective and orthographic (true-scale) view (5)").clicked() { self.cam.ortho = !o; }
 
         if self.beginner {
             let hint = match self.tool {
@@ -1810,6 +1867,80 @@ impl App {
 }
 
 impl App {
+    fn remember(&mut self, p: &str) {
+        if p.ends_with("autosave.restore.cuba") { return; }
+        let abs = std::fs::canonicalize(p).map(|x| x.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(p.to_string());
+        self.recent.retain(|r| !r.eq_ignore_ascii_case(&abs));
+        self.recent.insert(0, abs);
+        self.recent.truncate(8);
+        if let Some(f) = recent_path() { if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(f, self.recent.join("\n")); }
+    }
+
+    fn view(&mut self, yaw: f32, pitch: f32) { self.cam.yaw = yaw; self.cam.pitch = pitch; self.fit(); }
+
+    fn act(&mut self, name: &str, ctx: &egui::Context) {
+        use std::f32::consts::FRAC_PI_2;
+        let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.tool = t; };
+        match name {
+            "New design" => { self.exec(Command::New); self.selected = None; self.path = None; }
+            "Open…" => { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).pick_file() { self.open(p.to_string_lossy().into_owned(), ctx); } }
+            "Save" => self.save(false), "Save as…" => self.save(true),
+            "Undo" => self.exec(Command::Undo), "Redo" => self.exec(Command::Redo),
+            "Line" => sk(self, Tool::Line), "Rectangle" => sk(self, Tool::Rect), "Circle" => sk(self, Tool::Circle), "Polygon" => sk(self, Tool::Polygon),
+            "Slot" => sk(self, Tool::Slot), "Spline" => sk(self, Tool::Spline), "Trim" => sk(self, Tool::Trim), "Constrain" => { sk(self, Tool::SkSelect); self.sk_solve(); }
+            "Sketch on face" => sk(self, Tool::SketchFace),
+            "Finish sketch" => { self.finish_sketch(); self.tool = Tool::Select; }
+            "Extrude" => self.extrude(),
+            "Revolve" => { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Revolve { sketch: k, axis_x: false, angle_deg: 360.0, op: Op::Join }); } }
+            "Box" => self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], rot: [0.0; 3], op: Op::Join }),
+            "Cylinder" => self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, dir: None, radius: 10.0, height: 30.0, op: Op::Join }),
+            "Hole" => { self.set_rib(Rib::Solid); self.tool = Tool::Hole; }
+            "Fillet" => { self.set_rib(Rib::Modify); self.tool = Tool::PickEdges(true); self.picked.clear(); }
+            "Chamfer" => { self.set_rib(Rib::Modify); self.tool = Tool::PickEdges(false); self.picked.clear(); }
+            "Push/pull" => { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 1; self.picked.clear(); }
+            "Measure" => { self.set_rib(Rib::Inspect); self.tool = Tool::Measure; self.meas.clear(); }
+            "Mass properties" => self.show_mass = true,
+            "View iso" => self.view(-0.9, 0.55), "View front" => self.view(-FRAC_PI_2, 0.0), "View right" => self.view(0.0, 0.0), "View top" => self.view(-FRAC_PI_2, 1.5499),
+            "Fit view" => self.fit(), "Orthographic / perspective" => self.cam.ortho = !self.cam.ortho,
+            "Export STEP" => { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } }
+            "Export STL" => { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } }
+            "Export 3MF" => { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } }
+            "Export drawing" => { if let Some(p) = self.file_dialog(true, "svg", "SVG drawing") { self.exec(Command::ExportDrawing { path: p }); } }
+            _ => {}
+        }
+    }
+
+    /// Ctrl+K: type part of a command name, Enter runs the highlighted one.
+    fn palette_ui(&mut self, ctx: &egui::Context) {
+        let Some((mut q, mut sel)) = self.palette.take() else { return };
+        let ql = q.to_lowercase();
+        let hits: Vec<&(&str, &str, &str)> = ACTIONS.iter().filter(|(n, _, h)| ql.split_whitespace().all(|w| n.to_lowercase().contains(w) || h.to_lowercase().contains(w))).collect();
+        sel = sel.min(hits.len().saturating_sub(1));
+        let (mut run, mut close) = (None, false);
+        ctx.input(|i| {
+            if i.key_pressed(egui::Key::ArrowDown) { sel = (sel + 1).min(hits.len().saturating_sub(1)); }
+            if i.key_pressed(egui::Key::ArrowUp) { sel = sel.saturating_sub(1); }
+            if i.key_pressed(egui::Key::Enter) { run = hits.get(sel).map(|h| h.0); }
+            if i.key_pressed(egui::Key::Escape) { close = true; }
+        });
+        egui::Window::new("palette").title_bar(false).resizable(false).fixed_size([440.0, 0.0]).anchor(egui::Align2::CENTER_TOP, [0.0, 90.0]).show(ctx, |ui| {
+            let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Type a command: extrude, fillet, top view, export…").desired_width(f32::INFINITY));
+            te.request_focus();
+            ui.add_space(4.0);
+            for (k, (n, key, h)) in hits.iter().take(10).enumerate() {
+                let r = ui.horizontal(|ui| {
+                    let t = ui.selectable_label(k == sel, RichText::new(*n).strong());
+                    ui.label(RichText::new(*h).size(12.0).color(Color32::from_gray(150)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if !key.is_empty() { ui.label(RichText::new(*key).size(11.5).color(Color32::from_gray(130))); } });
+                    t
+                }).inner;
+                if r.clicked() { run = Some(n); }
+            }
+            if hits.is_empty() { ui.weak("No command matches."); }
+        });
+        if let Some(n) = run { self.act(n, ctx); } else if !close { self.palette = Some((q, sel)); }
+    }
+
     /// Every minute, write the design to the autosave file if it changed (removed on a clean exit).
     fn autosave_tick(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_secs(30));
@@ -1876,10 +2007,13 @@ impl eframe::App for App {
         self.autosave_tick(ui.ctx());
         self.recovery_dialog(ui.ctx());
         if self.show_mass { self.mass_window(ui.ctx()); }
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) { self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) }; }
+        let palette_open = self.palette.is_some();
+        self.palette_ui(&ui.ctx().clone());
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.open(f.to_string_lossy().into_owned(), &ui.ctx().clone()); }
-        let typing = ui.ctx().egui_wants_keyboard_input();
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let typing = ui.ctx().egui_wants_keyboard_input() || palette_open;
+        if !palette_open && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
             else if !self.sel.is_empty() { self.sel.clear(); }
             else { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
@@ -1908,6 +2042,8 @@ impl eframe::App for App {
             if key(egui::Key::Q) { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 1; self.picked.clear(); }
             if key(egui::Key::H) { self.set_rib(Rib::Solid); self.tool = Tool::Hole; }
             if key(egui::Key::M) { self.set_rib(Rib::Inspect); self.tool = Tool::Measure; self.meas.clear(); }
+            let ctx = ui.ctx().clone();
+            for (k, n) in [(egui::Key::Num0, "View iso"), (egui::Key::Num1, "View front"), (egui::Key::Num3, "View right"), (egui::Key::Num7, "View top"), (egui::Key::Num5, "Orthographic / perspective")] { if key(k) { self.act(n, &ctx); } }
         }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(false); }
         egui::Panel::top("top").frame(egui::Frame::new().fill(Color32::from_rgb(33, 36, 43)).inner_margin(egui::Margin::symmetric(8, 6))).show(ui, |ui| self.top_bar(ui));
