@@ -91,7 +91,7 @@ Imported STL/3MF meshes open instantly as mesh bodies; the first feature that ed
  {"cmd":"info"}]
 ```
 
-Bigger worked examples ship with Cuba: `examples/f450_frame.json` (6-part quadcopter frame, ~3 s) and `examples/interceptor_drone.json` (4-part drone, 237 commands, ~17 s).
+Bigger worked examples ship with Cuba: `examples/robot_arm.json` (six-axis robot arm, 6 parts, 79 commands, ~4.3 s), `examples/f450_frame.json` (6-part quadcopter frame, ~3 s) and `examples/interceptor_drone.json` (4-part drone, 237 commands, ~17 s).
 
 ## 7. Common errors
 
