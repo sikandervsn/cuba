@@ -10,6 +10,7 @@ const files = {
   "/": [path.join(__dirname, "record.html"), "text/html; charset=utf-8"],
   "/robot_arm.bin": [path.join(root, "website", "assets", "robot_arm.bin"), "application/octet-stream"],
   "/cuba.svg": [path.join(root, "website", "assets", "cuba.svg"), "image/svg+xml"],
+  "/timing.json": [path.join(root, "promo", "voice", "timing.json"), "application/json"],
 };
 
 http.createServer((req, res) => {

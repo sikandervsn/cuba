@@ -3,11 +3,19 @@
 The hook: **a six-part robot arm built in 4.3 seconds, in a 26 MB CAD app, and an AI agent can drive every command.**
 Lead with the clip, never with a feature list. Every number below is measured; don't round them up.
 
-Assets (19 s, 60 fps, with a generated soundtrack): `promo/cuba-square.mp4` (1080×1080: LinkedIn, Instagram, Reddit)
-and `promo/cuba-wide.mp4` (1920×1080: X, YouTube). To regenerate: run `node scripts/promo/server.js`, open
-`http://localhost:8140/?w=1080&h=1080&rec=1` (or `w=1920`) and click; it saves the raw recording to `promo/`. Then
-re-encode it so platforms read the duration and the file is small:
-`ffmpeg -i promo/cuba-robot-arm-1080x1080.mp4 -c:v libx264 -pix_fmt yuv420p -preset slow -crf 20 -r 60 -c:a aac -b:a 160k -movflags +faststart promo/cuba-square.mp4`
+Assets (37 s, 60 fps, female voice-over): `promo/cuba-square-voice.mp4` (1080×1080: LinkedIn, Instagram, Reddit)
+and `promo/cuba-wide-voice.mp4` (1920×1080: X, YouTube). The script is `scripts/promo/voice.json`; each caption
+shows while its line is spoken.
+
+To remake them (needs ffmpeg):
+1. Voice lines: either the Windows draft voice, or ElevenLabs. For ElevenLabs, generate each line of
+   `scripts/promo/voice.json` separately with the same voice and save it as `promo/voice/<id>.mp3`
+   (`intro.mp3`, `build.mp3`, `time.mp3`, `size.mp3`, `agents.mp3`, `rust.mp3`, `end.mp3`). An `.mp3` wins over the draft.
+2. `node scripts/promo/voiceover.js timing` trims the lines and times the captions to them.
+3. `node scripts/promo/server.js`, open `http://localhost:8140/?w=1080&h=1080&rec=1&voice=1` (and `w=1920`), click.
+4. `node scripts/promo/voiceover.js mix promo/cuba-robot-arm-1080x1080-voice.mp4 promo/cuba-square-voice.mp4` (same for 1920x1080).
+
+Without `&voice=1` the recorder makes the 19 s version with generated music instead.
 
 Site: https://cubacad.pages.dev. Repo: https://github.com/sikandervsn/cuba
 

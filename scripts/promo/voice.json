@@ -1,0 +1,17 @@
+{
+  "note": "Voice-over lines and the caption shown while each is spoken. Every claim is measured or in the README.",
+  "lines": [
+    { "id": "intro", "say": "Introducing Cuba.", "caption": null },
+    { "id": "build", "say": "Extremely light, superfast parametric CAD. Here it builds a six-part robot arm, in real time.",
+      "caption": ["Building a six-part robot arm.", "Real build time, measured."] },
+    { "id": "time", "say": "Four point three seconds. Sixty-four features. Seventy-nine commands.",
+      "caption": ["4.3 seconds.", "6 parts, 64 features, 79 commands."] },
+    { "id": "size", "say": "The whole app is a twenty-six megabyte download. It opens in under a second, and works offline.",
+      "caption": ["26 MB download.", "Opens in under a second. Works offline."] },
+    { "id": "agents", "say": "Cuba is agent first. Every action is a command, so AI agents can design parts over MCP, and you still get a full visual editor.",
+      "caption": ["Agent first, with a full GUI.", "AI agents design parts over MCP. You edit every step."] },
+    { "id": "rust", "say": "It's built in Rust, and runs on everyday laptops. No account, no admin rights.",
+      "caption": ["Built in Rust.", "Runs on everyday laptops. No account, no admin rights."] },
+    { "id": "end", "say": "Cuba. Free for personal and commercial use. Get it at cubacad dot pages dot dev.", "caption": null }
+  ]
+}

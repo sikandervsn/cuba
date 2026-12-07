@@ -132,8 +132,11 @@
   await document.fonts.load('800 80px Archivo'); await document.fonts.load('500 40px Archivo'); await document.fonts.load('700 40px "JetBrains Mono"');
   var logo = new Image(); logo.src = '/cuba.svg'; await logo.decode();
 
+  // ?voice=1 takes the timeline from the voice-over (promo/voice/timing.json, made by voiceover.js)
+  // and records no music; the voice is mixed in afterwards.
+  var VOICE = q.get('voice') === '1';
   var B = 1200;                      // the build starts here (ms into the clip)
-  var DUR = 19000;
+  var DUR = 19000, ENDCARD = 15800;  // clip length, and when the end card comes in
   // Caption beats: [from, to, big line, small line]
   var BEATS = [
     [B, B + END + 700, 'Building a six-part robot arm.', 'Real build time, measured.'],
@@ -141,6 +144,10 @@
     [9600, 12700, '26 MB download.', 'Opens in under a second. Works offline.'],
     [12700, 15800, 'AI agents drive every command.', 'JSON commands and an MCP server.'],
   ];
+  if (VOICE) {
+    var tm = await (await fetch('/timing.json')).json();
+    B = tm.build; DUR = tm.duration; ENDCARD = tm.endcard; BEATS = tm.beats;
+  }
 
   function wrap(text, maxW) {
     var words = text.split(' '), lines = [], line = '';
@@ -167,7 +174,7 @@
   function partList(t) {
     if (!wide || t < B) return;
     var bt = t - B, x = 96, y = 700;
-    ctx.globalAlpha = fadeIn(t, B, 15800);
+    ctx.globalAlpha = fadeIn(t, B, ENDCARD);
     ctx.font = '500 26px ' + MONO;
     for (var i = 0; i < 6; i++) {
       var done = bt >= T[i + 1], now = bt >= T[i] && !done;
@@ -185,10 +192,10 @@
     ctx.fillStyle = INK; ctx.font = '800 ' + (s * 0.72) + 'px ' + SANS; ctx.fillText('Cuba', lx + s + 16, ly + s * 0.76);
     ctx.globalAlpha = 1;
     // build clock, bottom
-    if (t >= B && t < 15800) {
+    if (t >= B && t < ENDCARD) {
       var bt = Math.min(t - B, END), fin = t - B >= END;
       var cx = wide ? 96 : 72, cy = wide ? OH - 96 : OH - 64;
-      ctx.globalAlpha = fadeIn(t, B, 15800);
+      ctx.globalAlpha = fadeIn(t, B, ENDCARD);
       ctx.font = '700 ' + (wide ? 64 : 56) + 'px ' + MONO; ctx.fillStyle = fin ? OK : CYAN;
       ctx.fillText((bt / 1000).toFixed(2) + ' s', cx, cy);
       ctx.font = '500 ' + (wide ? 26 : 24) + 'px ' + MONO; ctx.fillStyle = MUTED;
@@ -207,7 +214,7 @@
   }
 
   function endCard(t) {
-    var a = clamp((t - 15800) / 400); if (a <= 0) return;
+    var a = clamp((t - ENDCARD) / 400); if (a <= 0) return;
     ctx.globalAlpha = a * 0.82; ctx.fillStyle = '#050a16'; ctx.fillRect(0, 0, OW, OH); ctx.globalAlpha = a;
     var s = wide ? 120 : 120; ctx.drawImage(logo, OW / 2 - s / 2, OH / 2 - 230, s, s);
     ctx.textAlign = 'center';
@@ -314,7 +321,7 @@
   // ---- Play or record -----------------------------------------------------------------------
   var start = null;
   function loop(n) {
-    if (start === null) { start = n; score(ac.currentTime + 0.02); }
+    if (start === null) { start = n; if (!VOICE) score(ac.currentTime + 0.02); }
     var t = n - start;
     frame(Math.min(t, DUR));
     if (t < DUR) requestAnimationFrame(loop); else done();
@@ -331,13 +338,15 @@
   await new Promise(function (r) { addEventListener('pointerdown', r, { once: true }); });
   await ac.resume();
   if (REC) {
-    var type = MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.640028,mp4a.40.2') ? 'video/mp4;codecs=avc1.640028,mp4a.40.2' : 'video/mp4';
-    var stream = new MediaStream([out.captureStream(60).getVideoTracks()[0], dest.stream.getAudioTracks()[0]]);
-    rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14000000, audioBitsPerSecond: 192000 });
+    var type = VOICE ? 'video/mp4;codecs=avc1.640028'
+      : MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.640028,mp4a.40.2') ? 'video/mp4;codecs=avc1.640028,mp4a.40.2' : 'video/mp4';
+    var tracks = [out.captureStream(60).getVideoTracks()[0]];
+    if (!VOICE) tracks.push(dest.stream.getAudioTracks()[0]);
+    rec = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 14000000, audioBitsPerSecond: 192000 });
     rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
     rec.onstop = async function () {
       var blob = new Blob(chunks, { type: 'video/mp4' });
-      var name = 'cuba-robot-arm-' + OW + 'x' + OH + '.mp4';
+      var name = 'cuba-robot-arm-' + OW + 'x' + OH + (VOICE ? '-voice' : '') + '.mp4';
       await fetch('/save?name=' + name, { method: 'POST', body: blob });
       document.title = 'saved ' + name + ' ' + blob.size + ' ' + type;
     };
