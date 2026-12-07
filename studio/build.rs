@@ -8,7 +8,7 @@ fn main() {
         r.set_icon("assets/cuba.ico")
             .set("ProductName", "Cuba")
             .set("FileDescription", "Cuba - lightweight CAD")
-            .set("LegalCopyright", "MIT OR Apache-2.0");
+            .set("LegalCopyright", "Copyright (c) 2026 sikandervsn. Cuba License 1.0");
         if let Err(e) = r.compile() { println!("cargo:warning=icon not embedded: {e}"); }
         // DLL-planting hardening: load imported DLLs from System32 only, never from the exe's folder.
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { println!("cargo:rustc-link-arg=/DEPENDENTLOADFLAG:0x800"); }

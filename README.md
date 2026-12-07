@@ -70,3 +70,10 @@ cargo build --profile fast           # while developing: full-speed code, rebuil
 ## Cuba Sim (upcoming)
 The voxel FEA prototype (static stress, steady heat, modal) is at the repo root: `cargo build --release` → `target/release/cuba-sim`, `cuba-sim run spec.json`, `tests/validate.sh`
 (cantilever tip deflection 0.2006 mm vs 0.2016 theory, 1st mode 813.5 Hz vs ~810, ΔT 100.0 °C vs 100). It is the starting point for Cuba Sim, a separate app with real 3D and 2D simulation.
+
+## Licence
+Cuba is free to download and use for any purpose, personal or commercial, under the [Cuba License 1.0](LICENSE).
+You may read the source and build it for your own use, but not copy, redistribute, modify or resell it.
+Designs you make with Cuba are yours. Third-party components keep their own licences:
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) (regenerate with `node scripts/third-party-licenses.js`, also shown by `cuba licenses`).
+Versions published before this licence stay under MIT OR Apache-2.0.

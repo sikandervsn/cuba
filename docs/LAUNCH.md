@@ -10,7 +10,7 @@ The hook is not "another CAD". It is: **"An AI agent designed a real drone frame
    - 3–10 s: a terminal with `claude` running against `cuba mcp`, and the prompt "Design an F450 quadcopter frame: 2 plates, 4 hollow arms, 30.5 mm FC mount".
    - 10–20 s: the parts appear in Cuba. Orbit with the mouse.
    - 20–30 s: click an arm in the timeline, change the length, and watch it rebuild. Caption: *"Every step is still editable."*
-   - 30–40 s: Inspect › Mass (238 g), then export STL. Caption: *"26 MB. Free. Open source."*
+   - 30–40 s: Inspect › Mass (238 g), then export STL. Caption: *"26 MB. Free. Works offline."*
    - Record with the Xbox Game Bar (Win+G) or OBS at 1080p. Export a square crop for LinkedIn and a 16:9 one for X/YouTube.
 3. **Five screenshots**: the F450, the hero site section, sketch on a face, the mass properties window, the timeline with the ▲/▼ buttons.
 4. **GitHub**: pin the repo, add topics (`cad`, `mcp`, `ai-agents`, `rust`, `3d-modeling`, `parametric-cad`), put the video GIF at the top of the README, and enable Discussions.
@@ -27,7 +27,7 @@ The hook is not "another CAD". It is: **"An AI agent designed a real drone frame
 >
 > 5/ The details that make it feel like a real tool: sketch on a face, crash recovery, reorder the history, zoom to the cursor, math in every field, mass properties.
 >
-> 6/ Next up: **Cuba Sim**, a dedicated 3D/2D simulator. Free, open source, Windows now. Download: [site link]. Star it if you want more: [github link]
+> 6/ Next up: **Cuba Sim**, a dedicated 3D/2D simulator. Free, Windows now. Download: [site link]. Star it if you want more: [github link]
 >
 > Tag @AnthropicAI and @claudeai only in the reply with the agent clip; tag people who post about MCP or AI+CAD only if the clip is genuinely relevant to them.
 
@@ -43,7 +43,7 @@ The hook is not "another CAD". It is: **"An AI agent designed a real drone frame
 >
 > Next: Cuba Sim, a dedicated simulation tool for 3D and 2D physics.
 >
-> Free and open source. Link in the first comment. Feedback from mechanical engineers is very welcome: what would make you try it on a real part?
+> Free for personal and commercial use. Link in the first comment. Feedback from mechanical engineers is very welcome: what would make you try it on a real part?
 >
 > #CAD #MechanicalEngineering #AI #OpenSource #3DPrinting
 

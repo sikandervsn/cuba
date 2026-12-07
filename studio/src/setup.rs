@@ -20,7 +20,9 @@ const EXAMPLES: [(&str, &str); 6] = [
     ("sweep_loft.json", include_str!("../examples/sweep_loft.json")),
 ];
 /// Files the installer writes (the uninstaller removes exactly these, never whole folders).
-const FILES: [&str; 4] = ["cuba.exe", "cuba-sim.exe", "AGENT_GUIDE.md", "uninstall.exe"]; // cuba-sim.exe: removed by uninstall if an older version left it
+const LICENSE: &str = include_str!("../../LICENSE");
+const NOTICES: &str = include_str!("../../THIRD_PARTY_LICENSES.txt");
+const FILES: [&str; 6] = ["cuba.exe", "cuba-sim.exe", "AGENT_GUIDE.md", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "uninstall.exe"]; // cuba-sim.exe: removed by uninstall if an older version left it
 const MESH_EXTS: [&str; 6] = [".stl", ".3mf", ".step", ".stp", ".igs", ".iges"];
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Cuba";
 
@@ -172,6 +174,8 @@ fn install(o: &Opts, say: &dyn Fn(&str)) -> Result<(), String> {
     say("Copying Cuba…");
     write(&dir.join("cuba.exe"), &inflate(APP_Z)?)?;
     write(&dir.join("AGENT_GUIDE.md"), GUIDE.as_bytes())?;
+    write(&dir.join("LICENSE.txt"), LICENSE.as_bytes())?;
+    write(&dir.join("THIRD_PARTY_LICENSES.txt"), NOTICES.as_bytes())?;
     for (n, t) in EXAMPLES { write(&dir.join("examples").join(n), t.as_bytes())?; }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     if me != dir.join("uninstall.exe") { std::fs::copy(&me, dir.join("uninstall.exe")).map_err(|e| format!("uninstaller: {e}"))?; }

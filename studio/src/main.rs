@@ -128,7 +128,7 @@ fn main() {
     #[cfg(windows)]
     unsafe { windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32); }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if matches!(args.first().map(String::as_str), Some("mcp" | "run" | "agent-guide" | "--agent-guide" | "--version" | "-V" | "--help" | "-h")) { attach_console(); }
+    if matches!(args.first().map(String::as_str), Some("mcp" | "run" | "agent-guide" | "--agent-guide" | "licenses" | "--version" | "-V" | "--help" | "-h")) { attach_console(); }
     match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
         Some("run") => {
@@ -140,8 +140,9 @@ fn main() {
             }
         }
         Some("agent-guide" | "--agent-guide") => print!("{}", include_str!("../AGENT_GUIDE.md")),
-        Some("--version" | "-V") => println!("cuba {}", env!("CARGO_PKG_VERSION")),
-        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp [--root DIR | --any-path] | agent-guide | --version\n\n{TOOL_DOC}"),
+        Some("licenses") => print!("{}\n\n{}", include_str!("../../LICENSE"), include_str!("../../THIRD_PARTY_LICENSES.txt")),
+        Some("--version" | "-V") => println!("cuba {}\nFree to use under the Cuba License 1.0 (cuba licenses)", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp [--root DIR | --any-path] | agent-guide | licenses | --version\n\n{TOOL_DOC}"),
         _ => {
             #[cfg(feature = "gui")]
             if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba: {e}"); std::process::exit(1); }

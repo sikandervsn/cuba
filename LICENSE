@@ -1,0 +1,75 @@
+Cuba License 1.0
+
+Copyright (c) 2026 sikandervsn (https://github.com/sikandervsn). All rights reserved.
+
+This licence covers Cuba: the program, its installer, its source code in this repository, its
+examples, documentation, website, name, logo and icon (together, "the software"). "You" means
+the person or organization using the software. "The licensor" means the copyright holder above.
+
+1. Accepting these terms
+
+   Downloading, installing, building or using the software means you accept these terms. If you
+   do not accept them, do not use the software.
+
+2. What you may do, for free
+
+   a. Download, install and use the software for any purpose, personal or commercial, inside a
+      company or out, on as many computers as you like.
+   b. Read the source code, and build it unchanged for your own use.
+   c. Let AI agents and your own scripts drive the software, through its command line, its JSON
+      commands or its MCP server.
+   d. Show and talk about the software in reviews, tutorials, articles, videos and teaching.
+
+3. Your designs are yours
+
+   Models, drawings, files and other output you make with the software belong to you. This
+   licence puts no limits on them.
+
+4. What you may not do
+
+   Unless the licensor has given you written permission, you may not:
+
+   a. copy or redistribute the software, or any part of its source code, to anyone else, for
+      example by re-uploading the installer, mirroring this repository or bundling the software
+      with another product (sharing a link to the official download is fine);
+   b. modify the software, or make and publish a new work based on it, including a fork or a
+      port to another language;
+   c. sell, rent, lend, sublicense or offer the software as a hosted service;
+   d. remove or change any copyright, licence or attribution notice in the software;
+   e. use the Cuba name, logo or icon for anything else, or in a way that suggests the licensor
+      endorses you.
+
+5. Third-party components
+
+   The software includes open-source components from other authors, among them the SolidCraft
+   kernel and solidcore. Each is used under its own licence, listed with its notice in
+   THIRD_PARTY_LICENSES.txt and shipped with the program. Nothing in this licence limits what
+   those licences allow you to do with those components on their own.
+
+6. Contributions
+
+   If you send the licensor a change, suggestion or bug fix, you allow the licensor to use it,
+   change it and publish it under any licence, without payment.
+
+7. Earlier versions
+
+   Copies of Cuba that were published under the MIT License or the Apache License 2.0 before this
+   licence took effect stay under those licences.
+
+8. Ending this licence
+
+   If you break these terms, your licence ends. If it is your first breach and you stop within
+   30 days of being told about it, your licence continues as if the breach never happened.
+
+9. No warranty, no liability
+
+   The software is provided "as is", without warranty of any kind, express or implied, including
+   the warranties of merchantability, fitness for a particular purpose and non-infringement.
+   Check the results of any design, analysis or measurement before you rely on them. To the
+   extent the law allows, the licensor is not liable for any claim, damage or loss arising from
+   the software or its use.
+
+10. Other permissions
+
+   For any use these terms do not allow, open an issue at https://github.com/sikandervsn/cuba to
+   ask the licensor. Permission is given in writing and may come with conditions.

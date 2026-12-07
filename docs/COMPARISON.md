@@ -9,7 +9,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. ✅ = has
 | Install size | **~50 MB** | ~15 GB | ~3 GB | browser | ~1 GB | 10–30 GB |
 | Starts in (typical) | **< 1 s** | 20–60 s | 15–40 s | 10 s + login | 5–10 s | 30 s+ |
 | Account / internet needed | **no** | licence | yes | yes | no | licence server |
-| Price | **free, open source** | paid | subscription | subscription | free | enterprise |
+| Price | **free, source available** | paid | subscription | subscription | free | enterprise |
 | Driven by AI agents (MCP / JSON) | **✅ native** | ✗ | ◐ (API) | ◐ (API) | ◐ (Python) | ◐ (API) |
 | Every GUI action is a replayable command | **✅** | ✗ | ✗ | ◐ | ◐ | ✗ |
 | Parametric history + sketch constraints | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

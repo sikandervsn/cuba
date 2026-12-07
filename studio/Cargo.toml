@@ -3,7 +3,8 @@ name = "cuba"
 version = "1.0.0"
 edition = "2021"
 description = "Cuba: lightweight parametric CAD with built-in simulation, for people and AI agents"
-license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+publish = false
 
 [[bin]]
 name = "cuba"

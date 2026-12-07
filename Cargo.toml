@@ -3,7 +3,8 @@ name = "cuba"
 version = "0.1.0"
 edition = "2021"
 description = "Cuba: extremely lightweight professional 3D design (parametric CAD) with built-in simulation, for people and AI agents"
-license = "MIT OR Apache-2.0"
+license-file = "LICENSE"
+publish = false
 
 # The simulator ships as cuba-sim (the app itself is cuba).
 [[bin]]
