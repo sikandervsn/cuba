@@ -1,6 +1,6 @@
 # Launching Cuba
 
-The hook: **a six-part robot arm built in 4.3 seconds, in a 26 MB CAD app, and an AI agent can drive every command.**
+The hook: **a six-part robot arm built in 1.5 seconds, in a 26 MB CAD app, and an AI agent can drive every command.**
 Lead with the clip, never with a feature list. Every number below is measured; don't round them up.
 
 Assets (65 s, 60 fps, female voice-over with a comparison against Fusion, FreeCAD and SolidWorks):
@@ -32,7 +32,7 @@ licence forbids copying and modifying, and HN and Reddit will call it out. If as
 **1/ (with the video)**
 I built a parametric CAD app that's a 26 MB download.
 
-It builds this six-part robot arm in 4.3 seconds. Real timing, not sped up.
+It builds this six-part robot arm in 1.5 seconds. Real timing, not sped up.
 
 And every click is a JSON command, so AI agents can design parts in it too.
 
@@ -64,7 +64,7 @@ Tags: nobody in tweet 1. Under tweet 4 you can say it works with Claude Code (`@
 
 I built a parametric CAD that fits in a 26 MB download.
 
-The video is Cuba building a six-part robot arm: 64 features, 79 commands, 4.3 seconds. That's the measured build time, played at real speed.
+The video is Cuba building a six-part robot arm: 64 features, 79 commands, 1.5 seconds. That's the measured build time, played at real speed.
 
 What makes it different:
 → Opens in under a second, works offline, no account
@@ -83,7 +83,7 @@ Mechanical engineers: what's the first part you'd try in it? I'll build the most
 
 Upload the square MP4 as a video post where allowed, otherwise a text post with the link. No hashtags; never ask for upvotes.
 
-**r/cad**: *I made a 26 MB parametric CAD for Windows. Here it builds a 6-part robot arm in 4.3 s. Honest feedback wanted.*
+**r/cad**: *I made a 26 MB parametric CAD for Windows. Here it builds a 6-part robot arm in 1.5 s. Honest feedback wanted.*
 > I've been building Cuba, a small parametric CAD (sketches with constraints, extrude/revolve/sweep/loft, fillet, shell, sheet metal, assemblies, STEP/STL/3MF). It opens in under a second and works offline. The clip is the measured build time of the robot arm example, at real speed.
 > What it can't do yet: drawings are basic, faces and edges don't have persistent names yet, and it's Windows only. The full list is in docs/COMPARISON.md in the repo.
 > It's free for personal and commercial use: https://cubacad.pages.dev. What would stop you from using it on a real part?
@@ -101,7 +101,7 @@ Upload the square MP4 as a video post where allowed, otherwise a text post with 
 
 **First comment (post it yourself right away):**
 > Hi HN, I built Cuba because opening CAD shouldn't take a minute and a login. It's a 26 MB Windows app written in Rust on the SolidCraft B-rep kernel, with an egui/OpenGL viewport.
-> Every UI action is a JSON command, so the same commands run headless (`cuba run part.json`) or through an MCP server, which is how AI agents use it. The robot arm on the page is 79 commands; it builds in 4.3 s on an i7-12700H.
+> Every UI action is a JSON command, so the same commands run headless (`cuba run part.json`) or through an MCP server, which is how AI agents use it. The robot arm on the page is 79 commands; it builds in 1.5 s on an i7-12700H.
 > Licence: free for personal and commercial use, source on GitHub. It isn't an OSI open-source licence.
 > Missing today: detailed drawings, persistent face naming, macOS and Linux. I'd love feedback on the command format and on what would make it usable for your parts.
 
@@ -120,7 +120,7 @@ Stay in the thread for 3 hours and answer everything.
 | Where | Why |
 |---|---|
 | Product Hunt | One day of concentrated traffic; launch after the first wave of feedback, at 12:01 am Pacific. |
-| YouTube Shorts, Instagram Reels | The square clip works as-is: "26 MB CAD builds a robot arm in 4.3 s". |
+| YouTube Shorts, Instagram Reels | The square clip works as-is: "26 MB CAD builds a robot arm in 1.5 s". |
 | AlternativeTo | List Cuba as an alternative to Fusion 360, FreeCAD, SolidWorks, Onshape. Search traffic for years. |
 | MCP directories | The official MCP registry, mcp.so, Smithery, Glama, and the `awesome-mcp-servers` list on GitHub. |
 | Dev.to, Hashnode | A build write-up ("How I made CAD fit in 26 MB") linking the site. |

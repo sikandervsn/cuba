@@ -963,10 +963,12 @@ impl Doc {
                 let mut d = Doc { items: key.0.clone(), material: key.1.clone(), ..Default::default() };
                 d.replay();
                 d.derive();
+                if prof() { eprintln!("[prof] part {i} ready at {:>8.1} ms", since_start()); }
                 (i, PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail })
             })).collect();
             self.replay();
             self.derive();
+            if prof() { eprintln!("[prof] part {} ready at {:>8.1} ms", self.active, since_start()); }
             hs.into_iter().filter_map(|h| h.join().ok()).collect()
         });
         for (i, c) in built { self.cache[i] = c; }
@@ -1206,6 +1208,9 @@ fn set_op(f: &mut Feature, o: Op) {
     }
 }
 
+/// Milliseconds since the program started (for profiling timelines).
+fn since_start() -> f64 { START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1e3 }
+pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 fn prof() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var_os("CUBA_PROFILE").is_some()) }
 
 fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }

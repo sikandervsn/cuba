@@ -26,7 +26,7 @@ const ffmpeg = tool("ffmpeg"), ffprobe = tool("ffprobe");
 const run = (exe, args) => execFileSync(exe, args, { stdio: ["ignore", "pipe", "inherit"] }).toString();
 const seconds = f => parseFloat(run(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]));
 
-const LEAD = 300, GAP = 350, BUILD_MS = 4300, MIN_BUILD = BUILD_MS + 700;
+const LEAD = 300, GAP = 350, BUILD_MS = 1519, MIN_BUILD = BUILD_MS + 700;
 
 function timing() {
   const t = {};

@@ -23,7 +23,8 @@
   var ctx = out.getContext('2d');
 
   // Measured: the time each part was finished (ms), then the interference check and mass properties.
-  var T = [0, 868, 1268, 1446, 1975, 2761, 3437, 4300], END = 4300;
+  // All six parts are built side by side; each fills in when its build finished. Then the interference check.
+  var S = 0, F = [1277, 618, 348, 820, 1227, 1131], CHECK = 1277, END = 1519;
   var NAMES = ['Base', 'Turntable', 'Upper arm', 'Forearm', 'Wrist', 'Gripper'];
   var COL = [[0.30, 0.34, 0.41], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.34, 0.38, 0.46], [0.66, 0.71, 0.78]];
 
@@ -106,8 +107,8 @@
     gl.useProgram(lines.pr); gl.uniformMatrix4fv(lines.u.mvp, false, mvp); gl.uniform1f(lines.u.q, 1); gl.uniform1f(lines.u.clipZ, 1e9);
     gl.depthMask(false); gl.uniform4f(lines.u.lc, 0.13, 0.20, 0.36, 0.35); gl.bindVertexArray(grid.vao); gl.drawArrays(gl.LINES, 0, grid.n); gl.depthMask(true);
     for (var i = 0; i < parts.length; i++) {
-      if (t < T[i]) continue;
-      var P = parts[i], u = (t - T[i]) / Math.max(1, T[i + 1] - T[i]), built = t >= T[i + 1];
+      if (t < S) continue;
+      var P = parts[i], u = (t - S) / Math.max(1, F[i] - S), built = t >= F[i];
       var sweep = built ? 1 : ease(u / 0.75), clipZ = P.zl - 1 + (P.zh - P.zl + 2) * sweep;
       var fa = built ? 1 : clamp((u - 0.45) / 0.55);
       if (fa > 0) {
@@ -140,7 +141,7 @@
   // Caption beats: [from, to, big line, small line]
   var BEATS = [
     [B, B + END + 700, 'Building a six-part robot arm.', 'Real build time, measured.'],
-    [B + END + 700, 9600, '4.3 seconds.', '6 parts, 64 features, 79 commands.'],
+    [B + END + 700, 9600, '1.5 seconds.', '6 parts, 64 features, 79 commands.'],
     [9600, 12700, '26 MB download.', 'Opens in under a second. Works offline.'],
     [12700, 15800, 'AI agents drive every command.', 'JSON commands and an MCP server.'],
   ];
@@ -180,7 +181,7 @@
     ctx.globalAlpha = fadeIn(t, B, ENDCARD) * (1 - sceneUp(t));
     ctx.font = '500 26px ' + MONO;
     for (var i = 0; i < 6; i++) {
-      var done = bt >= T[i + 1], now = bt >= T[i] && !done;
+      var done = bt >= F[i], now = bt >= S && !done;
       ctx.fillStyle = done ? SOFT : now ? CYAN : '#3a4a72';
       ctx.fillText((done ? '✓ ' : now ? '▸ ' : '  ') + NAMES[i], x, y + i * 40);
     }
@@ -352,10 +353,12 @@
     whoosh(s(b - 0.6), 0.6);
     // Beat from the build to the end card, 120 bpm.
     for (var x = b; x < 15.8 - 0.01; x += 0.5) { kick(s(x)); hat(s(x + 0.25), 0.05); }
-    // One quiet tick per command while it builds (79 over 4.3 s), a note per finished part, a chime at the end.
+    // One quiet tick per command while it builds (79 over 1.5 s), a note per finished part, a chime at the end.
     for (var i = 0; i < 79; i++) tick(s(b + e * i / 79));
     var up = [62, 65, 67, 69, 72, 74];
-    for (var p = 0; p < 6; p++) pluck(s(b + T[p + 1] / 1000), up[p], 0.16);
+    // Notes rise in the order the parts finish.
+    var order = [0, 1, 2, 3, 4, 5].sort(function (x, y) { return F[x] - F[y]; });
+    order.forEach(function (p, k) { pluck(s(b + F[p] / 1000), up[k], 0.16); });
     bell(s(b + e), [74, 81, 86, 89], 0.07, 2.2);
     whoosh(s(15.8 - 0.5), 0.5);
     kick(s(15.8)); bell(s(15.8), [62, 69, 74, 77], 0.06, 2.8);

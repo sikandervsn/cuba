@@ -139,6 +139,7 @@ fn mcp(args: &[String]) {
 }
 
 fn main() {
+    let _ = model::START.set(std::time::Instant::now());
     // Never load DLLs planted next to the exe or a double-clicked file.
     #[cfg(windows)]
     unsafe { windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32); }

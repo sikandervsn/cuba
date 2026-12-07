@@ -29,7 +29,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. Other too
 | Real-time collaboration / PDM | ✗ | PDM | ✅ | ✅ | ✗ | PLM |
 | Windows / macOS / Linux / browser | Win ✅ · Mac, Linux: build from source (untested) · web ✗ | Win | Win, Mac | web | all | Win |
 
-**Where Cuba already wins:** size and speed, no account, works fully offline, free, and the only one built for AI agents first. An agent modelled a 4-part drone (237 operations) in 17 s and a 6-part F450 frame in 3 s, and a person can open the result and keep editing every step.
+**Where Cuba already wins:** size and speed, no account, works fully offline, free, and the only one built for AI agents first. An agent modelled a 4-part drone (237 operations) in about 20 s and a 6-part F450 frame in 2.5 s, and a person can open the result and keep editing every step.
 
 **Where it is behind:** breadth. The giants have 25+ years of features, a richer sketcher, assemblies, drawings and CAE.
 

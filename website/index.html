@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cuba: Extremely light, superfast parametric CAD</title>
-<meta name="description" content="Cuba is free parametric 3D CAD for Windows: a 26 MB download that opens in under a second and builds a six-part robot arm in 4.3 seconds. Sketch, extrude, fillet, assemble, export STEP. AI agents can drive every command.">
+<meta name="description" content="Cuba is free parametric 3D CAD for Windows: a 26 MB download that opens in under a second and builds a six-part robot arm in 1.5 seconds. Sketch, extrude, fillet, assemble, export STEP. AI agents can drive every command.">
 <meta property="og:title" content="Cuba: Extremely light, superfast parametric CAD">
 <meta property="og:description" content="Extremely small, extremely fast parametric CAD. Opens in under a second, works offline, takes JSON commands from AI agents. Free for personal and commercial use.">
 <link rel="canonical" href="https://cubacad.pages.dev/">
@@ -299,7 +299,7 @@ footer { padding-block: 0 40px; }
     <div class="hero-top">
       <h1>Cuba: Extremely light, superfast parametric&nbsp;CAD</h1>
       <div>
-        <p class="lede">Parametric 3D CAD for Windows in a 26&nbsp;MB download. It opens in under a second, works offline and never asks you to sign in, and every click is also a JSON command for AI agents. Watch it build a six-part robot arm in 4.3&nbsp;seconds.</p>
+        <p class="lede">Parametric 3D CAD for Windows in a 26&nbsp;MB download. It opens in under a second, works offline and never asks you to sign in, and every click is also a JSON command for AI agents. Watch it build a six-part robot arm in 1.5&nbsp;seconds.</p>
         <div class="cta">
           <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
@@ -341,15 +341,15 @@ footer { padding-block: 0 40px; }
         <span><b>6</b> parts</span>
         <span><b>64</b> features</span>
         <span><b>31.6 kg</b> of steel and aluminium</span>
-        <span>built in <b>4.3 s</b></span>
+        <span>built in <b>1.5 s</b></span>
       </figcaption>
     </figure>
     <details class="about">
       <summary>About this robot arm and how it was timed</summary>
       <ul>
         <li>Six parts: a ribbed steel base, a turntable with its motor, an upper arm with a cut-out window, a forearm with a rear motor, a wrist and a two-finger steel gripper. 64 features, 79 commands, 31.6&nbsp;kg, and the interference check finds no overlapping parts.</li>
-        <li>The clock runs in real time. Each part sweeps up as glowing edges and fills in at the moment Cuba finished it, from the base at 0.87&nbsp;s to the gripper at 3.44&nbsp;s.</li>
-        <li>The clock stops at 4.30&nbsp;s, the median of five runs of <code>cuba run robot_arm.json</code> on a laptop with an Intel Core i7-12700H: from an empty file to six solid parts, including the interference check and mass properties.</li>
+        <li>The clock runs in real time. Cuba builds the six parts side by side on the processor's cores. Each part sweeps up as glowing edges and fills in at the moment Cuba finished it, from the upper arm at 0.35&nbsp;s to the base at 1.28&nbsp;s.</li>
+        <li>The clock stops at 1.52&nbsp;s, the median of five runs of <code>cuba run robot_arm.json</code> on a laptop with an Intel Core i7-12700H: from an empty file to six solid parts, including the interference check and mass properties.</li>
         <li>The model is Cuba's own mesh of the result, about 200&nbsp;KB. Drag it to turn it, or open <a href="https://github.com/sikandervsn/cuba/blob/main/studio/examples/robot_arm.json">robot_arm.json</a> in Cuba and change it.</li>
       </ul>
     </details>
@@ -435,7 +435,7 @@ footer { padding-block: 0 40px; }
           <li><b>Checks its own work.</b> Every reply carries volume, surface area, centre of mass and any failed step.</li>
           <li><b>Looks at what it built.</b> The render command saves a picture of the model from any view.</li>
           <li><b>Stays in its folder.</b> The server only reads and writes files inside the folder it was started in, unless you allow more.</li>
-          <li><b>Fast in batches.</b> 79 commands build the six-part robot arm in 4.3 seconds.</li>
+          <li><b>Fast in batches.</b> 79 commands build the six-part robot arm in 1.5 seconds.</li>
         </ul>
       </div>
       <div>
@@ -471,7 +471,7 @@ footer { padding-block: 0 40px; }
         <h2 id="f-h">Open the robot arm and change it.</h2>
         <p class="intro">It is an example in the Cuba repository: open it with <code>cuba robot_arm.json</code>. Each of its 64 features is an ordinary step in the timeline, so you can change the reach, the bolt circle or the gripper, and only the steps after your change rebuild.</p>
         <dl class="facts">
-          <div><dt>4.3 s</dt><dd>From an empty file to six parts, checked for collisions, with mass and centre of mass.</dd></div>
+          <div><dt>1.5 s</dt><dd>From an empty file to six parts, checked for collisions, with mass and centre of mass.</dd></div>
           <div><dt>31.6 kg</dt><dd>Steel base and gripper, aluminium links, a little over half a metre tall.</dd></div>
           <div><dt>79</dt><dd>JSON commands for the whole design, the same ones the window uses.</dd></div>
         </dl>
@@ -556,18 +556,19 @@ document.querySelectorAll('.copy').forEach(function (b) {
   var still = document.getElementById('vpimg'), hint = document.getElementById('hint');
   var items = document.querySelectorAll('#steps li'), status = document.getElementById('status'), clock = document.getElementById('clock');
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Measured: the time each part was finished (ms), then the interference check and mass properties.
-  var T = [0, 868, 1268, 1446, 1975, 2761, 3437, 4300], END = 4300;
+  // Measured (ms): All six parts are built side by side; each fills in when its build finished. Then the interference check.
+  var S = 0, F = [1277, 618, 348, 820, 1227, 1131], CHECK = 1277, END = 1519;
   var COL = [[0.30, 0.34, 0.41], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.34, 0.38, 0.46], [0.66, 0.71, 0.78]];
 
   var shown = '';
   function syncUI(t) {
-    var fin = t >= END, cur = 0;
-    for (var i = 0; i < 7; i++) if (t >= T[i]) cur = i;
-    var key = fin ? 'end' : String(cur);
+    var fin = t >= END, st = [];
+    for (var i = 0; i < 6; i++) st.push(fin || t >= F[i] ? 'd' : 'n');
+    st.push(fin ? 'd' : t >= CHECK ? 'n' : '-');
+    var key = st.join('');
     clock.textContent = (Math.min(t, END) / 1000).toFixed(2) + ' s';
     if (key === shown) return; shown = key;
-    items.forEach(function (li, i) { li.classList.toggle('done', fin || i < cur); li.classList.toggle('now', !fin && i === cur); });
+    items.forEach(function (li, i) { li.classList.toggle('done', st[i] === 'd'); li.classList.toggle('now', st[i] === 'n'); });
     status.classList.toggle('show', fin); clock.classList.toggle('end', fin);
   }
   function fallback() { cv.hidden = true; hint.hidden = true; still.hidden = false; syncUI(END); }
@@ -664,8 +665,8 @@ document.querySelectorAll('.copy').forEach(function (b) {
     gl.depthMask(false); gl.uniform4f(lines.u.lc, 0.07, 0.10, 0.18, 0.18); gl.bindVertexArray(grid.vao); gl.drawArrays(gl.LINES, 0, grid.n); gl.depthMask(true);
 
     for (var i = 0; i < parts.length; i++) {
-      if (t < T[i]) continue;
-      var P = parts[i], u = (t - T[i]) / Math.max(1, T[i + 1] - T[i]), built = t >= T[i + 1];
+      if (t < S) continue;
+      var P = parts[i], u = (t - S) / Math.max(1, F[i] - S), built = t >= F[i];
       var sweep = built ? 1 : ease(u / 0.75), clipZ = P.zl - 1 + (P.zh - P.zl + 2) * sweep;
       var fa = built ? 1 : clamp((u - 0.45) / 0.55);
       if (fa > 0) {
