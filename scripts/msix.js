@@ -1,6 +1,7 @@
 // Builds the Microsoft Store package (MSIX) of Cuba. The Store signs it, so it needs no certificate of ours.
 //
 //   node scripts/msix.js --name <Package/Identity/Name> --publisher "<CN=...>" --publisher-name "<display name>"
+//   Store values: --name sikandervsn.CubaCAD --publisher "CN=1CF2D0A2-4670-4E07-91F6-283222233503" --publisher-name sikandervsn
 //
 // The three values come from Partner Center: your app > Product management > Product identity.
 // Without them it builds a local test package (Name Cuba.Test, Publisher CN=CubaTest).
