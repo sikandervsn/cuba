@@ -25,7 +25,7 @@ pub fn run(open: Option<String>) -> Result<(), String> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tool { Select, Spline, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole, Mate(u8), Move, Measure }
+enum Tool { Select, Spline, Rect, Circle, Polygon, Slot, Line, SkSelect, Trim, PickEdges(bool), PickFaces, Hole, Mate(u8), Move, Measure, SketchFace }
 
 const PALETTE: [[f32; 3]; 8] = [[150.0, 175.0, 205.0], [215.0, 160.0, 90.0], [130.0, 200.0, 140.0], [200.0, 130.0, 190.0], [220.0, 200.0, 110.0], [110.0, 190.0, 210.0], [210.0, 120.0, 110.0], [170.0, 160.0, 220.0]];
 const MATES: [(&str, &str); 3] = [("⊟ Planar", "Click a flat face on one part, then a flat face on another: they touch face to face"), ("⊞ Flush", "Click two flat faces: they line up facing the same way"), ("◎ Concentric", "Click a round face (pin, hole) on one part, then on another: they share an axis")];
@@ -35,10 +35,10 @@ const MATES: [(&str, &str); 3] = [("⊟ Planar", "Click a flat face on one part,
 enum Ent { P([usize; 2]), L([usize; 2]), C(usize) }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tab { Design, Assembly, Simulate }
+enum Tab { Design, Assembly }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Rib { Sketch, Solid, Modify, Inspect, Assemble, Simulate }
+enum Rib { Sketch, Solid, Modify, Inspect, Assemble }
 
 const ACCENT: Color32 = Color32::from_rgb(38, 120, 220);
 
@@ -153,8 +153,6 @@ fn theme() -> egui::Visuals {
 
 struct Cam { yaw: f32, pitch: f32, dist: f32, target: [f32; 3] }
 
-struct Sim { analysis: usize, fix: usize, load: usize, force: [f64; 3], watts: f64, res: u32 }
-
 struct App {
     logo: Option<egui::TextureHandle>,
     r3d: crate::gl3d::Renderer,
@@ -181,27 +179,26 @@ struct App {
     selected: Option<usize>,
     hole_d: f64,
     error: String,
-    sim: Sim,
-    sim_tex: Option<egui::TextureHandle>,
     beginner: bool,
     asm_sel: usize,
     mate_a: Option<(usize, [f64; 3])>,
     move_part: Option<usize>,
     offset_d: f64,
     meas: Vec<[f64; 3]>,
-    sim_pic: bool,
     loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, std::time::Instant)>,
-    sim_rx: Option<(std::sync::mpsc::Receiver<std::io::Result<std::process::Output>>, Value)>,
     rib: Rib,
     path: Option<String>,
     face_op: u8,
     section: Option<(usize, f32, bool)>,
     hole_kind: HoleKind,
     hole_thread: String,
+    /// Last autosave (time, hash of the design) and a crash-recovery file found at start.
+    autosave: (std::time::Instant, u64),
+    recover: Option<std::path::PathBuf>,
+    show_mass: bool,
     interf: Option<Value>,
 }
 
-const REGIONS: [&str; 6] = ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"];
 
 type V3 = [f32; 3];
 fn sub(a: V3, b: V3) -> V3 { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
@@ -295,14 +292,67 @@ impl ZBuf {
     }
 }
 
+/// A number field that also takes arithmetic and units: 25.4*2, (40-6)/2, 1.5in, sqrt(2)*10.
+fn dv<N: egui::emath::Numeric>(v: &mut N) -> egui::DragValue<'_> { egui::DragValue::new(v).custom_parser(calc) }
+
+pub fn calc(src: &str) -> Option<f64> {
+    struct P<'a> { s: &'a [u8], i: usize }
+    impl P<'_> {
+        fn ws(&mut self) { while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() { self.i += 1; } }
+        fn eat(&mut self, c: u8) -> bool { self.ws(); if self.s.get(self.i) == Some(&c) { self.i += 1; true } else { false } }
+        fn expr(&mut self) -> Option<f64> {
+            let mut v = self.term()?;
+            loop { if self.eat(b'+') { v += self.term()?; } else if self.eat(b'-') { v -= self.term()?; } else { return Some(v); } }
+        }
+        fn term(&mut self) -> Option<f64> {
+            let mut v = self.pow()?;
+            loop { if self.eat(b'*') || self.eat(b'x') { v *= self.pow()?; } else if self.eat(b'/') { let d = self.pow()?; if d == 0.0 { return None; } v /= d; } else { return Some(v); } }
+        }
+        fn pow(&mut self) -> Option<f64> { let b = self.unary()?; if self.eat(b'^') { Some(b.powf(self.pow()?)) } else { Some(b) } }
+        fn unary(&mut self) -> Option<f64> { if self.eat(b'-') { Some(-self.unary()?) } else if self.eat(b'+') { self.unary() } else { self.atom() } }
+        fn atom(&mut self) -> Option<f64> {
+            self.ws();
+            let v = if self.eat(b'(') { let v = self.expr()?; if !self.eat(b')') { return None; } v }
+            else {
+                let st = self.i;
+                while self.i < self.s.len() && (self.s[self.i].is_ascii_alphanumeric() || self.s[self.i] == b'.') { self.i += 1; }
+                let w = std::str::from_utf8(&self.s[st..self.i]).ok()?.to_ascii_lowercase();
+                match w.as_str() {
+                    "pi" => std::f64::consts::PI,
+                    "sqrt" | "sin" | "cos" | "tan" => {
+                        if !self.eat(b'(') { return None; }
+                        let a = self.expr()?; if !self.eat(b')') { return None; }
+                        match w.as_str() { "sqrt" => a.sqrt(), "sin" => a.to_radians().sin(), "cos" => a.to_radians().cos(), _ => a.to_radians().tan() }
+                    }
+                    _ => {
+                        let n = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+                        let unit = &w[n.len()..];
+                        let x: f64 = n.parse().ok()?;
+                        match unit { "" | "mm" => x, "cm" => x * 10.0, "m" => x * 1000.0, "in" => x * 25.4, "ft" => x * 304.8, "deg" => x, _ => return None }
+                    }
+                }
+            };
+            Some(v)
+        }
+    }
+    let mut p = P { s: src.trim().as_bytes(), i: 0 };
+    let v = p.expr()?;
+    p.ws();
+    (p.i == p.s.len() && v.is_finite()).then_some(v)
+}
+
+fn autosave_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Cuba").join("autosave.cuba"))
+}
+
 fn num(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
-    ui.horizontal(|ui| { ui.label(label); ui.add(egui::DragValue::new(v).speed(0.5).max_decimals(3)).changed() }).inner
+    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(0.5).max_decimals(3)).changed() }).inner
 }
 fn vec3(ui: &mut egui::Ui, label: &str, v: &mut [f64; 3]) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);
         let mut c = false;
-        for x in v.iter_mut() { c |= ui.add(egui::DragValue::new(x).speed(0.5).max_decimals(3)).changed(); }
+        for x in v.iter_mut() { c |= ui.add(dv(x).speed(0.5).max_decimals(3)).changed(); }
         c
     }).inner
 }
@@ -453,38 +503,6 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
     }
 }
 
-/// Decode the simulator's PNG (zlib stored blocks, RGB, filter 0).
-/// Blue → cyan → green → yellow → red, as 0..225 RGB (NaN = grey).
-fn heat_rgb(t: f32) -> [f32; 3] {
-    if t.is_nan() { return [120.0, 120.0, 120.0]; }
-    let t = t.clamp(0.0, 1.0) * 4.0;
-    let (r, g, b) = match t as u32 { 0 => (0.0, t, 1.0), 1 => (0.0, 1.0, 2.0 - t), 2 => (t - 2.0, 1.0, 0.0), _ => (1.0, (4.0 - t).max(0.0), 0.0) };
-    [r * 225.0, g * 225.0, b * 225.0]
-}
-
-fn decode_png(path: &str) -> Option<([usize; 2], Vec<u8>)> {
-    let d = std::fs::read(path).ok()?;
-    let (mut i, mut w, mut h, mut z) = (8usize, 0usize, 0usize, Vec::new());
-    while i + 8 <= d.len() {
-        let len = u32::from_be_bytes(d.get(i..i + 4)?.try_into().ok()?) as usize;
-        let ty = d.get(i + 4..i + 8)?;
-        let body = d.get(i + 8..i + 8 + len)?;
-        if ty == b"IHDR" { w = u32::from_be_bytes(body.get(0..4)?.try_into().ok()?) as usize; h = u32::from_be_bytes(body.get(4..8)?.try_into().ok()?) as usize; }
-        if ty == b"IDAT" { z.extend_from_slice(body); }
-        i += 12 + len;
-    }
-    let (mut p, mut raw) = (2usize, Vec::new());
-    loop {
-        let last = *z.get(p)? & 1;
-        let l = u16::from_le_bytes(z.get(p + 1..p + 3)?.try_into().ok()?) as usize;
-        raw.extend_from_slice(z.get(p + 5..p + 5 + l)?);
-        p += 5 + l;
-        if last == 1 { break; }
-    }
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    for y in 0..h { rgb.extend_from_slice(raw.get(y * (1 + 3 * w) + 1..(y + 1) * (1 + 3 * w))?); }
-    Some(([w, h], rgb))
-}
 
 impl App {
     fn new() -> App {
@@ -495,8 +513,8 @@ impl App {
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3] },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
-            error: String::new(), sim: Sim { analysis: 0, fix: 0, load: 1, force: [0.0, 0.0, -100.0], watts: 10.0, res: 40 }, sim_tex: None, beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], sim_pic: false, sim_rx: None, loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(),
+            error: String::new(), beginner: true,
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false,
         }
     }
 
@@ -795,7 +813,7 @@ impl App {
         ui.horizontal(|ui| {
             let corner = only(1, 0, 0) && matches!(self.sk_shapes[ps[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(corner, egui::Button::new("◜ Round corner")).on_hover_text("1 vertex between two straight sides").clicked() { self.round_corner(ps[0]); }
-            ui.add(egui::DragValue::new(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
+            ui.add(dv(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
             let side = only(0, 1, 0) && matches!(self.sk_shapes[ls[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(side, egui::Button::new("⌒ Arc ⇄ line")).on_hover_text("Bend a straight side into an arc, or straighten an arc").clicked() {
                 let l = ls[0];
@@ -811,7 +829,7 @@ impl App {
             if ui.add_enabled(shapes_sel.len() == 1, egui::Button::new("⧈ Offset")).on_hover_text("Copy the selected shape at a distance (+ outward, − inward)").clicked() {
                 match geom2::offset(&self.sk_shapes[shapes_sel[0]], self.offset_d) { Ok(s) => { self.sk_shapes.push(s); self.sk_solve(); } Err(e) => self.error = e }
             }
-            ui.add(egui::DragValue::new(&mut self.offset_d).prefix("d ").suffix(" mm").speed(0.2));
+            ui.add(dv(&mut self.offset_d).prefix("d ").suffix(" mm").speed(0.2));
         });
         if ui.add_enabled(!shapes_sel.is_empty(), egui::Button::new("🗑 Delete selected shapes")).clicked() { self.delete_shapes(&shapes_sel); }
         ui.separator();
@@ -823,7 +841,7 @@ impl App {
                     let mut c = self.sk_cons[i];
                     ui.label(format!("{}. {}", i + 1, c.name()));
                     if let Some(v) = c.value_mut() {
-                        if ui.add(egui::DragValue::new(v).speed(0.2).max_decimals(3)).changed() {
+                        if ui.add(dv(v).speed(0.2).max_decimals(3)).changed() {
                             let mut all = self.sk_cons.clone();
                             all[i] = c;
                             change = Some(all);
@@ -859,7 +877,7 @@ impl App {
 
     fn set_rib(&mut self, r: Rib) {
         self.rib = r;
-        let tab = match r { Rib::Assemble => Tab::Assembly, Rib::Simulate => Tab::Simulate, _ => Tab::Design };
+        let tab = match r { Rib::Assemble => Tab::Assembly, _ => Tab::Design };
         if tab != self.tab || !matches!(r, Rib::Sketch) && self.sketching() {
             if self.sketching() { self.finish_sketch(); }
             self.tool = Tool::Select; self.mate_a = None; self.picked.clear();
@@ -917,7 +935,7 @@ impl App {
         });
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            for (r, n) in [(Rib::Sketch, "SKETCH"), (Rib::Solid, "SOLID"), (Rib::Modify, "MODIFY"), (Rib::Inspect, "INSPECT"), (Rib::Assemble, "ASSEMBLE"), (Rib::Simulate, "SIMULATE")] {
+            for (r, n) in [(Rib::Sketch, "SKETCH"), (Rib::Solid, "SOLID"), (Rib::Modify, "MODIFY"), (Rib::Inspect, "INSPECT"), (Rib::Assemble, "ASSEMBLE")] {
                 let on = self.rib == r;
                 let t = RichText::new(n).size(12.5).strong().color(if on { Color32::WHITE } else { Color32::from_gray(160) });
                 let resp = ui.add(egui::Button::new(t).frame(false).min_size(Vec2::new(86.0, 24.0)));
@@ -933,7 +951,6 @@ impl App {
                 Rib::Modify => self.rib_modify(ui),
                 Rib::Inspect => self.rib_inspect(ui),
                 Rib::Assemble => self.asm_ribbon(ui),
-                Rib::Simulate => self.rib_sim(ui),
             });
         });
     }
@@ -979,9 +996,9 @@ impl App {
         match rx.try_recv() {
             Ok((d, r)) => {
                 self.doc = d;
-                match r { Ok(p) => { self.path = p; self.error.clear(); } Err(e) => self.error = e }
+                match r { Ok(p) => { self.path = p.filter(|x| !x.ends_with("autosave.restore.cuba")); self.error.clear(); } Err(e) => self.error = e }
                 self.loading = None;
-                self.selected = None; self.tool = Tool::Select; self.picked.clear(); self.sim_tex = None;
+                self.selected = None; self.tool = Tool::Select; self.picked.clear();
                 self.set_rib(if self.doc.assembly() { Rib::Assemble } else { Rib::Solid });
                 self.fit();
             }
@@ -1093,7 +1110,7 @@ impl App {
             if let crate::asm::Mate::Planar { offset, flip, .. } = m {
                 let (mut o, mut f) = (*offset, *flip);
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
+                    ui.add(dv(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
                     ui.checkbox(&mut f, "flush");
                 });
                 if o != *offset || f != *flip {
@@ -1128,7 +1145,11 @@ impl App {
                     }
                     if p != self.sk_plane { self.sk_plane = p; self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_info = None; self.look_at_plane(); }
                 });
-                ui.add(egui::DragValue::new(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5)).on_hover_text("Move the sketch plane along its normal");
+                ui.horizontal(|ui| {
+                    ui.add(dv(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5)).on_hover_text("Move the sketch plane along its normal");
+                    let on = self.tool == Tool::SketchFace;
+                    if ui.selectable_label(on, "⬚ On face").on_hover_text("Click a flat face of the part: the sketch plane moves onto it").clicked() { self.tool = if on { Tool::Select } else { Tool::SketchFace }; }
+                });
             });
         });
         group(ui, "CREATE", |ui| {
@@ -1142,7 +1163,7 @@ impl App {
             if tbtn(ui, self.tool == Tool::SkSelect, true, "⌖", "Constrain", "Select points/lines/circles to constrain, dimension, offset or round them; drag points (D)") { self.tool = Tool::SkSelect; self.sk_solve(); }
         });
         if self.tool == Tool::Polygon {
-            group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; ui.add(egui::DragValue::new(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
+            group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; ui.add(dv(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
         }
         let on = self.sketching();
         if big_btn(ui, on, "✔", "Finish sketch", Color32::from_rgb(46, 140, 80)) { self.finish_sketch(); self.set_rib(Rib::Solid); }
@@ -1186,7 +1207,7 @@ impl App {
             if self.tool == Tool::Hole {
                 ui.vertical(|ui| {
                     thread_ui(ui, &mut self.hole_thread);
-                    if self.hole_thread.is_empty() { ui.add(egui::DragValue::new(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+                    if self.hole_thread.is_empty() { ui.add(dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
                     hole_kind_ui(ui, &mut self.hole_kind);
                 });
             }
@@ -1237,6 +1258,9 @@ impl App {
         group(ui, "MEASURE", |ui| {
             if tbtn(ui, self.tool == Tool::Measure, true, "📏", "Measure", "Click two points for a distance; hover a face for its area (M)") { self.tool = Tool::Measure; self.meas.clear(); }
         });
+        group(ui, "PROPERTIES", |ui| {
+            if tbtn(ui, self.show_mass, true, "⚖", "Mass", "Volume, area, mass and centre of mass") { self.show_mass = !self.show_mass; }
+        });
         group(ui, "SECTION", |ui| self.section_ui(ui));
         group(ui, "VIEW", |ui| {
             for (n, ic, yaw, pitch) in [("Home", "⌂", -0.9, 0.55), ("Top", "⬒", -std::f32::consts::FRAC_PI_2, 1.5499), ("Front", "◫", -std::f32::consts::FRAC_PI_2, 0.0), ("Right", "◨", 0.0, 0.0)] {
@@ -1250,26 +1274,13 @@ impl App {
         });
     }
 
-    fn rib_sim(&mut self, ui: &mut egui::Ui) {
-        group(ui, "STUDY", |ui| {
-            for (k, ic, n, h) in [(0usize, "⇲", "Stress", "Static stress: will it bend or break?"), (1, "♨", "Heat", "Steady heat flow: how hot does it get?"), (2, "〜", "Vibration", "Natural frequencies: when does it resonate?")] {
-                if tbtn(ui, self.sim.analysis == k, true, ic, n, h) { self.sim.analysis = k; }
-            }
-        });
-        let busy = self.sim_rx.is_some();
-        if big_btn(ui, !busy, if busy { "⏳" } else { "▶" }, if busy { "Running…" } else { "Run" }, ACCENT) { self.run_sim(ui.ctx()); }
-        group(ui, "SHOW", |ui| {
-            if tbtn(ui, !self.sim_pic, true, "🎨", "3D colours", "Colour the model by the result") { self.sim_pic = false; }
-            if tbtn(ui, self.sim_pic, self.sim_tex.is_some(), "🖼", "Deformed", "Picture of the deformed shape") { self.sim_pic = true; }
-        });
-    }
-
     fn browser(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("BROWSER").size(11.0).strong().color(Color32::from_gray(150)));
         ui.label(RichText::new(format!("📦 {}", self.doc.parts.get(self.doc.active).map_or("Part", |p| p.name.as_str()))).strong());
         ui.label(RichText::new(format!("   ◼ {}   ·   {:.3} kg", self.doc.material, self.doc.volume * 1e-9 * crate::model::density(&self.doc.material))).size(11.5).color(Color32::from_gray(170)));
         ui.separator();
         let mut act = None;
+        let n_items = self.doc.items.len();
         egui::ScrollArea::vertical().id_salt("tl").show(ui, |ui| {
             for (i, it) in self.doc.items.iter().enumerate() {
                 let failed = self.doc.fail.as_ref().is_some_and(|f| f.0 == i);
@@ -1280,6 +1291,8 @@ impl App {
                     if ui.selectable_label(self.selected == Some(i), txt).on_hover_text(format!("Step {}: click to edit", i + 1)).clicked() { self.selected = Some(i); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("🗑").on_hover_text("Delete").clicked() { act = Some(Command::Delete { index: i }); }
+                        if ui.add_enabled(i + 1 < n_items, egui::Button::new("▼").small()).on_hover_text("Move later in the history").clicked() { act = Some(Command::Reorder { index: i, to: i + 1 }); }
+                        if ui.add_enabled(i > 0, egui::Button::new("▲").small()).on_hover_text("Move earlier in the history").clicked() { act = Some(Command::Reorder { index: i, to: i - 1 }); }
                         if ui.small_button(if it.off { "○" } else { "●" }).on_hover_text("Suppress / enable").clicked() { act = Some(Command::Suppress { index: i, off: !it.off }); }
                     });
                 });
@@ -1309,7 +1322,7 @@ impl App {
             if self.beginner {
                 ui.add_space(8.0);
                 ui.label(RichText::new("Getting started").strong());
-                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. MODIFY: round edges with Fillet (F), drill with Hole (H).", "4. Click any step to change its numbers: everything stays editable.", "5. SIMULATE: pick a study and press ▶ Run.", "Mouse: left-drag orbit · middle-drag pan · wheel zoom."] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
+                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. MODIFY: round edges with Fillet (F), drill with Hole (H).", "4. Click any step to change its numbers: everything stays editable.", "Mouse: left-drag orbit · middle-drag pan · wheel zoom."] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
             }
         }
     }
@@ -1330,66 +1343,6 @@ impl App {
                 });
             });
         });
-    }
-
-    fn run_sim(&mut self, ctx: &egui::Context) {
-        let s = &mut self.sim;
-        let (fix, load) = (REGIONS[s.fix], REGIONS[s.load]);
-        let spec = match s.analysis {
-            0 => json!({"analysis": "static", "fix": [fix], "loads": [{"region": load, "force": s.force}], "resolution": s.res}),
-            1 => json!({"analysis": "thermal", "temps": [{"region": fix, "t": 20.0}], "heat": [{"region": load, "watts": s.watts}], "resolution": s.res}),
-            _ => json!({"analysis": "modal", "fix": [fix], "modes": 4, "resolution": s.res}),
-        };
-        if self.sim_rx.is_some() { return; }
-        match self.doc.sim_job(spec) {
-            Ok((mut job, spec)) => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let c = ctx.clone();
-                std::thread::spawn(move || { let _ = tx.send(job.output()); c.request_repaint(); });
-                self.sim_rx = Some((rx, spec));
-                self.error.clear();
-                self.doc.status = "Simulating… (you can keep looking around)".into();
-            }
-            Err(e) => self.error = e,
-        }
-    }
-
-    fn sim_poll(&mut self, ctx: &egui::Context) {
-        let Some((rx, _)) = &self.sim_rx else { return };
-        let got = match rx.try_recv() { Ok(o) => o, Err(std::sync::mpsc::TryRecvError::Empty) => { ctx.request_repaint_after(std::time::Duration::from_millis(250)); return; } Err(_) => Err(std::io::Error::other("simulator stopped")) };
-        let (_, spec) = self.sim_rx.take().unwrap();
-        let r = got.map_err(|e| format!("simulator not found ({e}); put cuba-sim next to cuba")).and_then(|o| self.doc.sim_read(o, &spec));
-        match r { Ok(_) => self.error.clear(), Err(e) => { self.error = e; self.doc.status.clear(); } }
-        self.sim_pic = self.doc.sim_tri.is_empty();
-        self.sim_tex = self.doc.sim_png.as_deref().and_then(decode_png).map(|(sz, rgb)| ctx.load_texture("sim", egui::ColorImage::from_rgb(sz, &rgb), Default::default()));
-    }
-
-    fn sim_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Simulate");
-        let s = &mut self.sim;
-        egui::ComboBox::from_label("Analysis").selected_text(["Stress (static)", "Heat (thermal)", "Vibration (modal)"][s.analysis]).show_ui(ui, |ui| {
-            for (i, n) in ["Stress (static)", "Heat (thermal)", "Vibration (modal)"].iter().enumerate() { ui.selectable_value(&mut s.analysis, i, *n); }
-        });
-        egui::ComboBox::from_label("Fixed side").selected_text(REGIONS[s.fix]).show_ui(ui, |ui| { for (i, n) in REGIONS.iter().enumerate() { ui.selectable_value(&mut s.fix, i, *n); } });
-        if s.analysis != 2 { egui::ComboBox::from_label(if s.analysis == 0 { "Load side" } else { "Heated side" }).selected_text(REGIONS[s.load]).show_ui(ui, |ui| { for (i, n) in REGIONS.iter().enumerate() { ui.selectable_value(&mut s.load, i, *n); } }); }
-        if s.analysis == 0 { vec3(ui, "Force N", &mut s.force); }
-        if s.analysis == 1 { num(ui, "Heat W", &mut s.watts); }
-        ui.add(egui::Slider::new(&mut s.res, 16..=96).text("detail"));
-        if self.beginner { ui.weak("Fixed side is held still (bolted). Lower detail runs faster."); }
-        if self.sim_rx.is_some() { ui.horizontal(|ui| { ui.spinner(); ui.label("Simulating…"); }); } else if ui.button(RichText::new("▶ Run simulation").strong()).clicked() { self.run_sim(ui.ctx()); }
-        ui.checkbox(&mut self.sim_pic, "Show deformed picture instead of 3D colours");
-        ui.separator();
-        if let Some(Value::Object(m)) = &self.doc.sim {
-            let pick = ["max_von_mises_away_from_supports_MPa", "safety_factor_away_from_supports", "max_displacement_mm", "max_temperature_C", "max_temp_C", "frequencies_Hz", "mass_kg", "time_ms"];
-            egui::Grid::new("res").striped(true).show(ui, |ui| {
-                for k in pick { if let Some(v) = m.get(k) { ui.label(k.replace('_', " ")); ui.label(RichText::new(v.to_string()).strong()); ui.end_row(); } }
-            });
-            if let Some(sf) = m.get("safety_factor_away_from_supports").and_then(Value::as_f64) {
-                let (t, c) = if sf >= 2.0 { ("Safe ✔", Color32::from_rgb(110, 210, 110)) } else if sf >= 1.0 { ("Marginal ⚠", Color32::from_rgb(240, 190, 60)) } else { ("Will yield ✖", Color32::from_rgb(240, 90, 70)) };
-                ui.label(RichText::new(t).size(18.0).color(c));
-            }
-            ui.collapsing("All results", |ui| { ui.monospace(serde_json::to_string_pretty(&self.doc.sim).unwrap_or_default()); });
-        }
     }
 
     /// Assembly view: part edges, picking faces for mates, selecting and dragging parts.
@@ -1459,16 +1412,6 @@ impl App {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::from_rgb(30, 34, 42));
 
-        if self.tab == Tab::Simulate {
-            if let Some(t) = self.sim_tex.as_ref().filter(|_| self.sim_pic) {
-                let sz = t.size_vec2();
-                let k = (rect.width() / sz.x).min(rect.height() / sz.y).min(2.0);
-                let r = Rect::from_center_size(rect.center(), sz * k);
-                p.image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                return;
-            }
-        }
-
         // Camera.
         let pick_tool = !matches!(self.tool, Tool::Select) && !(self.tool == Tool::Move && self.move_part.is_none() && !resp.drag_started());
         let orbit = resp.dragged_by(egui::PointerButton::Secondary) || (!pick_tool && resp.dragged_by(egui::PointerButton::Primary));
@@ -1478,7 +1421,22 @@ impl App {
             let d = resp.drag_delta() * (self.cam.dist / v.focal);
             for k in 0..3 { self.cam.target[k] += -v.r[k] * d.x + v.u[k] * d.y; }
         }
-        if resp.hovered() { let s = ui.input(|i| i.smooth_scroll_delta.y); self.cam.dist = (self.cam.dist * (1.0 - s * 0.0015)).clamp(2.0, 20000.0); }
+        if resp.hovered() {
+            let s = ui.input(|i| i.smooth_scroll_delta.y);
+            if s != 0.0 {
+                let nd = (self.cam.dist * (1.0 - s * 0.0015)).clamp(2.0, 20000.0);
+                let k = nd / self.cam.dist;
+                // Keep the point under the mouse (on the plane through the target) fixed on screen.
+                if let Some(h) = resp.hover_pos() {
+                    let v = View::new(&self.cam, rect);
+                    let d = v.ray(h);
+                    let t = self.cam.dist / dot(d, v.f).max(1e-3);
+                    let q = [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t, v.eye[2] + d[2] * t];
+                    for i in 0..3 { self.cam.target[i] = q[i] + (self.cam.target[i] - q[i]) * k; }
+                }
+                self.cam.dist = nd;
+            }
+        }
         if resp.double_clicked() && !self.sketching() { self.fit(); }
         let v = View::new(&self.cam, rect);
         let hover = resp.hover_pos();
@@ -1509,12 +1467,11 @@ impl App {
         let mut owner: Vec<(usize, u32, Vec<V3>)> = Vec::new();
         let mut gid = 0u32;
         let hl_part = if assy { self.move_part.or(self.mate_a.map(|x| x.0)) } else { None };
-        let heat = self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty();
         // GPU geometry is rebuilt only when what is shown changes (not when the camera moves).
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (assy, heat, hl_part, self.asm_sel, self.tool == Tool::Select, self.doc.sim_tri.as_ptr() as usize, self.doc.sim_tri.len()).hash(&mut h);
+            (assy, hl_part, self.asm_sel, self.tool == Tool::Select).hash(&mut h);
             for &pi in &show {
                 let (mm, ed) = (self.doc.part_mesh(pi), self.doc.part_edges(pi));
                 (pi, mm.pos.as_ptr() as usize, mm.pos.len(), mm.tris.len(), ed.as_ptr() as usize, ed.len()).hash(&mut h);
@@ -1531,12 +1488,11 @@ impl App {
             let pos: Vec<V3> = if assy { mm.pos.iter().map(|q| f3(crate::asm::apply(&place, q.map(|x| x as f64)))).collect() } else { mm.pos.clone() };
             if rebuild {
                 let base = if assy { PALETTE[pi % PALETTE.len()] } else { PALETTE[0] };
-                let part_heat = heat && self.doc.sim_tri.len() == mm.tris.len();
                 let lift = if hl_part == Some(pi) || (assy && self.asm_sel == pi && self.tool == Tool::Select) { 1.18 } else { 1.0 };
                 let cn = crate::gl3d::corner_normals(&pos, &mm.tris);
                 gt.reserve(mm.tris.len() * 27);
                 for (ti, t) in mm.tris.iter().enumerate() {
-                    let c = if part_heat { heat_rgb(self.doc.sim_tri[ti]) } else { base };
+                    let c = base;
                     let c = [c[0] * lift / 255.0, c[1] * lift / 255.0, c[2] * lift / 255.0].map(|x: f32| x.min(1.0));
                     for (k, &vi) in t.iter().enumerate() { let q = pos[vi as usize]; let n = cn[ti * 3 + k]; gt.extend_from_slice(&[q[0], q[1], q[2], n[0], n[1], n[2], c[0], c[1], c[2]]); }
                 }
@@ -1563,17 +1519,6 @@ impl App {
         let clip = match sec { Some((k, o, flip)) => { let s = if flip { -1.0 } else { 1.0 }; let mut n = [0.0f32; 4]; n[k] = s; n[3] = s * o; n } None => [0.0, 0.0, 0.0, 1e30] };
         let cam3 = crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip };
         p.add(Shape::Callback(self.r3d.callback(rect, self.geo.clone(), cam3, light)));
-        if self.tab == Tab::Simulate && !self.doc.sim_tri.is_empty() {
-            let (lo, hi, what) = &self.doc.sim_range;
-            let r0 = Rect::from_min_size(rect.left_bottom() + Vec2::new(16.0, -64.0), Vec2::new(220.0, 14.0));
-            let mut g = egui::Mesh::default();
-            for i in 0..40 { let t = i as f32 / 40.0; let c = heat_rgb(t + 0.0125); let x0 = r0.left() + r0.width() * t; g.add_colored_rect(Rect::from_min_max(Pos2::new(x0, r0.top()), Pos2::new(x0 + r0.width() / 40.0 + 0.5, r0.bottom())), Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8)); }
-            p.add(Shape::mesh(g));
-            let f = egui::FontId::proportional(12.0);
-            p.text(r0.left_top() - Vec2::new(0.0, 3.0), egui::Align2::LEFT_BOTTOM, what, f.clone(), Color32::WHITE);
-            p.text(r0.left_bottom() + Vec2::new(0.0, 2.0), egui::Align2::LEFT_TOP, format!("{lo:.3}"), f.clone(), Color32::from_gray(210));
-            p.text(r0.right_bottom() + Vec2::new(0.0, 2.0), egui::Align2::RIGHT_TOP, format!("{hi:.3}"), f, Color32::from_gray(210));
-        }
         if assy { self.asm_view(&p, &v, &zb, &owner, &resp, hover, rect); }
         let m = &self.doc.mesh;
 
@@ -1605,7 +1550,7 @@ impl App {
         }
 
         // Face picking (shell, hole).
-        if matches!(self.tool, Tool::PickFaces | Tool::Hole) {
+        if matches!(self.tool, Tool::PickFaces | Tool::Hole | Tool::SketchFace) {
             if let Some(h) = hover {
                 if let Some(k) = zb.at(h) {
                     if zb.id[k] != u32::MAX {
@@ -1622,7 +1567,24 @@ impl App {
                         }
                         p.add(Shape::mesh(hl));
                         if resp.clicked() {
-                            if self.tool == Tool::PickFaces {
+                            if self.tool == Tool::SketchFace {
+                                let [a, b, c] = m.tris[ti].map(|i| m.pos[i as usize]);
+                                let n = norm(cross(sub(b, a), sub(c, a)));
+                                let pick = [(PlaneSel::XY, 2usize), (PlaneSel::XZ, 1), (PlaneSel::YZ, 0)].into_iter().find(|(_, k)| n[*k].abs() > 0.999);
+                                match pick {
+                                    Some((pl, _)) => {
+                                        let o = crate::model::plane_of(pl, 1.0).origin;
+                                        let off = (a[0] as f64 * o.x + a[1] as f64 * o.y + a[2] as f64 * o.z) * 1000.0;
+                                        if pl != self.sk_plane { self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_info = None; }
+                                        self.sk_plane = pl;
+                                        self.sk_off = off.round() / 1000.0;
+                                        self.look_at_plane();
+                                        self.error.clear();
+                                    }
+                                    None => self.error = "That face is at an angle: pick a face parallel to Top, Front or Right (angled faces are coming)".into(),
+                                }
+                                self.tool = Tool::Select;
+                            } else if self.tool == Tool::PickFaces {
                                 let [a, b, c] = m.tris[ti].map(|i| m.pos[i as usize]);
                                 let n = norm(cross(sub(b, a), sub(c, a)));
                                 let d = v.ray(h);
@@ -1834,6 +1796,7 @@ impl App {
                 Tool::SkSelect => "Click points, lines or circles to select (Esc clears), then pick a constraint on the left. Drag points to move. Green = fully constrained.",
                 Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply. Apply with none picked = all edges.",
                 Tool::PickFaces => "Click faces to leave open, then Apply. Right-drag orbits.",
+                Tool::SketchFace => "Click a flat face: the sketch plane moves onto it.",
                 Tool::Hole => "Click a face to drill a hole through the part.",
                 Tool::Mate(_) if self.mate_a.is_some() => "Now click the matching face on another part. Click empty space to cancel.",
                 Tool::Mate(2) => "Click a round face (pin, shaft or hole) on one part.",
@@ -1846,10 +1809,73 @@ impl App {
     }
 }
 
+impl App {
+    /// Every minute, write the design to the autosave file if it changed (removed on a clean exit).
+    fn autosave_tick(&mut self, ctx: &egui::Context) {
+        ctx.request_repaint_after(std::time::Duration::from_secs(30));
+        if self.autosave.0.elapsed().as_secs() < 60 || self.recover.is_some() || self.loading.is_some() { return; }
+        self.autosave.0 = std::time::Instant::now();
+        if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() { return; }
+        let j = self.doc.design_json();
+        let h = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); j.hash(&mut h); h.finish() };
+        if h == self.autosave.1 { return; }
+        if let Some(p) = autosave_path() {
+            if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+            if std::fs::write(&p, j).is_ok() { self.autosave.1 = h; }
+        }
+    }
+
+    fn recovery_dialog(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.recover.clone() else { return };
+        let when = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| {
+            let m = e.as_secs() / 60;
+            if m < 60 { format!("{m} min ago") } else if m < 48 * 60 { format!("{} h ago", m / 60) } else { format!("{} days ago", m / 1440) }
+        }).unwrap_or_default();
+        egui::Window::new("Recover unsaved work?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(format!("Cuba closed without saving last time. A copy of that design was kept ({when})."));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new("Restore it").strong()).clicked() {
+                    let tmp = p.with_extension("restore.cuba");
+                    let _ = std::fs::copy(&p, &tmp);
+                    self.recover = None;
+                    self.open(tmp.to_string_lossy().into_owned(), ctx);
+                }
+                if ui.button("Discard").clicked() { let _ = std::fs::remove_file(&p); self.recover = None; }
+            });
+        });
+    }
+
+    fn mass_window(&mut self, ctx: &egui::Context) {
+        let (area, com) = crate::model::mass_props(&self.doc.mesh);
+        let rho = crate::model::density(&self.doc.material);
+        let mut open = true;
+        egui::Window::new("Mass properties").open(&mut open).resizable(false).default_pos([320.0, 140.0]).show(ctx, |ui| {
+            egui::Grid::new("mass").num_columns(2).striped(true).show(ui, |ui| {
+                ui.label("Material"); ui.label(RichText::new(&self.doc.material).strong()); ui.end_row();
+                ui.label("Volume"); ui.label(RichText::new(format!("{:.3} cm³", self.doc.volume / 1000.0)).strong()); ui.end_row();
+                ui.label("Surface area"); ui.label(RichText::new(format!("{:.2} cm²", area / 100.0)).strong()); ui.end_row();
+                ui.label("Mass"); ui.label(RichText::new(format!("{:.4} kg", self.doc.volume * 1e-9 * rho)).strong()); ui.end_row();
+                ui.label("Centre of mass"); ui.label(RichText::new(format!("{:.2}, {:.2}, {:.2} mm", com[0], com[1], com[2])).strong()); ui.end_row();
+                let [lo, hi] = self.doc.bbox;
+                ui.label("Bounding box"); ui.label(format!("{:.1} × {:.1} × {:.1} mm", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])); ui.end_row();
+            });
+            ui.weak("Uniform density. Change the material in the top bar.");
+        });
+        if !open { self.show_mass = false; }
+    }
+}
+
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(p) = autosave_path() { let _ = std::fs::remove_file(&p); let _ = std::fs::remove_file(p.with_extension("restore.cuba")); }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        self.sim_poll(&ui.ctx().clone());
         self.load_poll(&ui.ctx().clone());
+        self.autosave_tick(ui.ctx());
+        self.recovery_dialog(ui.ctx());
+        if self.show_mass { self.mass_window(ui.ctx()); }
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.open(f.to_string_lossy().into_owned(), &ui.ctx().clone()); }
         let typing = ui.ctx().egui_wants_keyboard_input();
@@ -1895,7 +1921,7 @@ impl eframe::App for App {
                 if !self.error.is_empty() { ui.separator(); ui.colored_label(Color32::from_rgb(240, 90, 70), &self.error); }
             });
         });
-        egui::Panel::left("side").default_size(250.0).show(ui, |ui| if self.tab == Tab::Simulate { self.sim_panel(ui) } else if self.tab == Tab::Assembly { self.asm_panel(ui) } else { self.browser(ui) });
+        egui::Panel::left("side").default_size(250.0).show(ui, |ui| if self.tab == Tab::Assembly { self.asm_panel(ui) } else { self.browser(ui) });
         if self.tab == Tab::Design {
             egui::Panel::right("props").default_size(290.0).show(ui, |ui| if self.sketching() { self.sketch_panel(ui) } else { self.props(ui) });
         }

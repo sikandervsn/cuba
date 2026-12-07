@@ -9,7 +9,6 @@ use std::sync::mpsc;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const APP_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cuba.z"));
-const SIM_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cuba-sim.z"));
 const GUIDE: &str = include_str!("../AGENT_GUIDE.md");
 const ICON: &[u8] = include_bytes!("../assets/icon-64.rgba");
 const EXAMPLES: [(&str, &str); 6] = [
@@ -21,7 +20,7 @@ const EXAMPLES: [(&str, &str); 6] = [
     ("sweep_loft.json", include_str!("../examples/sweep_loft.json")),
 ];
 /// Files the installer writes (the uninstaller removes exactly these, never whole folders).
-const FILES: [&str; 4] = ["cuba.exe", "cuba-sim.exe", "AGENT_GUIDE.md", "uninstall.exe"];
+const FILES: [&str; 4] = ["cuba.exe", "cuba-sim.exe", "AGENT_GUIDE.md", "uninstall.exe"]; // cuba-sim.exe: removed by uninstall if an older version left it
 const MESH_EXTS: [&str; 6] = [".stl", ".3mf", ".step", ".stp", ".igs", ".iges"];
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Cuba";
 
@@ -110,7 +109,7 @@ impl eframe::App for Wizard {
                     ui.checkbox(&mut self.o.start_menu, "Start menu shortcut");
                     ui.checkbox(&mut self.o.desktop, "Desktop shortcut");
                     ui.add_space(8.0);
-                    ui.label(RichText::new(format!("Needs about {} MB. Installs for this user only, no administrator rights.", (APP_Z.len() + SIM_Z.len()) * 25 / 10 / 1_000_000)).size(12.0).color(Color32::from_gray(150)));
+                    ui.label(RichText::new(format!("Needs about {} MB. Installs for this user only, no administrator rights.", APP_Z.len() * 25 / 10 / 1_000_000)).size(12.0).color(Color32::from_gray(150)));
                 }
                 Stage::Working => { ui.horizontal(|ui| { ui.spinner(); ui.label(&self.step); }); }
                 Stage::Done if self.uninstall => { ui.label(RichText::new("Cuba has been removed.").size(16.0)); }
@@ -172,7 +171,6 @@ fn install(o: &Opts, say: &dyn Fn(&str)) -> Result<(), String> {
     std::fs::create_dir_all(dir.join("examples")).map_err(|e| format!("{}: {e}", dir.display()))?;
     say("Copying Cuba…");
     write(&dir.join("cuba.exe"), &inflate(APP_Z)?)?;
-    write(&dir.join("cuba-sim.exe"), &inflate(SIM_Z)?)?;
     write(&dir.join("AGENT_GUIDE.md"), GUIDE.as_bytes())?;
     for (n, t) in EXAMPLES { write(&dir.join("examples").join(n), t.as_bytes())?; }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;

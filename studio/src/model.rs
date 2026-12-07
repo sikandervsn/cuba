@@ -114,6 +114,8 @@ pub enum Command {
     Edit { index: usize, feature: Feature },
     Delete { index: usize },
     Suppress { index: usize, off: bool },
+    /// Move a step to another place in the history (sketch references follow it).
+    Reorder { index: usize, to: usize },
     Undo,
     Redo,
     New,
@@ -127,7 +129,6 @@ pub enum Command {
     Save { path: String },
     Load { path: String },
     /// Spec as `cuba run` takes it, without `model`/`material` (filled in from the part).
-    Simulate { spec: Value },
     Info,
     /// Assembly: a new empty part, which becomes the one being edited.
     AddPart { #[serde(default)] name: Option<String> },
@@ -187,11 +188,6 @@ pub struct Doc {
     pub bbox: [[f64; 3]; 2],
     pub fail: Option<(usize, String)>,
     pub status: String,
-    pub sim: Option<Value>,
-    pub sim_png: Option<String>,
-    /// Result per triangle of the edited part, 0..1 of (min, max); NaN where unknown.
-    pub sim_tri: Vec<f32>,
-    pub sim_range: (f64, f64, String),
     undo: Vec<Snap>,
     redo: Vec<Snap>,
     /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
@@ -696,10 +692,27 @@ impl Doc {
                 }
                 self.rebuild();
             }
+            Command::Reorder { index, to } => {
+                let n = self.items.len();
+                if index >= n || to >= n { return Err("no such feature".into()); }
+                if index == to { return Ok(self.info()); }
+                let mut items = self.items.clone();
+                let mut i = index;
+                while i != to {
+                    let (a, b) = if to > i { (i, i + 1) } else { (i - 1, i) };
+                    if refs(&items[b].f).contains(&a) { return Err(format!("step {} is built from step {}, so it has to stay after it", b + 1, a + 1)); }
+                    items.swap(a, b);
+                    for it in &mut items { for r in refs_mut(&mut it.f) { if *r == a { *r = b; } else if *r == b { *r = a; } } }
+                    i = if to > i { i + 1 } else { i - 1 };
+                }
+                self.snapshot();
+                self.items = items;
+                self.rebuild();
+            }
             Command::Suppress { index, off } => { self.snapshot(); self.items.get_mut(index).ok_or("no such feature")?.off = off; self.rebuild(); }
             Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; let c = self.snap(); self.redo.push(c); self.restore(p); self.rebuild(); }
             Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; let c = self.snap(); self.undo.push(c); self.restore(p); self.rebuild(); }
-            Command::New => { self.snapshot(); self.cache.clear(); self.restore(Snap { parts: vec![first_part()], active: 0, mates: vec![] }); self.sim = None; self.rebuild(); }
+            Command::New => { self.snapshot(); self.cache.clear(); self.restore(Snap { parts: vec![first_part()], active: 0, mates: vec![] }); self.rebuild(); }
             Command::AddPart { name } => {
                 self.snapshot();
                 let n = name.unwrap_or_else(|| format!("Part {}", self.parts.len() + 1));
@@ -827,7 +840,6 @@ impl Doc {
                 self.restore(Snap { parts, active: 0, mates });
                 self.rebuild();
             }
-            Command::Simulate { spec } => return self.simulate(spec),
             Command::Info => {}
         }
         Ok(self.info())
@@ -842,8 +854,11 @@ impl Doc {
             }).collect::<Vec<_>>(),
             "material": self.material,
             "volume_mm3": (self.volume * 1000.0).round() / 1000.0,
+            "bodies": pieces(&self.mesh),
             "mass_kg": (self.volume * 1e-9 * density(&self.material) * 1e6).round() / 1e6,
             "bbox_mm": self.bbox,
+            "area_mm2": (mass_props(&self.mesh).0 * 1000.0).round() / 1000.0,
+            "center_of_mass_mm": mass_props(&self.mesh).1.map(|x| (x * 1000.0).round() / 1000.0),
             "triangles": self.mesh.tris.len(),
             "error": self.fail.as_ref().map(|f| format!("feature {}: {}", f.0 + 1, f.1)),
             "status": self.status,
@@ -1051,81 +1066,7 @@ impl Doc {
         };
     }
 
-/// Colour each triangle from the simulator's voxel field (nearest solid voxels around its centre).
-    fn colour_from(&mut self, f: &Value) {
-        let num = |k: &str| f[k].as_f64().unwrap_or(0.0);
-        let (h, lo, hi) = (num("h"), num("min"), num("max"));
-        let o: Vec<f64> = f["origin"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
-        let d: Vec<i64> = f["dims"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-        let v: Vec<f64> = f["v"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(-1.0)).collect()).unwrap_or_default();
-        if o.len() != 3 || d.len() != 3 || h <= 0.0 || v.len() as i64 != d[0] * d[1] * d[2] { return; }
-        let at = |i: i64, j: i64, k: i64| -> Option<f64> {
-            if i < 0 || j < 0 || k < 0 || i >= d[0] || j >= d[1] || k >= d[2] { return None; }
-            let x = v[(i + d[0] * (j + d[1] * k)) as usize];
-            (x != -1.0).then_some(x)
-        };
-        let span = (hi - lo).max(1e-300);
-        self.sim_tri = self.mesh.tris.iter().map(|t| {
-            let c: Vec<f64> = (0..3).map(|a| t.iter().map(|&i| self.mesh.pos[i as usize][a] as f64).sum::<f64>() / 3.0).collect();
-            let g: Vec<i64> = (0..3).map(|a| ((c[a] - o[a]) / h).floor() as i64).collect();
-            for r in 0..=2i64 {
-                let (mut s, mut n) = (0.0, 0);
-                for k in -r..=r { for j in -r..=r { for i in -r..=r { if let Some(x) = at(g[0] + i, g[1] + j, g[2] + k) { s += x; n += 1; } } } }
-                if n > 0 { return ((s / n as f64 - lo) / span) as f32; }
-            }
-            f32::NAN
-        }).collect();
-        self.sim_range = (lo, hi, f["what"].as_str().unwrap_or("").to_string());
-    }
 
-    fn simulate(&mut self, spec: Value) -> Result<Value, String> {
-        let job = self.sim_job(spec)?;
-        self.sim_done(job.0, job.1)
-    }
-
-    /// Write the mesh and spec for the simulator; returns the process to run (on any thread) and the spec.
-    pub fn sim_job(&self, mut spec: Value) -> Result<(std::process::Command, Value), String> {
-        if self.mesh.tris.is_empty() { return Err("model a part first".into()); }
-        let n = pieces(&self.mesh);
-        if n > 1 { return Err(format!("the part is {n} separate pieces; pieces not touching the fixed side would float away. Join them (overlap them) or delete the extras, then run again")); }
-        let dir = std::env::temp_dir();
-        let stl = dir.join("cuba-sim.stl");
-        std::fs::write(&stl, stl_binary(&self.mesh)).map_err(ke)?;
-        if !spec.is_object() { spec = json!({}); }
-        spec["model"] = json!(stl.to_string_lossy());
-        spec["png"] = json!(dir.join("cuba-sim.png").to_string_lossy());
-        let field = dir.join("cuba-sim-field.json");
-        let _ = std::fs::remove_file(&field);
-        let _ = std::fs::remove_file(dir.join("cuba-sim.png"));
-        spec["field"] = json!(field.to_string_lossy());
-        if spec.get("material").is_none() { spec["material"] = json!(self.material); }
-        let mut c = std::process::Command::new(sim_exe());
-        c.arg("run").arg(spec.to_string());
-        #[cfg(windows)]
-        { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
-        Ok((c, spec))
-    }
-
-    /// Read the simulator's results (run the job from sim_job first).
-    pub fn sim_done(&mut self, mut job: std::process::Command, spec: Value) -> Result<Value, String> {
-        let out = job.output().map_err(|e| format!("simulator not found ({e}); put cuba-sim next to cuba"))?;
-        self.sim_read(out, &spec)
-    }
-
-    pub fn sim_read(&mut self, out: std::process::Output, spec: &Value) -> Result<Value, String> {
-        if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()); }
-        let v: Value = serde_json::from_slice(&out.stdout).map_err(ke)?;
-        self.sim = Some(v.clone());
-        let png = spec["png"].as_str().unwrap_or_default().to_string();
-        self.sim_png = std::path::Path::new(&png).exists().then_some(png);
-        self.sim_tri.clear();
-        if let Some(f) = spec["field"].as_str().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) { self.colour_from(&f); }
-        self.status = "Simulation done".into();
-        let mut v = v;
-        v["coloured_triangles"] = json!(self.sim_tri.iter().filter(|x| !x.is_nan()).count());
-        v["triangles"] = json!(self.mesh.tris.len());
-        Ok(v)
-    }
 }
 
 /// Number of separate pieces in a mesh (triangles joined by shared vertex positions).
@@ -1143,6 +1084,47 @@ fn pieces(m: &TriMesh) -> usize {
     let mut roots = std::collections::HashSet::new();
     for u in used { roots.insert(root(&mut par, u)); }
     roots.len()
+}
+
+/// Earlier steps a feature builds on (sketch indices).
+fn refs(f: &Feature) -> Vec<usize> {
+    match f {
+        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
+        Feature::Loft { sketches, .. } => sketches.clone(),
+        _ => vec![],
+    }
+}
+fn refs_mut(f: &mut Feature) -> Vec<&mut usize> {
+    match f {
+        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![sketch],
+        Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
+        _ => vec![],
+    }
+}
+
+/// Surface area (mm²) and centre of mass (mm, uniform density) of a closed mesh.
+pub fn mass_props(m: &TriMesh) -> (f64, [f64; 3]) {
+    let (mut area, mut vol, mut c) = (0.0, 0.0, [0.0f64; 3]);
+    for t in &m.tris {
+        let [a, b, d] = t.map(|i| m.pos[i as usize].map(|x| x as f64));
+        let (u, w) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - a[0], d[1] - a[1], d[2] - a[2]]);
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        area += (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0;
+        // Signed tetrahedron (origin, a, b, d).
+        let v = (a[0] * (b[1] * d[2] - b[2] * d[1]) - a[1] * (b[0] * d[2] - b[2] * d[0]) + a[2] * (b[0] * d[1] - b[1] * d[0])) / 6.0;
+        vol += v;
+        for k in 0..3 { c[k] += v * (a[k] + b[k] + d[k]) / 4.0; }
+    }
+    if vol.abs() < 1e-12 { return (area, [0.0; 3]); }
+    (area, c.map(|x| x / vol))
+}
+
+/// The design as .cuba JSON (what Save writes).
+impl Doc {
+    pub fn design_json(&mut self) -> String {
+        self.sync();
+        serde_json::to_string_pretty(&json!({ "cuba": 2, "parts": self.parts, "mates": self.mates })).unwrap_or_default()
+    }
 }
 
 /// Solve a sketch's constraints in place; refuse a sketch whose constraints conflict.
@@ -1192,17 +1174,6 @@ fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
     let features: Vec<Item> = serde_json::from_value(v["features"].clone()).map_err(ke)?;
     let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
     Ok((vec![Part { features, material: v["material"].as_str().unwrap_or("steel").into(), fixed: true, ..Part::new(name) }], vec![]))
-}
-
-fn sim_exe() -> std::path::PathBuf {
-    if let Ok(p) = std::env::var("CUBA_SIM") { return p.into(); }
-    if let Ok(me) = std::env::current_exe() {
-        let d = me.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        for c in [d.join("cuba-sim.exe"), d.join("cuba-sim"), d.join("../../../target/release/cuba-sim.exe"), d.join("../../../target/release/cuba-sim")] {
-            if c.exists() { return c; }
-        }
-    }
-    "cuba-sim".into()
 }
 
 fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }

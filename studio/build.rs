@@ -1,5 +1,5 @@
 // Embeds the app icon and version info on Windows; for the installer build (feature "setup"),
-// compresses the payload from $CUBA_PAYLOAD (cuba.exe + cuba-sim.exe) into OUT_DIR.
+// compresses the payload from $CUBA_PAYLOAD (cuba.exe) into OUT_DIR.
 fn main() {
     println!("cargo:rerun-if-changed=assets/cuba.ico");
     println!("cargo:rerun-if-env-changed=CUBA_PAYLOAD");
@@ -15,9 +15,9 @@ fn main() {
     }
     if std::env::var_os("CARGO_FEATURE_SETUP").is_some() {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-        let dir = std::env::var("CUBA_PAYLOAD").expect("set CUBA_PAYLOAD to the folder holding the built cuba and cuba-sim executables");
+        let dir = std::env::var("CUBA_PAYLOAD").expect("set CUBA_PAYLOAD to the folder holding the built cuba executable");
         let ext = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") { ".exe" } else { "" };
-        for name in ["cuba", "cuba-sim"] {
+        for name in ["cuba"] {
             let src = std::path::Path::new(&dir).join(format!("{name}{ext}"));
             println!("cargo:rerun-if-changed={}", src.display());
             let data = std::fs::read(&src).unwrap_or_else(|e| panic!("{}: {e}", src.display()));

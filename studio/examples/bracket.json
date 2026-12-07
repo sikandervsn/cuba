@@ -12,6 +12,5 @@
   {"cmd": "add", "feature": {"type": "Chamfer", "distance": 1.0, "edges": [[80, 20, 8]]}},
   {"cmd": "save", "path": "bracket.cuba"},
   {"cmd": "export_stl", "path": "bracket.stl"},
-  {"cmd": "export_step", "path": "bracket.step"},
-  {"cmd": "simulate", "spec": {"analysis": "static", "fix": ["xmin"], "loads": [{"region": "xmax", "force": [0, 0, -200]}], "resolution": 40}}
+  {"cmd": "export_step", "path": "bracket.step"}
 ]

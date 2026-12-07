@@ -25,7 +25,7 @@ use std::io::{BufRead, Write};
 const TOOL_DOC: &str = "Run Cuba CAD commands in order on the open design and return its state. \
 Each command is an object with \"cmd\": add{feature} | edit{index,feature} | delete{index} | suppress{index,off} | undo | redo | new | \
 material{name: steel|stainless|aluminum|titanium|copper|pla|petg|abs|nylon} | export_stl{path} | export_step{path} | export3mf{path} | export_drawing{path} (A4 SVG: front/top/right/iso views, hidden lines dashed, overall dimensions, title block) | save{path} | load{path} | \
-simulate{spec:{analysis: static|thermal|modal, fix:[\"xmin\"...], loads:[{region,force:[fx,fy,fz]}], heat, temps, modes, resolution}} | info. \
+info. \
 Features (\"type\"): Sketch{plane: XY|XZ|YZ, offset, shapes:[{shape: Rect{x0,y0,x1,y1} | Circle{cx,cy,r} | Polygon{cx,cy,r,n} | Slot{x0,y0,x1,y1,r} | Spline{pts:[[x,y]...], closed (default true)} (smooth curve through the points) | Poly{pts:[[x,y]...], bulge:[per side: tan(arc sweep/4), 0 = line], closed (default true; open lines are not extruded)}}], constraints:[{c: Fix{p,at} | Coincident{a,b} | Horizontal{l} | Vertical{l} | \
 Parallel{a,b} | Perpendicular{a,b} | Equal{a,b} | Length{l,d} | Distance{a,b,d} | HDistance{a,b,d} | VDistance{a,b,d} | Radius{s,r} | EqualRadius{a,b} | \
 Angle{a,b,deg} | PointOnLine{p,l} | Midpoint{p,l} | Tangent{l,s} | ArcRadius{l,r} | Smooth{p} (sides meeting at Poly vertex p are tangent)}]} where a point ref p=[shape,i] (Poly vertex i; circle/polygon centre i=0; \
@@ -48,7 +48,7 @@ pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     let mut last = doc.info();
     let mut stale_result = false;
     // Modelling commands run in batch mode (no meshing between them); anything that reads
-    // the model (info, export, simulate, measure...) first brings the mesh up to date.
+    // the model (info, export, measure...) first brings the mesh up to date.
     for c in list {
         let modelling = matches!(c, Command::Add { .. } | Command::Edit { .. } | Command::Delete { .. } | Command::Suppress { .. } | Command::Material { .. }
             | Command::AddPart { .. } | Command::SelectPart { .. } | Command::SetPart { .. } | Command::CopyPart { .. } | Command::DeletePart { .. } | Command::Undo | Command::Redo | Command::New);
