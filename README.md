@@ -8,10 +8,10 @@ One 26 MB installer, one command, one MCP server. Runs on integrated graphics.
 
 Simulation has moved out of Cuba into its own upcoming product, **Cuba Sim** (3D and 2D real-world physics). The prototype solver lives at the repo root (`src/`, binary `cuba-sim`).
 
-**[Download Cuba 1.1 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
+**[Download Cuba 1.0 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
 
 Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba: **26 MB installer, 50 MB installed**, no account, works offline.
-A SolidWorks/Fusion user's honest review and what it changed: **[docs/CRITIQUE.md](docs/CRITIQUE.md)**. How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
+How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
 
 ## Cuba
 ```bash

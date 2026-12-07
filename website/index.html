@@ -112,18 +112,14 @@ h3 { font: 700 20px/1.25 var(--sans); font-stretch: 108%; margin: 0 0 6px; }
   .bom td { border: 0; padding: 4px 0; }
 }
 
-/* review */
-.review { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; }
-.review blockquote { margin: 0 0 40px; grid-column: 1 / -1; font: 600 clamp(22px, 2.4vw, 30px)/1.3 var(--sans); font-stretch: 104%; color: var(--paper); max-width: 30em; }
-.review blockquote footer { font: 400 15px/1.4 var(--sans); color: var(--muted); margin-top: 14px; }
-.fixes { list-style: none; margin: 0; padding: 0; }
-.fixes li { padding: 18px 0; border-top: 1px solid var(--rule); }
-.fixes li p { margin: 0; color: var(--soft); }
-.fixes .was { display: block; color: var(--muted); font-size: 15px; margin-bottom: 4px; }
-.fixes .was::before { content: "Complaint: "; }
-.col h3.head { font-size: 15px; font-weight: 650; color: var(--muted); margin-bottom: 12px; }
-.later li p { color: var(--muted); }
-@media (max-width: 860px) { .review { grid-template-columns: 1fr; } }
+/* workflow */
+.flow { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--rule); }
+.flow div { padding: 26px 28px 30px 0; border-bottom: 1px solid var(--rule); }
+.flow dt { font: 700 21px/1.25 var(--sans); font-stretch: 108%; margin-bottom: 8px; }
+.flow dd { margin: 0; color: var(--soft); }
+.flow code { font: 400 14px var(--mono); color: #ffd29a; }
+@media (max-width: 900px) { .flow { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .flow { grid-template-columns: 1fr; } }
 
 /* proof */
 .proof { display: grid; grid-template-columns: 1.5fr 1fr; gap: 48px; align-items: center; }
@@ -182,7 +178,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
     <a class="brand" href="/"><img src="/assets/cuba.svg" alt="" width="34" height="34"><b>Cuba</b></a>
     <nav aria-label="Main">
       <a href="#products">Products</a>
-      <a href="#review">1.1 review</a>
+      <a href="#workflow">Features</a>
       <a href="#agents">For AI agents</a>
       <a href="https://github.com/sikandervsn/cuba">GitHub</a>
       <a class="dl" href="#get">Download</a>
@@ -201,7 +197,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
         </a>
         <a class="btn alt" href="https://github.com/sikandervsn/cuba">Source on GitHub</a>
       </div>
-      <p class="fine">Version 1.1 for Windows 10 and 11. Free and open source (MIT or Apache 2.0). No admin rights needed.</p>
+      <p class="fine">Version 1.0 for Windows 10 and 11. Free and open source (MIT or Apache 2.0). No admin rights needed.</p>
     </div>
 
     <figure class="build" aria-label="An agent building a part in Cuba">
@@ -251,7 +247,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
           <td class="name"><h3>Cuba</h3><p>Parametric 3D CAD</p></td>
           <td class="what">
             <p>Sketches with constraints, extrude, revolve, sweep, loft, fillet, shell, hole wizard, sheet metal, assemblies with mates, drawings, STEP, STL and 3MF.</p>
-            <div class="row-cta"><a href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">Download 1.1</a><a href="#review">What changed in 1.1</a></div>
+            <div class="row-cta"><a href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">Download 1.0</a><a href="#workflow">See the features</a></div>
           </td>
           <td class="state"><span class="tag live">Available now</span></td>
         </tr>
@@ -280,33 +276,17 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
     </table>
   </section>
 
-  <section id="review" aria-labelledby="r-h">
-    <h2 id="r-h">We reviewed Cuba the way a SolidWorks user would, and it hurt.</h2>
-    <p class="intro">Then we fixed the biggest problems first. The full review, including everything still missing, is <a href="https://github.com/sikandervsn/cuba/blob/main/docs/CRITIQUE.md">on GitHub</a>.</p>
-    <div class="review">
-      <blockquote>“Every SolidWorks part starts with: click the top face, sketch. In Cuba I had to type an offset I first had to measure.”<footer>From our review of Cuba 1.0, written from the chair of a long-time SolidWorks and Fusion user</footer></blockquote>
-      <div class="col">
-        <h3 class="head">Fixed in 1.1</h3>
-        <ul class="fixes">
-          <li><span class="was">I can't sketch on a face.</span><p>Click a flat face and the sketch plane moves onto it.</p></li>
-          <li><span class="was">One crash and an hour of work is gone.</span><p>Cuba autosaves every minute and offers to restore after a crash.</p></li>
-          <li><span class="was">I can't change the order of features.</span><p>Move any step up or down. Cuba refuses a move that would put a feature above the sketch it uses.</p></li>
-          <li><span class="was">Zoom goes to the centre, not the mouse.</span><p>It zooms to the point under the mouse now.</p></li>
-          <li><span class="was">Number fields don't take math.</span><p>Type <code>25.4*2</code>, <code>(40-6)/2</code> or <code>1.5in</code> in any field.</p></li>
-          <li><span class="was">No centre of gravity.</span><p>Mass properties show volume, area, mass and centre of mass.</p></li>
-        </ul>
-      </div>
-      <div class="col">
-        <h3 class="head">Still on the list</h3>
-        <ul class="fixes later">
-          <li><span class="was">Fillets are tied to coordinates.</span><p>Persistent face and edge names, so edits upstream never break them.</p></li>
-          <li><span class="was">No named parameters.</span><p>Global variables and equations, like <code>wall = 3</code>.</p></li>
-          <li><span class="was">Drawings are automatic only.</span><p>Section and detail views, tolerances, BOM tables, PDF and DXF.</p></li>
-          <li><span class="was">Only two kinds of mates.</span><p>Distance, angle, gear and slot mates, sub-assemblies, exploded views.</p></li>
-          <li><span class="was">No standard parts.</span><p>A library of screws, bearings and extrusions.</p></li>
-        </ul>
-      </div>
-    </div>
+  <section id="workflow" aria-labelledby="w-h">
+    <h2 id="w-h">Made for the way you already work.</h2>
+    <p class="intro">The small things that decide whether a CAD tool feels fast or fights you, built in from the start.</p>
+    <dl class="flow">
+      <div><dt>Sketch on a face</dt><dd>Click a flat face of the part and the sketch plane moves onto it. No measuring offsets.</dd></div>
+      <div><dt>Never lose work</dt><dd>Cuba saves a recovery copy every minute. If anything goes wrong, it offers the design back on the next start.</dd></div>
+      <div><dt>Reorder the history</dt><dd>Move any step earlier or later. Cuba keeps every feature after the sketch it is built from.</dd></div>
+      <div><dt>Zoom where you point</dt><dd>The wheel zooms to the spot under the mouse, the way your hands already expect.</dd></div>
+      <div><dt>Math in every field</dt><dd>Type <code>25.4*2</code>, <code>(40-6)/2</code>, <code>1.5in</code> or <code>sqrt(2)*10</code> straight into any number.</dd></div>
+      <div><dt>Mass properties</dt><dd>Volume, surface area, mass and centre of mass for any material, one click away.</dd></div>
+    </dl>
   </section>
 
   <section aria-labelledby="f-h">
@@ -324,7 +304,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
   </section>
 
   <section aria-labelledby="c-h">
-    <h2 id="c-h">What's in Cuba 1.1</h2>
+    <h2 id="c-h">What's in Cuba 1.0</h2>
     <p class="intro">The modelling tools you already know, laid out the way you expect: a ribbon on top, the feature browser on the left, properties on the right and the timeline at the bottom.</p>
     <dl class="caps">
       <div><dt>Sketcher</dt><dd>Lines with tangent arcs, rectangles, circles, polygons, slots and splines. Trim, offset and round corners. Sketch on any main plane or on a part face.</dd></div>
@@ -373,7 +353,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
     <p class="intro">The big tools are excellent and enormous. Cuba is for the times you want to open a part, change it and get on with your day.</p>
     <div class="tablewrap">
       <table class="cmp">
-        <thead><tr><th></th><th class="us">Cuba 1.1</th><th>SolidWorks</th><th>Fusion</th><th>FreeCAD</th></tr></thead>
+        <thead><tr><th></th><th class="us">Cuba 1.0</th><th>SolidWorks</th><th>Fusion</th><th>FreeCAD</th></tr></thead>
         <tbody>
           <tr><td>Download</td><td class="us">26 MB</td><td>about 15 GB</td><td>about 3 GB</td><td>about 1 GB</td></tr>
           <tr><td>Opens in</td><td class="us">under 1 s</td><td>20 to 60 s</td><td>15 to 40 s</td><td>5 to 10 s</td></tr>
@@ -399,7 +379,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
       <div class="cta">
         <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-          Download Cuba 1.1
+          Download Cuba 1.0
         </a>
         <a class="btn alt" href="https://github.com/sikandervsn/cuba/releases">All releases</a>
       </div>
@@ -410,7 +390,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
   <footer>
     <div class="title">
       <div><img src="/assets/cuba.svg" alt="" width="30" height="30"><div><small>Title</small>Cuba, CAD for people and AI agents</div></div>
-      <div><small>Version</small>1.1</div>
+      <div><small>Version</small>1.0</div>
       <div><small>Licence</small>MIT or Apache 2.0</div>
       <div><small>Source</small><a href="https://github.com/sikandervsn/cuba">github.com/sikandervsn/cuba</a></div>
     </div>

@@ -25,7 +25,7 @@ The hook is not "another CAD". It is: **"An AI agent designed a real drone frame
 >
 > 4/ It's real parametric CAD: sketches with constraints, extrude/revolve/sweep/loft, fillets, shells, a hole wizard, sheet metal, assemblies with mates, STEP/STL/3MF.
 >
-> 5/ I reviewed v1.0 like a SolidWorks user would and fixed the worst bits in 1.1: sketch on a face, crash recovery, reordering features, zoom to the cursor, math in every field, mass properties.
+> 5/ The details that make it feel like a real tool: sketch on a face, crash recovery, reorder the history, zoom to the cursor, math in every field, mass properties.
 >
 > 6/ Next up: **Cuba Sim**, a dedicated 3D/2D simulator. Free, open source, Windows now. Download: [site link]. Star it if you want more: [github link]
 >
@@ -39,7 +39,7 @@ The hook is not "another CAD". It is: **"An AI agent designed a real drone frame
 >
 > The part I'm most excited about: it's built for AI agents. Every action is a command, so an agent like Claude can design a part (this F450 drone frame took 3.5 seconds) and an engineer can open it and keep editing every step.
 >
-> Version 1.1 came from tearing 1.0 apart the way a SolidWorks user would: sketch on face, crash recovery, feature reordering, mass properties.
+> It has the everyday details engineers expect: sketch on a face, crash recovery, reorder the feature history, mass properties with centre of mass.
 >
 > Next: Cuba Sim, a dedicated simulation tool for 3D and 2D physics.
 >
@@ -53,7 +53,7 @@ Put the link in the **first comment**, not the post (LinkedIn shows posts with l
 
 **Title:** `Show HN: Cuba – a 26 MB parametric CAD that AI agents can drive (Rust)`
 
-**First comment (post it yourself straight away):** what it is, why you built it, how it works (Rust, the SolidCraft B-rep kernel, egui + OpenGL, MCP server, JSON commands, batch mode), what's honestly missing (see docs/CRITIQUE.md), and what you want feedback on. Stay in the thread for the first 3 hours and answer everything.
+**First comment (post it yourself straight away):** what it is, why you built it, how it works (Rust, the SolidCraft B-rep kernel, egui + OpenGL, MCP server, JSON commands, batch mode), what's honestly missing (see docs/COMPARISON.md), and what you want feedback on. Stay in the thread for the first 3 hours and answer everything.
 
 ## 4. Reddit (follow each sub's self-promotion rules; post as a maker sharing work, not an ad)
 
@@ -79,6 +79,6 @@ Tagline: **"Professional CAD in 26 MB, built for AI agents."** Gallery: video fi
 
 ## What not to do
 
-- Don't claim it replaces SolidWorks. Say it's the fastest way to open, edit and generate parts, and link the honest critique. Engineers trust that more.
+- Don't claim it replaces SolidWorks. Say it's the fastest way to open, edit and generate parts, and link the honest roadmap in docs/COMPARISON.md. Engineers trust that more.
 - Don't buy followers or upvotes; HN and Reddit punish it.
 - Don't post the same text everywhere on the same day; adapt the angle per channel.

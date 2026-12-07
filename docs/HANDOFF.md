@@ -3,7 +3,7 @@
 Written for the next Claude Code session, which continues this project on a new device.
 Read this first, then `README.md`, `docs/design.md`, and the code in `src/`.
 
-> **Update 2026-12-07 (Cuba 1.1):** simulation was removed from the Cuba app (no Simulate tab, no `simulate` command, the installer no longer ships `cuba-sim`). It will return as a separate product, **Cuba Sim**. The voxel solver at the repo root (`src/`, binary `cuba-sim`) is its prototype. Sections below that describe simulation inside Cuba are history. Current review and roadmap: `docs/CRITIQUE.md`, `docs/COMPARISON.md`; launch plan: `docs/LAUNCH.md`.
+> **Update 2026-12-07 (Cuba 1.0 final):** simulation was removed from the Cuba app (no Simulate tab, no `simulate` command, the installer no longer ships `cuba-sim`). It will return as a separate product, **Cuba Sim**. The voxel solver at the repo root (`src/`, binary `cuba-sim`) is its prototype. Sections below that describe simulation inside Cuba are history. Roadmap: `docs/COMPARISON.md`; launch plan: `docs/LAUNCH.md`. Version stays 1.0.0.
 
 ---
 
