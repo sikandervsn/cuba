@@ -242,6 +242,9 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width
 .cmp .us { background: rgba(56, 214, 255, .07); color: var(--paper); font-weight: 650; }
 .cmp thead .us { color: var(--paper); border-radius: 8px 8px 0 0; }
 .note { font-size: 14px; color: var(--muted); margin-top: 16px; }
+.tour { margin: 0 0 40px; }
+.tour video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--rule); background: #070d1c; }
+.tour figcaption { font-size: 14.5px; color: var(--muted); margin-top: 10px; }
 
 /* get it */
 .get { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
@@ -482,11 +485,19 @@ footer { padding-block: 0 40px; }
       <h2 id="s-h">Small enough to just try.</h2>
       <p class="intro">The big packages are excellent and enormous. Cuba is for the times you want to open a part, change it and get on with your day.</p>
     </div>
+    <figure class="tour">
+      <video controls playsinline preload="none" poster="/assets/cuba-tour.jpg" width="1280" height="720">
+        <source src="/assets/cuba-tour.mp4" type="video/mp4">
+      </video>
+      <figcaption>Cuba in 65 seconds, with sound: the robot arm build in real time, and how its requirements compare.</figcaption>
+    </figure>
     <div class="tablewrap">
       <table class="cmp">
         <thead><tr><th scope="col"><span class="skip-sr"></span></th><th scope="col" class="us">Cuba 1.0</th><th scope="col">SolidWorks</th><th scope="col">Fusion</th><th scope="col">FreeCAD</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Download</th><td class="us">26 MB</td><td>about 15 GB</td><td>about 3 GB</td><td>about 1 GB</td></tr>
+          <tr><th scope="row">Download</th><td class="us">26 MB</td><td>several GB</td><td>8.5 GB</td><td>428 MB</td></tr>
+          <tr><th scope="row">Memory (RAM)</th><td class="us">about 230 MB used</td><td>16 GB minimum</td><td>8 GB minimum</td><td>not published</td></tr>
+          <tr><th scope="row">Graphics</th><td class="us">integrated is fine</td><td>certified card</td><td>DirectX 11, 1 GB</td><td>OpenGL</td></tr>
           <tr><th scope="row">Opens in</th><td class="us">under 1 s</td><td>20 to 60 s</td><td>15 to 40 s</td><td>5 to 10 s</td></tr>
           <tr><th scope="row">Account or internet</th><td class="us">not needed</td><td>licence</td><td>required</td><td>not needed</td></tr>
           <tr><th scope="row">Price</th><td class="us">free</td><td>paid</td><td>subscription</td><td>free</td></tr>
@@ -494,7 +505,7 @@ footer { padding-block: 0 40px; }
         </tbody>
       </table>
     </div>
-    <p class="note">Sizes and start times are typical figures on a recent laptop.</p>
+    <p class="note">Download, memory and graphics for the other tools are their makers' published requirements (December 2026). Cuba's memory is measured with the six-part robot arm open, on an i7-12700H laptop. Start times are typical figures on a recent laptop.</p>
   </section>
 
   <section id="get" aria-labelledby="g-h">
