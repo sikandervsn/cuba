@@ -199,6 +199,13 @@ struct App {
     /// Command palette (Ctrl+K): open, query text, highlighted row.
     palette: Option<(String, usize)>,
     recent: Vec<String>,
+    zcache: ZCache,
+    /// Hash of the design when it was last opened or saved (unsaved-changes check).
+    saved: u64,
+    /// What to do once the "Save changes?" question is answered.
+    ask: Option<Pending>,
+    /// The window may close now (changes saved or dropped on purpose).
+    closing: bool,
     interf: Option<Value>,
 }
 
@@ -272,13 +279,21 @@ fn snap(q: [f64; 2]) -> [f64; 2] { [q[0].round(), q[1].round()] }
 /// Low-resolution depth buffer for hidden edges and picking.
 struct ZBuf { w: usize, h: usize, s: f32, o: Pos2, z: Vec<f32>, id: Vec<u32> }
 
+/// Picking buffer kept from the last frame, with the key of what it shows.
+#[derive(Default)]
+struct ZCache(Option<(u64, ZBuf)>);
+
 impl ZBuf {
     fn new(rect: Rect, s: f32) -> ZBuf {
         let (w, h) = ((rect.width() / s) as usize + 1, (rect.height() / s) as usize + 1);
         ZBuf { w, h, s, o: rect.min, z: vec![f32::MAX; w * h], id: vec![u32::MAX; w * h] }
     }
+    /// No picking this frame: every lookup misses, every edge counts as visible.
+    fn empty(rect: Rect) -> ZBuf { ZBuf { w: 0, h: 0, s: 1.0, o: rect.min, z: vec![], id: vec![] } }
     fn tri(&mut self, p: [(Pos2, f32); 3], id: u32) {
-        let q: Vec<(f32, f32)> = p.iter().map(|(a, _)| ((a.x - self.o.x) / self.s, (a.y - self.o.y) / self.s)).collect();
+        let q: [(f32, f32); 3] = p.map(|(a, _)| ((a.x - self.o.x) / self.s, (a.y - self.o.y) / self.s));
+        // Wholly off screen: nothing to draw.
+        if q.iter().all(|a| a.0 < 0.0) || q.iter().all(|a| a.1 < 0.0) || q.iter().all(|a| a.0 >= self.w as f32) || q.iter().all(|a| a.1 >= self.h as f32) { return; }
         let (x0, x1) = (q.iter().map(|a| a.0).fold(f32::MAX, f32::min).max(0.0) as usize, q.iter().map(|a| a.0).fold(f32::MIN, f32::max).min(self.w as f32 - 1.0).max(0.0) as usize);
         let (y0, y1) = (q.iter().map(|a| a.1).fold(f32::MAX, f32::min).max(0.0) as usize, q.iter().map(|a| a.1).fold(f32::MIN, f32::max).min(self.h as f32 - 1.0).max(0.0) as usize);
         let area = (q[1].0 - q[0].0) * (q[2].1 - q[0].1) - (q[2].0 - q[0].0) * (q[1].1 - q[0].1);
@@ -545,6 +560,10 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
 }
 
 
+/// An action that would throw away unsaved changes.
+#[derive(Clone)]
+enum Pending { Close, New, Open(String) }
+
 impl App {
     fn new() -> App {
         let mut doc = Doc::new();
@@ -555,12 +574,53 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
     }
 
     fn exec(&mut self, c: Command) {
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
+    }
+
+    fn design_hash(&mut self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.doc.design_json().hash(&mut h);
+        h.finish()
+    }
+    /// Changed since it was opened or saved (an empty new design never counts).
+    fn dirty(&mut self) -> bool {
+        if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
+        self.design_hash() != self.saved
+    }
+    fn mark_saved(&mut self) { self.saved = self.design_hash(); }
+    /// Close, New or Open: ask first if that would lose unsaved changes.
+    fn request(&mut self, p: Pending, ctx: &egui::Context) {
+        if self.dirty() { self.ask = Some(p); } else { self.go(p, ctx); }
+    }
+    fn go(&mut self, p: Pending, ctx: &egui::Context) {
+        match p {
+            Pending::Close => { self.closing = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+            Pending::New => { self.exec(Command::New); self.selected = None; self.path = None; self.mark_saved(); }
+            Pending::Open(path) => self.open(path, ctx),
+        }
+    }
+    fn save_changes_dialog(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.ask.clone() else { return };
+        let name = self.path.as_deref().and_then(|x| std::path::Path::new(x).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
+        egui::Window::new("Save changes?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(format!("Save changes to {name} before {}?", match p { Pending::Close => "closing", Pending::New => "starting a new design", Pending::Open(_) => "opening another file" }));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new("Save").strong()).clicked() {
+                    self.ask = None;
+                    self.save(false);
+                    if !self.dirty() { self.go(p.clone(), ctx); }
+                }
+                if ui.button("Don't save").clicked() { self.ask = None; self.go(p.clone(), ctx); }
+                if ui.button("Cancel").clicked() { self.ask = None; }
+            });
+        });
     }
 
     fn add(&mut self, f: Feature) {
@@ -940,13 +1000,13 @@ impl App {
             ui.label(RichText::new("Cuba").strong().size(16.0).color(Color32::from_gray(235)));
             ui.add_space(8.0);
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
-                if ui.button("🗋  New").clicked() { self.exec(Command::New); self.selected = None; self.path = None; ui.close(); }
-                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).add_filter("Cuba design or script", &["cuba", "json"]).add_filter("Mesh (STL, 3MF)", &["stl", "3mf"]).add_filter("CAD (STEP, IGES)", &["step", "stp", "igs", "iges"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.open(p, ui.ctx()); } ui.close(); }
+                if ui.button("🗋  New").clicked() { self.request(Pending::New, ui.ctx()); ui.close(); }
+                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).add_filter("Cuba design or script", &["cuba", "json"]).add_filter("Mesh (STL, 3MF)", &["stl", "3mf"]).add_filter("CAD (STEP, IGES)", &["step", "stp", "igs", "iges"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.request(Pending::Open(p), ui.ctx()); } ui.close(); }
                 if !self.recent.is_empty() {
                     ui.menu_button("🕘  Open recent", |ui| {
                         for p in self.recent.clone() {
                             let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p.clone());
-                            if ui.button(name).on_hover_text(&p).clicked() { self.open(p, ui.ctx()); ui.close(); }
+                            if ui.button(name).on_hover_text(&p).clicked() { self.request(Pending::Open(p), ui.ctx()); ui.close(); }
                         }
                     });
                 }
@@ -1030,7 +1090,10 @@ impl App {
             let script = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
             let r = match script {
                 Some(Value::Array(list)) => {
-                    let keep: Vec<Value> = list.into_iter().filter(|c| !matches!(c["cmd"].as_str(), Some("save" | "export_stl" | "export_step" | "export3mf" | "export_drawing"))).collect();
+                    // Opening a script only builds the model: never let a downloaded file write anywhere
+                    // (save, exports, render) or pull in other designs (load, import_part).
+                    let keep: Vec<Value> = list.into_iter().filter(|c| matches!(c["cmd"].as_str(), Some("add" | "edit" | "delete" | "suppress" | "reorder" | "undo" | "redo" | "new"
+                        | "material" | "add_part" | "select_part" | "set_part" | "copy_part" | "delete_part" | "add_mate" | "edit_mate" | "delete_mate" | "info" | "interference"))).collect();
                     crate::run_all(&mut d, Value::Array(keep)).map(|_| None).map_err(|e| format!("script stopped: {e}"))
                 }
                 _ => d.run(Command::Load { path: path.clone() }).map(|_| Some(path)),
@@ -1047,7 +1110,9 @@ impl App {
         match rx.try_recv() {
             Ok((d, r)) => {
                 self.doc = d;
+                let restored = matches!(&r, Ok(Some(x)) if x.ends_with("autosave.restore.cuba"));
                 match r { Ok(p) => { self.path = p.filter(|x| !x.ends_with("autosave.restore.cuba")); self.error.clear(); } Err(e) => self.error = e }
+                if restored { self.saved = 0; } else { self.mark_saved(); }
                 self.loading = None;
                 self.selected = None; self.tool = Tool::Select; self.picked.clear();
                 self.set_rib(if self.doc.assembly() { Rib::Assemble } else { Rib::Solid });
@@ -1069,7 +1134,10 @@ impl App {
 
     fn save(&mut self, ask: bool) {
         let p = if ask || self.path.is_none() { self.file_dialog(true, "cuba", "Cuba design") } else { self.path.clone() };
-        if let Some(p) = p { self.exec(Command::Save { path: p.clone() }); self.remember(&p); self.path = Some(p); }
+        if let Some(p) = p {
+            self.exec(Command::Save { path: p.clone() });
+            if self.error.is_empty() { self.remember(&p); self.path = Some(p); self.mark_saved(); }
+        }
     }
 
     /// Section view: hide everything past a plane across X, Y or Z; cut faces show red inside.
@@ -1513,7 +1581,24 @@ impl App {
         let assy = self.tab == Tab::Assembly;
         let show: Vec<usize> = if assy { (0..self.doc.parts.len()).filter(|&i| !self.doc.parts[i].hidden).collect() } else { vec![self.doc.active] };
         let light = norm([0.35, -0.45, 0.85]);
-        let mut zb = ZBuf::new(rect, 2.0);
+        // The CPU picking buffer is only needed by tools that pick under the mouse, and only
+        // has to be redrawn when the view or the model changed (not every frame).
+        let need_pick = assy || !self.picked.is_empty() || matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces | Tool::Hole | Tool::SketchFace | Tool::Measure | Tool::Move | Tool::Mate(_));
+        let zkey = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for x in [self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.target[0], self.cam.target[1], self.cam.target[2], rect.min.x, rect.min.y, rect.max.x, rect.max.y] { x.to_bits().hash(&mut h); }
+            (self.cam.ortho, assy, self.section.map(|(k, o, f)| (k, o.to_bits(), f))).hash(&mut h);
+            for &pi in &show {
+                let mm = self.doc.part_mesh(pi);
+                (pi, mm.pos.as_ptr() as usize, mm.pos.len(), mm.tris.len()).hash(&mut h);
+                for r in self.doc.parts[pi].matrix() { for x in r { x.to_bits().hash(&mut h); } }
+            }
+            h.finish()
+        };
+        let cached = self.zcache.0.take().filter(|c| need_pick && c.0 == zkey).map(|c| c.1);
+        let fill = need_pick && cached.is_none();
+        let mut zb = cached.unwrap_or_else(|| if need_pick { ZBuf::new(rect, 2.0) } else { ZBuf::empty(rect) });
         let sec = self.section;
         let mut owner: Vec<(usize, u32, Vec<V3>)> = Vec::new();
         let mut gid = 0u32;
@@ -1557,12 +1642,12 @@ impl App {
                 }
             }
             // CPU depth buffer: only for picking faces/parts under the mouse.
-            for (ti, t) in mm.tris.iter().enumerate() {
+            if fill { for (ti, t) in mm.tris.iter().enumerate() {
                 let [a0, b0, c0] = t.map(|i| pos[i as usize]);
                 for [a, b, c] in clip_tri([a0, b0, c0], sec) {
                     if let (Some(pa), Some(pb), Some(pc)) = (v.project(a), v.project(b), v.project(c)) { zb.tri([pa, pb, pc], gid + ti as u32); }
                 }
-            }
+            } }
             owner.push((pi, gid, pos));
             gid += mm.tris.len() as u32;
         }
@@ -1579,7 +1664,8 @@ impl App {
 
         // Edges (hidden ones removed), hover + picked highlight.
         let mut hover_edge: Option<(usize, f32)> = None;
-        for (ei, e) in self.doc.edges.iter().enumerate().filter(|_| !assy) {
+        let edge_overlay = !assy && (!self.picked.is_empty() || matches!(self.tool, Tool::PickEdges(_)));
+        for (ei, e) in self.doc.edges.iter().enumerate().filter(|_| edge_overlay) {
             let picked = self.picked.iter().any(|q| (q[0] - self.doc.edge_mids[ei][0]).abs() + (q[1] - self.doc.edge_mids[ei][1]).abs() + (q[2] - self.doc.edge_mids[ei][2]).abs() < 1e-6);
             for w in e.windows(2) {
                 let Some((w0, w1)) = clip_seg(w[0], w[1], sec) else { continue };
@@ -1863,6 +1949,7 @@ impl App {
             };
             p.text(rect.left_bottom() + Vec2::new(12.0, -10.0), egui::Align2::LEFT_BOTTOM, hint, egui::FontId::proportional(14.0), Color32::from_gray(190));
         }
+        if need_pick { self.zcache.0 = Some((zkey, zb)); }
     }
 }
 
@@ -1882,8 +1969,8 @@ impl App {
         use std::f32::consts::FRAC_PI_2;
         let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.tool = t; };
         match name {
-            "New design" => { self.exec(Command::New); self.selected = None; self.path = None; }
-            "Open…" => { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).pick_file() { self.open(p.to_string_lossy().into_owned(), ctx); } }
+            "New design" => self.request(Pending::New, ctx),
+            "Open…" => { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).pick_file() { self.request(Pending::Open(p.to_string_lossy().into_owned()), ctx); } }
             "Save" => self.save(false), "Save as…" => self.save(true),
             "Undo" => self.exec(Command::Undo), "Redo" => self.exec(Command::Redo),
             "Line" => sk(self, Tool::Line), "Rectangle" => sk(self, Tool::Rect), "Circle" => sk(self, Tool::Circle), "Polygon" => sk(self, Tool::Polygon),
@@ -2006,12 +2093,16 @@ impl eframe::App for App {
         self.load_poll(&ui.ctx().clone());
         self.autosave_tick(ui.ctx());
         self.recovery_dialog(ui.ctx());
+        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
+            if self.dirty() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose); self.ask = Some(Pending::Close); }
+        }
+        self.save_changes_dialog(&ui.ctx().clone());
         if self.show_mass { self.mass_window(ui.ctx()); }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) { self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) }; }
         let palette_open = self.palette.is_some();
         self.palette_ui(&ui.ctx().clone());
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
-        if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.open(f.to_string_lossy().into_owned(), &ui.ctx().clone()); }
+        if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
         let typing = ui.ctx().egui_wants_keyboard_input() || palette_open;
         if !palette_open && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
@@ -2026,8 +2117,9 @@ impl eframe::App for App {
             v.dedup();
             if !v.is_empty() { self.delete_shapes(&v); }
         }
-        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { self.exec(Command::Undo); }
-        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) { self.exec(Command::Redo); }
+        // Ctrl+Z inside a number box undoes the typing, not the model.
+        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { self.exec(Command::Undo); }
+        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) { self.exec(Command::Redo); }
         if !typing && !ui.input(|i| i.modifiers.any()) {
             let key = |k: egui::Key| ui.input(|i| i.key_pressed(k));
             let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.tool = t; };

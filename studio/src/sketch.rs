@@ -219,8 +219,8 @@ fn residuals(m: &Map, cons: &[Con], x: &[f64], out: &mut Vec<f64>) -> Result<(),
             Con::Tangent { l, s } => {
                 let (a, _) = m.l(l)?;
                 let (u, o) = (vec(m.l(l)?), pt(a));
-                let c = m.off[s];
                 if !matches!(m.shapes.get(s), Some(Shape2::Circle { .. })) { return Err("tangent needs a circle".into()); }
+                let c = m.off[s];
                 let dist = (u[0] * (x[c + 1] - o[1]) - u[1] * (x[c] - o[0])).abs() / len(u).max(1e-9);
                 out.push(dist - x[m.r(s)?]);
             }

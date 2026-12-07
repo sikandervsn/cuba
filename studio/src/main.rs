@@ -65,14 +65,29 @@ pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
 }
 
 /// Every file path a command list would read or write (save, load, exports, imports, render).
-fn paths_in(cmds: &Value) -> Vec<String> {
+fn paths_in(cmds: &Value, root: &std::path::Path) -> Vec<String> {
     let mut v = Vec::new();
     let list: Vec<&Value> = match cmds { Value::Array(a) => a.iter().collect(), o => vec![o] };
     for c in list {
         if let Some(p) = c.get("path").and_then(Value::as_str) { v.push(p.to_string()); }
         if let Some(p) = c.get("feature").and_then(|f| f.get("path")).and_then(Value::as_str) { v.push(p.to_string()); }
+        // A design opened with load/import_part may itself import files: those count too.
+        if matches!(c.get("cmd").and_then(Value::as_str), Some("load" | "import_part")) {
+            if let Some(p) = c.get("path").and_then(Value::as_str).filter(|p| inside(root, p)) { v.extend(imports_in_file(p)); }
+        }
     }
     v
+}
+
+/// Paths of the Import features inside a .cuba design file (both file versions).
+fn imports_in_file(path: &str) -> Vec<String> {
+    let Ok(t) = std::fs::read_to_string(path) else { return vec![] };
+    let Ok(d) = serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')) else { return vec![] };
+    let mut feats: Vec<&Value> = d.get("features").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    for p in d.get("parts").and_then(Value::as_array).into_iter().flatten() {
+        feats.extend(p.get("features").and_then(Value::as_array).into_iter().flatten());
+    }
+    feats.iter().filter_map(|f| f.get("path").and_then(Value::as_str)).map(str::to_string).collect()
 }
 
 /// Is `p` inside `root`? Resolved lexically (relative paths are taken from the root, ".." is followed).
@@ -106,7 +121,7 @@ fn mcp(args: &[String]) {
             "tools/list" => json!({"tools": [{"name": "cuba", "description": TOOL_DOC, "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}}, "required": ["commands"]}}]}),
             "tools/call" => {
                 let cmds = req["params"]["arguments"]["commands"].clone();
-                let bad: Vec<String> = if any { vec![] } else { paths_in(&cmds).into_iter().filter(|p| !inside(&root, p)).collect() };
+                let bad: Vec<String> = if any { vec![] } else { paths_in(&cmds, &root).into_iter().filter(|p| !inside(&root, p)).collect() };
                 let r = if bad.is_empty() { run_all(&mut doc, cmds) } else { Err(format!("refused: {} is outside the working folder {} (start the server with --root <folder> or --any-path)", bad.join(", "), root.display())) };
                 let (text, err) = match r { Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false), Err(e) => (e, true) };
                 json!({"content": [{"type": "text", "text": text}], "isError": err})

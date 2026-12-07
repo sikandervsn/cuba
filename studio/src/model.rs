@@ -501,8 +501,9 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         }
         Feature::Pattern { count, step } => {
             let b = need(&body)?;
+            if !(1..=100).contains(count) { return Err(format!("pattern count {count} must be 1..100")); }
             let mut v = vec![b.clone()];
-            for k in 1..(*count).clamp(1, 100) {
+            for k in 1..*count {
                 let t = Vec3::new(step[0] * k as f64, step[1] * k as f64, step[2] * k as f64);
                 v.push(solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)?);
             }
@@ -510,7 +511,8 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         }
         Feature::CircularPattern { count, axis, angle_deg } => {
             let b = need(&body)?;
-            let n = (*count).clamp(1, 360);
+            if !(1..=360).contains(count) { return Err(format!("pattern count {count} must be 1..360")); }
+            let n = *count;
             let step = if (angle_deg - 360.0).abs() < 1e-9 { TAU / n as f64 } else { angle_deg.to_radians() / (n.max(2) - 1) as f64 };
             let mut v = vec![b.clone()];
             for k in 1..n {
@@ -602,16 +604,23 @@ impl Doc {
     fn switch(&mut self, i: usize) {
         self.sync();
         if i == self.active || i >= self.parts.len() { return; }
-        self.refresh();
         let old = self.active;
         self.cache.resize_with(self.parts.len(), Default::default);
-        self.cache[old] = PartCache {
-            key: Some((self.items.clone(), self.material.clone())), body: self.body.take(), mesh: std::mem::take(&mut self.mesh),
-            edges: std::mem::take(&mut self.edges), volume: self.volume, fail: self.fail.take(),
-        };
+        if self.defer && self.stale {
+            // Batch mode: leave the part unbuilt; `refresh` builds every waiting part at once, on all cores.
+            self.cache[old] = PartCache::default();
+            self.body = None; self.mesh = TriMesh::default(); self.edges.clear(); self.fail = None;
+        } else {
+            self.refresh();
+            self.cache[old] = PartCache {
+                key: Some((self.items.clone(), self.material.clone())), body: self.body.take(), mesh: std::mem::take(&mut self.mesh),
+                edges: std::mem::take(&mut self.edges), volume: self.volume, fail: self.fail.take(),
+            };
+        }
         self.active = i;
         self.items = self.parts[i].features.clone();
         self.material = self.parts[i].material.clone();
+        self.stale = true;
     }
     /// Part i's triangles in its own coordinates.
     pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.cache[i].mesh } }
@@ -681,6 +690,10 @@ impl Doc {
             }
             Command::Delete { index } => {
                 if index >= self.items.len() { return Err("no such feature".into()); }
+                // Never silently rewire a step to another sketch: its users must go first.
+                if let Some((j, it)) = self.items.iter().enumerate().find(|(_, it)| refs(&it.f).contains(&index)) {
+                    return Err(format!("step {} ({}) is built from step {}: delete or change it first", j + 1, it.f.name(), index + 1));
+                }
                 self.snapshot();
                 self.items.remove(index);
                 for it in &mut self.items {
@@ -711,7 +724,10 @@ impl Doc {
                 self.items = items;
                 self.rebuild();
             }
-            Command::Suppress { index, off } => { self.snapshot(); self.items.get_mut(index).ok_or("no such feature")?.off = off; self.rebuild(); }
+            Command::Suppress { index, off } => {
+                if index >= self.items.len() { return Err("no such feature".into()); }
+                if self.items[index].off != off { self.snapshot(); self.items[index].off = off; self.rebuild(); }
+            }
             Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; let c = self.snap(); self.redo.push(c); self.restore(p); self.rebuild(); }
             Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; let c = self.snap(); self.undo.push(c); self.restore(p); self.rebuild(); }
             Command::New => { self.snapshot(); self.cache.clear(); self.restore(Snap { parts: vec![first_part()], active: 0, mates: vec![] }); self.rebuild(); }
@@ -774,7 +790,13 @@ impl Doc {
             }
             Command::DeleteMate { index } => { if index >= self.mates.len() { return Err("no such mate".into()); } self.snapshot(); self.mates.remove(index); self.rebuild(); }
             Command::Interference => return self.interference(),
-            Command::Material { name } => { self.material = name; self.rebuild(); }
+            Command::Material { name } => {
+                let name = name.trim().to_ascii_lowercase();
+                let name = if name == "aluminium" { "aluminum".to_string() } else { name };
+                if !MATERIALS.contains(&name.as_str()) { return Err(format!("unknown material {name}: use {}", MATERIALS.join(", "))); }
+                // Undoable like any other change (it used to undo the step before it instead).
+                if name != self.material { self.snapshot(); self.material = name; self.rebuild(); }
+            }
             Command::ExportStl { path } => {
                 let m = self.asm_mesh();
                 if m.tris.is_empty() { return Err("nothing to export".into()); }
@@ -855,6 +877,7 @@ impl Doc {
     }
 
     pub fn info(&self) -> Value {
+        let (area, com) = mass_props(&self.mesh);
         json!({
             "features": self.items.iter().enumerate().map(|(i, it)| {
                 let dof = match &it.f { Feature::Sketch { shapes, constraints, .. } => crate::sketch::solve(&mut shapes.clone(), constraints).ok().map(|s| s.dof), _ => None };
@@ -866,8 +889,8 @@ impl Doc {
             "bodies": pieces(&self.mesh),
             "mass_kg": (self.volume * 1e-9 * density(&self.material) * 1e6).round() / 1e6,
             "bbox_mm": self.bbox,
-            "area_mm2": (mass_props(&self.mesh).0 * 1000.0).round() / 1000.0,
-            "center_of_mass_mm": mass_props(&self.mesh).1.map(|x| (x * 1000.0).round() / 1000.0),
+            "area_mm2": (area * 1000.0).round() / 1000.0,
+            "center_of_mass_mm": com.map(|x| (x * 1000.0).round() / 1000.0),
             "triangles": self.mesh.tris.len(),
             "error": self.fail.as_ref().map(|f| format!("feature {}: {}", f.0 + 1, f.1)),
             "status": self.status,
@@ -918,32 +941,41 @@ impl Doc {
 
     /// Rebuild the edited part, any other part whose features changed, then re-solve the mates.
     pub fn rebuild(&mut self) {
-        self.rebuild_part();
-        if !self.mates.is_empty() { self.refresh(); }
+        self.stale = true;
+        if self.defer { self.status = format!("{} features", self.items.len()); return; }
+        self.refresh();
+    }
+
+    /// Bring everything up to date: the edited part, every other part whose features changed
+    /// (all built side by side), then the mates. Nothing to do if nothing changed.
+    pub fn refresh(&mut self) {
+        if !self.stale { return; }
+        self.stale = false;
         self.sync();
         self.cache.resize_with(self.parts.len(), Default::default);
-        for i in 0..self.parts.len() {
-            if i == self.active { continue; }
-            let key = (self.parts[i].features.clone(), self.parts[i].material.clone());
-            if self.cache[i].key.as_ref() == Some(&key) { continue; }
-            let mut d = Doc { items: key.0.clone(), material: key.1.clone(), ..Default::default() };
-            d.rebuild_part();
-            self.cache[i] = PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail };
-        }
+        let jobs: Vec<(usize, (Vec<Item>, String))> = (0..self.parts.len())
+            .filter(|&i| i != self.active)
+            .map(|i| (i, (self.parts[i].features.clone(), self.parts[i].material.clone())))
+            .filter(|(i, key)| self.cache[*i].key.as_ref() != Some(key))
+            .collect();
+        let built: Vec<(usize, PartCache)> = std::thread::scope(|s| {
+            let hs: Vec<_> = jobs.into_iter().map(|(i, key)| s.spawn(move || {
+                let mut d = Doc { items: key.0.clone(), material: key.1.clone(), ..Default::default() };
+                d.replay();
+                d.derive();
+                (i, PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail })
+            })).collect();
+            self.replay();
+            self.derive();
+            hs.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (i, c) in built { self.cache[i] = c; }
         self.asm_err = None;
         match self.solve_mates() { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
         if self.assembly() {
             let ok = if self.mates.is_empty() { String::new() } else if self.asm.ok { format!(" · {} mates ok, {} DOF free", self.mates.len(), self.asm.dof) } else { " · mates conflict".into() };
             self.status = format!("{} · assembly of {} parts, {:.3} kg{ok}", self.status, self.parts.len(), self.total_mass());
         }
-    }
-
-    /// Replay the edited part's history through the kernel; stop at the first failing feature.
-    fn rebuild_part(&mut self) {
-        if self.defer { self.stale = true; self.status = format!("{} features", self.items.len()); return; }
-        self.replay();
-        self.stale = false;
-        self.derive();
     }
 
     /// Apply the history to the kernel, reusing the stored solid of the unchanged prefix.
@@ -1014,19 +1046,28 @@ impl Doc {
         let end = members[members.len() - 1] + 1;
         for k in i..end { if matches!(self.items[k].f, Feature::Sketch { .. }) && !self.items[k].off && apply(&self.items, k, None).is_err() { return None; } }
         let mut tmp = self.items.clone();
-        let mut tools = Vec::with_capacity(members.len());
-        for &m in &members {
-            set_op(&mut tmp[m].f, Op::Join);
-            match apply(&tmp, m, None) { Ok(Some(t)) => tools.push(t), r => { if prof() { eprintln!("[prof] group #{i}: tool #{m} {:?}", r.err()); } return None; } }
-        }
-        let tool = match join_all(tools) { Ok(t) => t, Err(e) => { if prof() { eprintln!("[prof] group #{i}: union {e}"); } return None; } };
+        for &m in &members { set_op(&mut tmp[m].f, Op::Join); }
+        let t0 = std::time::Instant::now();
+        // The tools do not depend on each other: build them, and union them in chunks, on every core.
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+        let chunk = members.len().div_ceil(threads).max(2);
+        let tmp = &tmp;
+        let parts: Vec<Result<Body, String>> = std::thread::scope(|s| {
+            let hs: Vec<_> = members.chunks(chunk).map(|ms| s.spawn(move || {
+                let mut tools = Vec::with_capacity(ms.len());
+                for &m in ms {
+                    match apply(tmp, m, None) { Ok(Some(t)) => tools.push(t), r => return Err(format!("tool #{m} {:?}", r.err())) }
+                }
+                join_all(tools)
+            })).collect();
+            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("tool thread failed".into()))).collect()
+        });
+        let parts = match parts.into_iter().collect::<Result<Vec<_>, _>>() { Ok(p) => p, Err(e) => { if prof() { eprintln!("[prof] group #{i}: {e}"); } return None; } };
+        let tool = match join_all(parts) { Ok(t) => t, Err(e) => { if prof() { eprintln!("[prof] group #{i}: union {e}"); } return None; } };
+        if prof() { eprintln!("[prof] group #{i}: {} tools built and joined {:>8.1} ms", members.len(), t0.elapsed().as_secs_f64() * 1e3); }
         match combine(Some(body.clone()), tool, op) { Ok(Some(b)) => Some((end, b)), r => { if prof() { eprintln!("[prof] group #{i}: boolean {:?}", r.err()); } None } }
     }
 
-    /// Mesh, edges, volume and box of the edited part (skipped in batch mode until needed).
-    pub fn refresh(&mut self) {
-        if self.stale { self.stale = false; self.replay(); self.derive(); }
-    }
 
     fn derive(&mut self) {
         let t0 = std::time::Instant::now();
@@ -1040,30 +1081,32 @@ impl Doc {
         self.bbox = [[0.0; 3]; 2];
         if let Some(b) = &self.body {
             lap("start", &mut t);
-            // Exact volume is the slowest query: run it on its own thread while we mesh.
-            let vb = b.clone();
-            let vol = std::thread::spawn(move || vb.volume_at(0.01).unwrap_or(0.0));
-            if let Ok(m) = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }) {
+            // Volume, mesh, edges and faces are independent queries on the same solid: run them side by side.
+            let (vol, mesh, edges, faces) = std::thread::scope(|s| {
+                let vol = s.spawn(|| b.volume_at(0.01).unwrap_or(0.0));
+                let edges = s.spawn(|| b.edges(0.05).ok());
+                let faces = s.spawn(|| b.faces(0.05).ok());
+                let mesh = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }).ok();
+                (vol.join().unwrap_or(0.0), mesh, edges.join().ok().flatten(), faces.join().ok().flatten())
+            });
+            if let Some(m) = mesh {
                 self.mesh.pos = m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect();
-                self.mesh.tris = m.triangles.clone();
-                self.mesh.tri_face = m.tri_face.clone();
+                self.mesh.tris = m.triangles;
+                self.mesh.tri_face = m.tri_face;
             }
-            lap("mesh", &mut t);
-            if let Ok(es) = b.edges(0.05) {
+            if let Some(es) = edges {
                 for e in es {
                     self.edges.push(e.points.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect());
                     self.edge_mids.push([e.mid.x, e.mid.y, e.mid.z]);
                 }
             }
-            lap("edges", &mut t);
-            if let Ok(fs) = b.faces(0.05) {
+            if let Some(fs) = faces {
                 let mut pts = vec![[0.0; 3]; fs.len()];
                 for f in fs { if let Some(p) = pts.get_mut(f.index) { *p = [f.centroid.x, f.centroid.y, f.centroid.z]; } }
                 self.face_pts = pts;
             }
-            lap("faces", &mut t);
-            self.volume = vol.join().unwrap_or(0.0);
-            lap("volume", &mut t);
+            self.volume = vol;
+            lap("all", &mut t);
             let mut lo = [f64::MAX; 3];
             let mut hi = [f64::MIN; 3];
             for p in &self.mesh.pos { for k in 0..3 { lo[k] = lo[k].min(p[k] as f64); hi[k] = hi[k].max(p[k] as f64); } }
