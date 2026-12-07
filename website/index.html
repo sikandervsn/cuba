@@ -181,6 +181,7 @@ pre { margin: 0; background: var(--deep); border: 1px solid var(--rule); border-
 .proof { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
 .proof img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--rule); background: #1e2129; }
 .proof .links-row { margin-top: 22px; font-size: 15.5px; }
+.intro code { font: 400 0.88em var(--mono); color: #ffd29a; }
 .proof figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; }
 .facts { margin-top: 30px; }
 .facts > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 20px; align-items: baseline; padding-block: 14px; border-top: 1px solid var(--rule-soft); }
@@ -413,7 +414,7 @@ footer { padding-block: 0 40px; }
       </figure>
       <div>
         <h2 id="f-h">Open the robot arm and change it.</h2>
-        <p class="intro">It ships with Cuba as an example. Each of its 64 features is an ordinary step in the timeline, so you can change the reach, the bolt circle or the gripper, and only the steps after your change rebuild.</p>
+        <p class="intro">It is an example in the Cuba repository: open it with <code>cuba robot_arm.json</code>. Each of its 64 features is an ordinary step in the timeline, so you can change the reach, the bolt circle or the gripper, and only the steps after your change rebuild.</p>
         <dl class="facts">
           <div><dt>4.3 s</dt><dd>From an empty file to six parts, checked for collisions, with mass and centre of mass.</dd></div>
           <div><dt>31.6 kg</dt><dd>Steel base and gripper, aluminium links, a little over half a metre tall.</dd></div>
