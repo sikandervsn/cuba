@@ -1,84 +1,129 @@
-# Launching Cuba: how to make it travel
+# Launching Cuba
 
-The hook is not "another CAD". It is: **"An AI agent designed a real drone frame in 3.5 seconds, in a 26 MB CAD app, and I can still edit every step."** Lead with the video, never with a feature list.
+The hook: **a six-part robot arm built in 4.3 seconds, in a 26 MB CAD app, and an AI agent can drive every command.**
+Lead with the clip, never with a feature list. Every number below is measured; don't round them up.
 
-## 0. Before you post (one evening)
+Assets (19 s, 60 fps, with a generated soundtrack): `promo/cuba-square.mp4` (1080×1080: LinkedIn, Instagram, Reddit)
+and `promo/cuba-wide.mp4` (1920×1080: X, YouTube). To regenerate: run `node scripts/promo/server.js`, open
+`http://localhost:8140/?w=1080&h=1080&rec=1` (or `w=1920`) and click; it saves the raw recording to `promo/`. Then
+re-encode it so platforms read the duration and the file is small:
+`ffmpeg -i promo/cuba-robot-arm-1080x1080.mp4 -c:v libx264 -pix_fmt yuv420p -preset slow -crf 20 -r 60 -c:a aac -b:a 160k -movflags +faststart promo/cuba-square.mp4`
 
-1. **Deploy the website**: in Vercel, *Add New → Project*, import `sikandervsn/cuba`, set **Root Directory = `website`**, no build command. Then add a custom domain if you have one (a short `.app` or `.dev` domain helps sharing).
-2. **Record the hero video (30–45 s, no voice needed, captions on screen):**
-   - 0–3 s: an empty Cuba window. Caption: *"I asked Claude to design a drone frame."*
-   - 3–10 s: a terminal with `claude` running against `cuba mcp`, and the prompt "Design an F450 quadcopter frame: 2 plates, 4 hollow arms, 30.5 mm FC mount".
-   - 10–20 s: the parts appear in Cuba. Orbit with the mouse.
-   - 20–30 s: click an arm in the timeline, change the length, and watch it rebuild. Caption: *"Every step is still editable."*
-   - 30–40 s: Inspect › Mass (238 g), then export STL. Caption: *"26 MB. Free. Works offline."*
-   - Record with the Xbox Game Bar (Win+G) or OBS at 1080p. Export a square crop for LinkedIn and a 16:9 one for X/YouTube.
-3. **Five screenshots**: the F450, the hero site section, sketch on a face, the mass properties window, the timeline with the ▲/▼ buttons.
-4. **GitHub**: pin the repo, add topics (`cad`, `mcp`, `ai-agents`, `rust`, `3d-modeling`, `parametric-cad`), put the video GIF at the top of the README, and enable Discussions.
+Site: https://cubacad.pages.dev. Repo: https://github.com/sikandervsn/cuba
 
-## 1. X / Twitter thread (post Tuesday–Thursday, 8–10 am US Eastern)
+Say **"free for personal and commercial use"** and **"source on GitHub"**. Never say "open source": the
+licence forbids copying and modifying, and HN and Reddit will call it out. If asked, answer plainly:
+"Free to use, including at work. The source is public so you can read and build it, but it isn't an open-source licence."
 
-> 1/ I built a CAD app that's 26 MB, opens in under a second, and lets an AI agent design real parts. Here Claude designs an F450 drone frame in 3.5 seconds, and every step stays editable. 🧵 [video]
->
-> 2/ Why? SolidWorks is ~15 GB, Fusion needs an account and the internet. I wanted something I could open, edit a part in, and close, and that an AI agent could drive natively.
->
-> 3/ Every click in Cuba is a JSON command. That means an agent can send a whole part in one call, check the volume and mass that come back, fix the step that failed, and hand you a design you can keep editing. [screenshot: timeline]
->
-> 4/ It's real parametric CAD: sketches with constraints, extrude/revolve/sweep/loft, fillets, shells, a hole wizard, sheet metal, assemblies with mates, STEP/STL/3MF.
->
-> 5/ The details that make it feel like a real tool: sketch on a face, crash recovery, reorder the history, zoom to the cursor, math in every field, mass properties.
->
-> 6/ Next up: **Cuba Sim**, a dedicated 3D/2D simulator. Free, Windows now. Download: [site link]. Star it if you want more: [github link]
->
-> Tag @AnthropicAI and @claudeai only in the reply with the agent clip; tag people who post about MCP or AI+CAD only if the clip is genuinely relevant to them.
+---
 
-## 2. LinkedIn (engineers and hiring managers; post the square video natively, not as a link)
+## X (one thread; post Tue–Thu, 8–10 am US Eastern; upload the wide MP4 natively)
 
-> I built a professional CAD tool that fits in a 26 MB download.
->
-> Cuba is a parametric 3D CAD (sketches, constraints, fillets, assemblies, STEP export) that opens in under a second, works offline and needs no account.
->
-> The part I'm most excited about: it's built for AI agents. Every action is a command, so an agent like Claude can design a part (this F450 drone frame took 3.5 seconds) and an engineer can open it and keep editing every step.
->
-> It has the everyday details engineers expect: sketch on a face, crash recovery, reorder the feature history, mass properties with centre of mass.
->
-> Next: Cuba Sim, a dedicated simulation tool for 3D and 2D physics.
->
-> Free for personal and commercial use. Link in the first comment. Feedback from mechanical engineers is very welcome: what would make you try it on a real part?
->
-> #CAD #MechanicalEngineering #AI #OpenSource #3DPrinting
+**1/ (with the video)**
+I built a parametric CAD app that's a 26 MB download.
 
-Put the link in the **first comment**, not the post (LinkedIn shows posts with links to fewer people).
+It builds this six-part robot arm in 4.3 seconds. Real timing, not sped up.
 
-## 3. Hacker News (Show HN; Tuesday–Wednesday, 7–9 am US Eastern)
+And every click is a JSON command, so AI agents can design parts in it too.
 
-**Title:** `Show HN: Cuba – a 26 MB parametric CAD that AI agents can drive (Rust)`
+**2/**
+Why: SolidWorks is ~15 GB. Fusion needs an account and a connection.
 
-**First comment (post it yourself straight away):** what it is, why you built it, how it works (Rust, the SolidCraft B-rep kernel, egui + OpenGL, MCP server, JSON commands, batch mode), what's honestly missing (see docs/COMPARISON.md), and what you want feedback on. Stay in the thread for the first 3 hours and answer everything.
+I wanted CAD I could open in under a second, edit a part, close. Works offline, no sign-in.
 
-## 4. Reddit (follow each sub's self-promotion rules; post as a maker sharing work, not an ad)
+**3/**
+It's real parametric CAD, not a mesh toy:
+sketches with constraints, extrude, revolve, sweep, loft, fillet, chamfer, shell, holes, sheet metal, assemblies, STEP/STL/3MF.
+Every step stays editable in the timeline.
 
-| Subreddit | Angle |
+**4/ (with website/assets/plate.png)**
+Built for AI agents from day one:
+`claude mcp add cuba -- cuba mcp`
+An agent sends a whole part in one call, gets volume and mass back, and renders a picture to check its own work.
+
+**5/**
+Free for personal and commercial use. Windows 10/11, no admin rights.
+https://cubacad.pages.dev
+
+What should it build next? Reply with a part and I'll post the clip.
+
+Hashtags: none in the thread (they lower reach on X); at most `#CAD` on tweet 1.
+Tags: nobody in tweet 1. Under tweet 4 you can say it works with Claude Code (`@claudeai`), which is factual; don't imply endorsement.
+
+## LinkedIn (post the square MP4 natively; link in the first comment, not the post)
+
+I built a parametric CAD that fits in a 26 MB download.
+
+The video is Cuba building a six-part robot arm: 64 features, 79 commands, 4.3 seconds. That's the measured build time, played at real speed.
+
+What makes it different:
+→ Opens in under a second, works offline, no account
+→ Real parametric modelling: sketches with constraints, fillets, shells, sheet metal, assemblies, STEP export
+→ Every action is a command, so AI agents can design parts and engineers can keep editing every step
+
+It's free for personal and commercial use, on Windows 10 and 11.
+
+Mechanical engineers: what's the first part you'd try in it? I'll build the most requested one next.
+
+#CAD #MechanicalEngineering #ProductDesign #AI #3DPrinting
+
+**First comment:** Download and source: https://cubacad.pages.dev
+
+## Reddit (one sub per day; read each sub's rules first; post as the maker, reply to every comment)
+
+Upload the square MP4 as a video post where allowed, otherwise a text post with the link. No hashtags; never ask for upvotes.
+
+**r/cad**: *I made a 26 MB parametric CAD for Windows. Here it builds a 6-part robot arm in 4.3 s. Honest feedback wanted.*
+> I've been building Cuba, a small parametric CAD (sketches with constraints, extrude/revolve/sweep/loft, fillet, shell, sheet metal, assemblies, STEP/STL/3MF). It opens in under a second and works offline. The clip is the measured build time of the robot arm example, at real speed.
+> What it can't do yet: drawings are basic, faces and edges don't have persistent names yet, and it's Windows only. The full list is in docs/COMPARISON.md in the repo.
+> It's free for personal and commercial use: https://cubacad.pages.dev. What would stop you from using it on a real part?
+
+**r/3Dprinting** (check the self-promotion rule): *Free 26 MB CAD that exports STL and 3MF, opens in under a second*
+**r/ClaudeAI** and **r/mcp**: *I gave Claude a CAD app over MCP. It designs parts as JSON and checks its own work with a render.* Lead with the agent angle and the one-line setup.
+**r/rust**: *Writing a 26 MB CAD in Rust: B-rep kernel, egui + OpenGL viewport, JSON command layer.* Talk architecture; link the repo.
+**r/SideProject**: the story: why tiny CAD, what you learned, the numbers.
+**r/MechanicalEngineering**: only if the rules allow tool posts; ask for feedback, don't sell.
+
+## Hacker News (Show HN; Tue–Wed, 7–9 am US Eastern)
+
+**Title:** `Show HN: Cuba – a 26 MB parametric CAD that AI agents can drive`
+**URL:** https://cubacad.pages.dev
+
+**First comment (post it yourself right away):**
+> Hi HN, I built Cuba because opening CAD shouldn't take a minute and a login. It's a 26 MB Windows app written in Rust on the SolidCraft B-rep kernel, with an egui/OpenGL viewport.
+> Every UI action is a JSON command, so the same commands run headless (`cuba run part.json`) or through an MCP server, which is how AI agents use it. The robot arm on the page is 79 commands; it builds in 4.3 s on an i7-12700H.
+> Licence: free for personal and commercial use, source on GitHub. It isn't an OSI open-source licence.
+> Missing today: detailed drawings, persistent face naming, macOS and Linux. I'd love feedback on the command format and on what would make it usable for your parts.
+
+Stay in the thread for 3 hours and answer everything.
+
+## GitHub (do once, before posting anywhere)
+
+- **About:** "Extremely light, superfast parametric CAD for Windows. 26 MB, works offline, AI agents drive it over MCP." Website: https://cubacad.pages.dev
+- **Topics:** `cad`, `parametric-cad`, `3d-modeling`, `mcp`, `mcp-server`, `ai-agents`, `rust`, `windows`, `step`, `3d-printing`
+- **Social preview image** (Settings → Social preview): `website/assets/robot_arm.png`
+- Put the square clip at the top of the README.
+- Pin the repo on your profile; enable Discussions for feedback.
+
+## Also worth posting on
+
+| Where | Why |
 |---|---|
-| r/cad, r/MechanicalEngineering | "I built a lightweight parametric CAD; here's the honest list of what it can't do yet" |
-| r/3Dprinting, r/functionalprint | "Opens Bambu/Prusa 3MF and STL; design and export a print in a 26 MB app" |
-| r/rust | the architecture: kernel, batch booleans, GPU viewport in egui |
-| r/ClaudeAI, r/LocalLLaMA, r/mcp | the agent demo and `claude mcp add cuba -- cuba mcp` |
-| r/Multicopter, r/fpv | the F450 frame JSON, free to remix |
+| Product Hunt | One day of concentrated traffic; launch after the first wave of feedback, at 12:01 am Pacific. |
+| YouTube Shorts, Instagram Reels | The square clip works as-is: "26 MB CAD builds a robot arm in 4.3 s". |
+| AlternativeTo | List Cuba as an alternative to Fusion 360, FreeCAD, SolidWorks, Onshape. Search traffic for years. |
+| MCP directories | The official MCP registry, mcp.so, Smithery, Glama, and the `awesome-mcp-servers` list on GitHub. |
+| Dev.to, Hashnode | A build write-up ("How I made CAD fit in 26 MB") linking the site. |
+| Engineering colleges, maker clubs, CAD and 3D-printing Discords | Students on low-end laptops are who this helps most. |
 
-## 5. Product Hunt (once you have ~20 GitHub stars and the video)
+## Keeping it going
 
-Tagline: **"Professional CAD in 26 MB, built for AI agents."** Gallery: video first, then the 5 screenshots. Launch at 12:01 am Pacific, and tell your network the evening before.
+- **A part a week:** a short clip of a recognisable part (GoPro mount, Raspberry Pi case, drone arm) with its JSON in `studio/examples/`.
+- **Answer "can it do X?" with a 15-second clip.**
+- **Track:** GitHub stars, release download counts, Search Console and Bing clicks.
 
-## 6. What keeps it growing after day 1
+## Don'ts
 
-- **A part a week**: post a short clip of an agent designing something people recognise (a GoPro mount, a Raspberry Pi case, a drone arm) with the JSON in the repo's `examples/`.
-- **"Can it do X?" replies**: when someone asks, record the answer as a 15 s clip.
-- **Cuba Sim teasers**: a stress colour map on a drone arm, then a waitlist (GitHub "Watch → Releases" until the site has a form).
-- **Collaborate with the MCP ecosystem**: get listed in MCP server directories, and send the agent guide (`/llms.txt`) to people building AI-CAD.
-- **Numbers to track**: GitHub stars, release downloads (the GitHub API shows a download count per asset) and site visits (Vercel Analytics, one click to enable).
-
-## What not to do
-
-- Don't claim it replaces SolidWorks. Say it's the fastest way to open, edit and generate parts, and link the honest roadmap in docs/COMPARISON.md. Engineers trust that more.
-- Don't buy followers or upvotes; HN and Reddit punish it.
-- Don't post the same text everywhere on the same day; adapt the angle per channel.
+- Don't claim it replaces SolidWorks; link the honest list in docs/COMPARISON.md.
+- Don't buy followers, upvotes or stars; HN and Reddit detect and punish it.
+- Don't paste the same text everywhere on the same day.

@@ -5,3 +5,4 @@ studio/*.step
 studio/*.cuba
 studio/*.stl
 dist/
+/promo/

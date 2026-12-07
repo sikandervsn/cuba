@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cuba promo recorder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: #050a16; }
+  canvas#out { display: block; max-width: 100vw; max-height: 100vh; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<script>
+// Renders the robot arm build (same mesh, timings and shading as the website) with captions,
+// and records it to MP4 when ?rec=1. ?w=1080&h=1080 is square, ?w=1920&h=1080 is wide.
+(async function () {
+  var q = new URLSearchParams(location.search);
+  var OW = +q.get('w') || 1080, OH = +q.get('h') || 1080, REC = q.get('rec') === '1', wide = OW / OH > 1.3;
+  var out = document.getElementById('out'); out.width = OW; out.height = OH;
+  var ctx = out.getContext('2d');
+
+  // Measured: the time each part was finished (ms), then the interference check and mass properties.
+  var T = [0, 868, 1268, 1446, 1975, 2761, 3437, 4300], END = 4300;
+  var NAMES = ['Base', 'Turntable', 'Upper arm', 'Forearm', 'Wrist', 'Gripper'];
+  var COL = [[0.30, 0.34, 0.41], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.34, 0.38, 0.46], [0.66, 0.71, 0.78]];
+
+  // Where the model sits in the frame.
+  var M = wide ? { x: 700, y: 60, w: OW - 700, h: OH - 60 } : { x: 0, y: 200, w: OW, h: OH - 200 };
+  var cv = document.createElement('canvas'); cv.width = M.w; cv.height = M.h;
+  var gl = cv.getContext('webgl2', { antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
+
+  function shader(type, src) { var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; }
+  function program(vs, fs) {
+    var pr = gl.createProgram(); gl.attachShader(pr, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr);
+    var u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
+    for (var i = 0; i < n; i++) { var name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
+    return { pr: pr, u: u };
+  }
+  var VS = '#version 300 es\nin vec3 p; uniform mat4 mvp; uniform float q; out vec3 w; void main(){ w = p * q; gl_Position = mvp * vec4(w, 1.0); }';
+  var faces = program(VS, '#version 300 es\nprecision highp float; in vec3 w; uniform vec3 col, eye, key, fill; uniform float clipZ, a; out vec4 o;\n' +
+    'void main(){ if (w.z > clipZ) discard; vec3 n = normalize(cross(dFdx(w), dFdy(w))); vec3 v = normalize(eye - w); if (dot(n, v) < 0.0) n = -n;\n' +
+    ' float d = 0.30 + 0.60 * max(dot(n, key), 0.0) + 0.16 * max(dot(n, fill), 0.0); float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;\n' +
+    ' o = vec4((col * d + rim) * a, a); }');
+  var lines = program(VS, '#version 300 es\nprecision highp float; in vec3 w; uniform vec4 lc; uniform float clipZ; out vec4 o; void main(){ if (w.z > clipZ) discard; o = lc; }');
+
+  var parts = [], grid, center, radius;
+  var buf = await (await fetch('/robot_arm.bin')).arrayBuffer();
+  (function load() {
+    var dv = new DataView(buf), n = dv.getUint32(4, true), off = 8 + n * 12, Q = 1 / 40;
+    var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (var i = 0; i < n; i++) {
+      var nv = dv.getUint32(8 + i * 12, true), nt = dv.getUint32(12 + i * 12, true), ne = dv.getUint32(16 + i * 12, true);
+      var v = new Int16Array(buf, off, nv * 3); off += nv * 6;
+      var t = new Uint16Array(buf, off, nt * 3); off += nt * 6;
+      var e = new Uint16Array(buf, off, ne * 2); off += ne * 4; off += (4 - off % 4) % 4;
+      var zl = 1e9, zh = -1e9;
+      for (var k = 0; k < v.length; k += 3) {
+        for (var a = 0; a < 3; a++) { var c = v[k + a] * Q; if (c < lo[a]) lo[a] = c; if (c > hi[a]) hi[a] = c; }
+        var z = v[k + 2] * Q; if (z < zl) zl = z; if (z > zh) zh = z;
+      }
+      var vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
+      var tb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, t, gl.STATIC_DRAW);
+      var evao = gl.createVertexArray(); gl.bindVertexArray(evao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
+      var eb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, e, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      parts.push({ vao: vao, evao: evao, nt: nt * 3, ne: ne * 2, zl: zl, zh: zh });
+    }
+    center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 - 20];
+    radius = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+    var g = [], R = 450, S = 50;
+    for (var x = -R; x <= R + 1; x += S) { g.push(x + center[0], -R + center[1], 0, x + center[0], R + center[1], 0); g.push(-R + center[0], x + center[1], 0, R + center[0], x + center[1], 0); }
+    var gvao = gl.createVertexArray(); gl.bindVertexArray(gvao);
+    var gb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, gb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+    grid = { vao: gvao, n: g.length / 3 };
+  })();
+
+  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function norm(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function mix3(a, b, c, x, y, z) { return norm([a[0] * x + b[0] * y + c[0] * z, a[1] * x + b[1] * y + c[1] * z, a[2] * x + b[2] * y + c[2] * z]); }
+  function mul(a, b) { var r = new Array(16); for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; r[i * 4 + j] = s; } return r; }
+  function clamp(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function ease(x) { x = clamp(x); return 1 - Math.pow(1 - x, 3); }
+
+  var cam = { yaw: -0.95, pitch: 0.42 };
+  function render(t) {
+    var W = cv.width, H = cv.height;
+    gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    var asp = W / H, fov = 0.5, fit = radius / Math.sin(fov / 2) * 0.84;
+    var cp = Math.cos(cam.pitch), eye = [center[0] + fit * cp * Math.cos(cam.yaw), center[1] + fit * cp * Math.sin(cam.yaw), center[2] + fit * Math.sin(cam.pitch)];
+    var z = norm(sub(eye, center)), x = norm(cross([0, 0, 1], z)), y = cross(z, x);
+    var view = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
+    var near = fit * 0.2, far = fit * 3, f = 1 / Math.tan(fov / 2);
+    var proj = [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+    var mvp = mul(proj, view), key = mix3(x, y, z, -0.45, 0.75, 0.55), fill = mix3(x, y, z, 0.8, -0.2, 0.3);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(lines.pr); gl.uniformMatrix4fv(lines.u.mvp, false, mvp); gl.uniform1f(lines.u.q, 1); gl.uniform1f(lines.u.clipZ, 1e9);
+    gl.depthMask(false); gl.uniform4f(lines.u.lc, 0.13, 0.20, 0.36, 0.35); gl.bindVertexArray(grid.vao); gl.drawArrays(gl.LINES, 0, grid.n); gl.depthMask(true);
+    for (var i = 0; i < parts.length; i++) {
+      if (t < T[i]) continue;
+      var P = parts[i], u = (t - T[i]) / Math.max(1, T[i + 1] - T[i]), built = t >= T[i + 1];
+      var sweep = built ? 1 : ease(u / 0.75), clipZ = P.zl - 1 + (P.zh - P.zl + 2) * sweep;
+      var fa = built ? 1 : clamp((u - 0.45) / 0.55);
+      if (fa > 0) {
+        gl.useProgram(faces.pr); gl.uniformMatrix4fv(faces.u.mvp, false, mvp); gl.uniform1f(faces.u.q, 1 / 40);
+        gl.uniform3fv(faces.u.col, COL[i]); gl.uniform3fv(faces.u.eye, eye); gl.uniform3fv(faces.u.key, key); gl.uniform3fv(faces.u.fill, fill);
+        gl.uniform1f(faces.u.clipZ, clipZ); gl.uniform1f(faces.u.a, fa);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+        gl.bindVertexArray(P.vao); gl.drawElements(gl.TRIANGLES, P.nt, gl.UNSIGNED_SHORT, 0);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      }
+      gl.useProgram(lines.pr); gl.uniformMatrix4fv(lines.u.mvp, false, mvp); gl.uniform1f(lines.u.q, 1 / 40); gl.uniform1f(lines.u.clipZ, clipZ);
+      if (built) gl.uniform4f(lines.u.lc, 0.04, 0.06, 0.13, 0.85);
+      else { var gg = 1 - fa * 0.6; gl.uniform4f(lines.u.lc, 0.22 * gg, 0.84 * gg, 1.0 * gg, gg); }
+      gl.bindVertexArray(P.evao); gl.drawElements(gl.LINES, P.ne, gl.UNSIGNED_SHORT, 0);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  // ---- Captions ----------------------------------------------------------------------------
+  var INK = '#e9eefb', SOFT = '#b6c1e2', MUTED = '#8391bb', CYAN = '#38d6ff', PEN = '#ff9f43', OK = '#8be3a8';
+  var SANS = '"Archivo", system-ui, sans-serif', MONO = '"JetBrains Mono", Consolas, monospace';
+  await document.fonts.load('800 80px Archivo'); await document.fonts.load('500 40px Archivo'); await document.fonts.load('700 40px "JetBrains Mono"');
+  var logo = new Image(); logo.src = '/cuba.svg'; await logo.decode();
+
+  var B = 1200;                      // the build starts here (ms into the clip)
+  var DUR = 19000;
+  // Caption beats: [from, to, big line, small line]
+  var BEATS = [
+    [B, B + END + 700, 'Building a six-part robot arm.', 'Real build time, measured.'],
+    [B + END + 700, 9600, '4.3 seconds.', '6 parts, 64 features, 79 commands.'],
+    [9600, 12700, '26 MB download.', 'Opens in under a second. Works offline.'],
+    [12700, 15800, 'AI agents drive every command.', 'JSON commands and an MCP server.'],
+  ];
+
+  function wrap(text, maxW) {
+    var words = text.split(' '), lines = [], line = '';
+    words.forEach(function (w) { var t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; });
+    lines.push(line); return lines;
+  }
+  function fadeIn(t, a, b) { return clamp((t - a) / 300) * clamp((b - t) / 300); }
+
+  function caption(t) {
+    var big = wide ? 76 : 64, small = wide ? 34 : 32, x = wide ? 96 : 72, y = wide ? 230 : 112, maxW = wide ? 620 : OW - 144;
+    BEATS.forEach(function (b) {
+      var a = fadeIn(t, b[0], b[1]); if (a <= 0) return;
+      var lift = (1 - clamp((t - b[0]) / 300)) * 18;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = INK; ctx.font = '800 ' + big + 'px ' + SANS;
+      var ls = wrap(b[2], maxW), yy = y + lift;
+      ls.forEach(function (l) { ctx.fillText(l, x, yy + big); yy += big * 1.08; });
+      ctx.fillStyle = SOFT; ctx.font = '500 ' + small + 'px ' + SANS;
+      wrap(b[3], maxW).forEach(function (l) { yy += small * 1.5; ctx.fillText(l, x, yy + 8); });
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function partList(t) {
+    if (!wide || t < B) return;
+    var bt = t - B, x = 96, y = 700;
+    ctx.globalAlpha = fadeIn(t, B, 15800);
+    ctx.font = '500 26px ' + MONO;
+    for (var i = 0; i < 6; i++) {
+      var done = bt >= T[i + 1], now = bt >= T[i] && !done;
+      ctx.fillStyle = done ? SOFT : now ? CYAN : '#3a4a72';
+      ctx.fillText((done ? '✓ ' : now ? '▸ ' : '  ') + NAMES[i], x, y + i * 40);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function chrome(t) {
+    // logo and name
+    var s = wide ? 52 : 48, lx = wide ? 96 : 72, ly = wide ? 80 : 44;
+    ctx.globalAlpha = t < B ? 0 : clamp((t - B) / 400);
+    ctx.drawImage(logo, lx, ly, s, s);
+    ctx.fillStyle = INK; ctx.font = '800 ' + (s * 0.72) + 'px ' + SANS; ctx.fillText('Cuba', lx + s + 16, ly + s * 0.76);
+    ctx.globalAlpha = 1;
+    // build clock, bottom
+    if (t >= B && t < 15800) {
+      var bt = Math.min(t - B, END), fin = t - B >= END;
+      var cx = wide ? 96 : 72, cy = wide ? OH - 96 : OH - 64;
+      ctx.globalAlpha = fadeIn(t, B, 15800);
+      ctx.font = '700 ' + (wide ? 64 : 56) + 'px ' + MONO; ctx.fillStyle = fin ? OK : CYAN;
+      ctx.fillText((bt / 1000).toFixed(2) + ' s', cx, cy);
+      ctx.font = '500 ' + (wide ? 26 : 24) + 'px ' + MONO; ctx.fillStyle = MUTED;
+      ctx.fillText('robot_arm.json, 79 commands', cx + (wide ? 280 : 250), cy - 6);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function titleCard(t) {
+    var a = clamp(t / 250) * clamp((B - t) / 250); if (a <= 0) return;
+    ctx.globalAlpha = a;
+    var s = wide ? 150 : 140; ctx.drawImage(logo, OW / 2 - s / 2, OH / 2 - s - 70, s, s);
+    ctx.textAlign = 'center'; ctx.fillStyle = INK; ctx.font = '800 ' + (wide ? 110 : 104) + 'px ' + SANS; ctx.fillText('Cuba', OW / 2, OH / 2 + 50);
+    ctx.fillStyle = SOFT; ctx.font = '500 ' + (wide ? 40 : 34) + 'px ' + SANS; ctx.fillText('Extremely light, superfast parametric CAD', OW / 2, OH / 2 + 115);
+    ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  }
+
+  function endCard(t) {
+    var a = clamp((t - 15800) / 400); if (a <= 0) return;
+    ctx.globalAlpha = a * 0.82; ctx.fillStyle = '#050a16'; ctx.fillRect(0, 0, OW, OH); ctx.globalAlpha = a;
+    var s = wide ? 120 : 120; ctx.drawImage(logo, OW / 2 - s / 2, OH / 2 - 230, s, s);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = INK; ctx.font = '800 ' + (wide ? 84 : 76) + 'px ' + SANS; ctx.fillText('Cuba', OW / 2, OH / 2 - 20);
+    ctx.fillStyle = SOFT; ctx.font = '500 ' + (wide ? 38 : 34) + 'px ' + SANS; ctx.fillText('Free for personal and commercial use.', OW / 2, OH / 2 + 50);
+    ctx.fillStyle = PEN; ctx.font = '700 ' + (wide ? 50 : 46) + 'px ' + MONO; ctx.fillText('cubacad.pages.dev', OW / 2, OH / 2 + 140);
+    ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  }
+
+  function background() {
+    var g = ctx.createRadialGradient(M.x + M.w / 2, M.y + M.h * 0.55, 50, M.x + M.w / 2, M.y + M.h * 0.55, Math.max(OW, OH) * 0.75);
+    g.addColorStop(0, '#13214a'); g.addColorStop(1, '#070d1c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, OW, OH);
+  }
+
+  var prev = 0;
+  function frame(t) {
+    var dt = Math.min(50, t - prev); prev = t;
+    var bt = t - B;
+    if (t > B) cam.yaw += dt * (bt > END ? 0.00042 : 0.00012);
+    background();
+    if (t >= B) { render(Math.max(0, Math.min(bt, END + 1))); ctx.drawImage(cv, M.x, M.y); }
+    titleCard(t); chrome(t); caption(t); partList(t); endCard(t);
+  }
+
+  // ---- Soundtrack (synthesised here, no samples): pad, beat, a tick per command, a note per part --
+  var ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+  var master = ac.createGain(); master.gain.value = 0.9;
+  var comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+  master.connect(comp); comp.connect(dest); comp.connect(ac.destination);
+  function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  var noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+  (function () { var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; })();
+
+  function env(g, at, peak, a, hold, r) {
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(peak, at + a);
+    g.gain.setValueAtTime(peak, at + a + hold); g.gain.exponentialRampToValueAtTime(0.0001, at + a + hold + r);
+  }
+  function pad(at, dur, notes) {
+    var lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 0.4; lp.connect(master);
+    notes.forEach(function (m) {
+      [-6, 6].forEach(function (cents) {
+        var o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = cents;
+        o.connect(g); g.connect(lp); env(g, at, 0.018, 0.5, Math.max(0, dur - 1.1), 0.6); o.start(at); o.stop(at + dur + 0.1);
+      });
+    });
+  }
+  function kick(at) {
+    var o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(130, at); o.frequency.exponentialRampToValueAtTime(42, at + 0.14);
+    o.connect(g); g.connect(master); env(g, at, 0.55, 0.004, 0.02, 0.22); o.start(at); o.stop(at + 0.3);
+  }
+  function hat(at, level) {
+    var s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf;
+    f.type = 'highpass'; f.frequency.value = 7500; s.connect(f); f.connect(g); g.connect(master);
+    env(g, at, level, 0.002, 0.005, 0.05); s.start(at); s.stop(at + 0.08);
+  }
+  function tick(at) {
+    var o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = 2400;
+    var f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 6;
+    o.connect(f); f.connect(g); g.connect(master); env(g, at, 0.03, 0.001, 0.004, 0.02); o.start(at); o.stop(at + 0.04);
+  }
+  function pluck(at, m, level) {
+    [0, 12].forEach(function (oct, k) {
+      var o = ac.createOscillator(), g = ac.createGain(); o.type = k ? 'sine' : 'triangle'; o.frequency.value = hz(m + oct);
+      o.connect(g); g.connect(master); env(g, at, level * (k ? 0.35 : 1), 0.004, 0.03, 0.7); o.start(at); o.stop(at + 0.9);
+    });
+  }
+  function bell(at, notes, level, r) {
+    notes.forEach(function (m) {
+      var o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = hz(m);
+      o.connect(g); g.connect(master); env(g, at, level, 0.005, 0.05, r); o.start(at); o.stop(at + r + 0.2);
+    });
+  }
+  function whoosh(at, dur) {
+    var s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(300, at); f.frequency.exponentialRampToValueAtTime(5000, at + dur);
+    s.connect(f); f.connect(g); g.connect(master);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.12, at + dur * 0.9); g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.08);
+    s.start(at); s.stop(at + dur + 0.1);
+  }
+
+  function score(t0) {
+    var b = B / 1000, e = END / 1000, s = function (x) { return t0 + x; };
+    // D minor: Dm9 swell, Bbmaj7 while it builds, then F, C, Gm, and back to Dm on the end card.
+    pad(s(0), b + 0.2, [50, 57, 64, 65]);
+    pad(s(b), e + 0.7, [46, 53, 57, 62]);
+    pad(s(b + e + 0.7), 9.6 - (b + e + 0.7), [41, 48, 57, 60, 64]);
+    pad(s(9.6), 3.1, [48, 55, 64, 67]);
+    pad(s(12.7), 3.1, [43, 50, 58, 62]);
+    pad(s(15.8), 3.2, [38, 50, 57, 62, 65]);
+    whoosh(s(b - 0.6), 0.6);
+    // Beat from the build to the end card, 120 bpm.
+    for (var x = b; x < 15.8 - 0.01; x += 0.5) { kick(s(x)); hat(s(x + 0.25), 0.05); }
+    // One quiet tick per command while it builds (79 over 4.3 s), a note per finished part, a chime at the end.
+    for (var i = 0; i < 79; i++) tick(s(b + e * i / 79));
+    var up = [62, 65, 67, 69, 72, 74];
+    for (var p = 0; p < 6; p++) pluck(s(b + T[p + 1] / 1000), up[p], 0.16);
+    bell(s(b + e), [74, 81, 86, 89], 0.07, 2.2);
+    whoosh(s(15.8 - 0.5), 0.5);
+    kick(s(15.8)); bell(s(15.8), [62, 69, 74, 77], 0.06, 2.8);
+    master.gain.setValueAtTime(0.9, s(DUR / 1000 - 0.9)); master.gain.linearRampToValueAtTime(0.0001, s(DUR / 1000));
+  }
+
+  // ---- Play or record -----------------------------------------------------------------------
+  var start = null;
+  function loop(n) {
+    if (start === null) { start = n; score(ac.currentTime + 0.02); }
+    var t = n - start;
+    frame(Math.min(t, DUR));
+    if (t < DUR) requestAnimationFrame(loop); else done();
+  }
+  var rec, chunks = [];
+  function done() {
+    if (!REC) { start = null; cam.yaw = -0.95; master.gain.cancelScheduledValues(0); master.gain.value = 0.9; requestAnimationFrame(loop); return; }
+    rec.stop();
+  }
+  // Audio needs a click before it may start, so the page waits for one.
+  background(); titleCard(0);
+  ctx.fillStyle = '#8391bb'; ctx.font = '500 28px ' + SANS; ctx.textAlign = 'center';
+  ctx.fillText(REC ? 'Click to record' : 'Click to play', OW / 2, OH - 60); ctx.textAlign = 'left';
+  await new Promise(function (r) { addEventListener('pointerdown', r, { once: true }); });
+  await ac.resume();
+  if (REC) {
+    var type = MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.640028,mp4a.40.2') ? 'video/mp4;codecs=avc1.640028,mp4a.40.2' : 'video/mp4';
+    var stream = new MediaStream([out.captureStream(60).getVideoTracks()[0], dest.stream.getAudioTracks()[0]]);
+    rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14000000, audioBitsPerSecond: 192000 });
+    rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = async function () {
+      var blob = new Blob(chunks, { type: 'video/mp4' });
+      var name = 'cuba-robot-arm-' + OW + 'x' + OH + '.mp4';
+      await fetch('/save?name=' + name, { method: 'POST', body: blob });
+      document.title = 'saved ' + name + ' ' + blob.size + ' ' + type;
+    };
+    rec.start(250);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
