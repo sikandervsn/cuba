@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cuba: professional CAD in a 26 MB download</title>
-<meta name="description" content="Cuba is a free parametric 3D CAD for Windows. Sketch, extrude, fillet, assemble and export STEP from a 26 MB download that opens in under a second. AI agents can drive every command.">
-<meta property="og:title" content="Cuba: professional CAD in a 26 MB download">
-<meta property="og:description" content="Parametric CAD that opens in under a second, works offline and takes JSON commands from AI agents. Free and open source.">
-<meta property="og:image" content="/assets/f450.jpg">
+<title>Cuba: the 26 MB CAD that builds a robot arm in 4.3 seconds</title>
+<meta name="description" content="Cuba is free parametric 3D CAD for Windows: a 26 MB download that opens in under a second and builds a six-part robot arm in 4.3 seconds. Sketch, extrude, fillet, assemble, export STEP. AI agents can drive every command.">
+<meta property="og:title" content="Cuba: the 26 MB CAD that builds a robot arm in 4.3 seconds">
+<meta property="og:description" content="Extremely small, extremely fast parametric CAD. Opens in under a second, works offline, takes JSON commands from AI agents. Free and open source.">
+<meta property="og:image" content="/assets/robot_arm.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b1428">
 <link rel="icon" href="/assets/cuba.svg" type="image/svg+xml">
@@ -28,6 +28,7 @@
 html { background: var(--ink); color: var(--paper); font: 400 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; scroll-behavior: smooth; }
 body { margin: 0; overflow-x: hidden; }
 img, svg, canvas { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
 a { color: var(--cyan); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { color: #8fe7ff; }
 :focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; border-radius: 6px; }
@@ -50,8 +51,8 @@ h1, h2, h3, p, dl, dd, ol, ul, figure { margin: 0; }
 
 /* ---------- hero ---------- */
 .hero { padding-block: clamp(24px, 4vw, 48px) clamp(40px, 6vw, 72px); }
-.hero-top { display: grid; grid-template-columns: minmax(0, 6.5fr) minmax(0, 5fr); gap: clamp(24px, 5vw, 72px); align-items: end; margin-bottom: clamp(32px, 4.5vw, 56px); }
-h1 { font: 800 clamp(40px, 5.3vw, 74px)/.96 var(--sans); font-stretch: 120%; letter-spacing: -.02em; text-wrap: balance; }
+.hero-top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(24px, 5vw, 72px); align-items: end; margin-bottom: clamp(32px, 4.5vw, 56px); }
+h1 { font: 800 clamp(36px, 4.5vw, 64px)/.98 var(--sans); font-stretch: 114%; letter-spacing: -.02em; text-wrap: balance; }
 .lede { font-size: clamp(17px, 1.5vw, 19px); line-height: 1.6; color: var(--soft); max-width: 34em; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
 .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 10px; font: 640 16px/1 var(--sans); text-decoration: none; transition: background-color .15s, border-color .15s; }
@@ -69,7 +70,9 @@ h1 { font: 800 clamp(40px, 5.3vw, 74px)/.96 var(--sans); font-stretch: 120%; let
 .app-bar img { width: 18px; height: 18px; }
 .app-bar .file { color: var(--paper); font-weight: 560; }
 .app-bar .who { margin-left: 4px; }
-.app-bar button { margin-left: auto; font: 560 13px/1 var(--sans); color: var(--paper); background: transparent; border: 1px solid var(--rule); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
+.app-bar .clock { margin-left: auto; font: 650 15px/1 var(--sans); color: var(--paper); font-variant-numeric: tabular-nums; min-width: 4.2em; text-align: right; }
+.app-bar .clock.end { color: var(--ok); }
+.app-bar button { margin-left: 4px; font: 560 13px/1 var(--sans); color: var(--paper); background: transparent; border: 1px solid var(--rule); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
 .app-bar button:hover { border-color: var(--cyan); }
 .app-body { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 0; }
 .hist { border-right: 1px solid var(--rule-soft); background: var(--panel); padding: 14px 0 12px; }
@@ -85,8 +88,11 @@ h1 { font: 800 clamp(40px, 5.3vw, 74px)/.96 var(--sans); font-stretch: 120%; let
 .hist li.check.done, .hist li.check.now { color: var(--ok); }
 .hist li.check b { color: inherit !important; }
 .view { position: relative; background: radial-gradient(120% 90% at 55% 40%, #15234a 0%, #0b1530 55%, var(--deep) 100%); }
-.view canvas { width: 100%; height: 100%; aspect-ratio: 16 / 9; touch-action: pan-y; cursor: grab; }
+.view canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: pan-y; cursor: grab; }
 .view canvas:active { cursor: grabbing; }
+.view .still { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+.measured { font-size: 13.5px; color: var(--muted); margin-top: 12px; max-width: 62em; }
+.measured code { font: 400 12.5px var(--mono); color: var(--soft); }
 .view .hint { position: absolute; left: 14px; bottom: 12px; font-size: 12.5px; color: var(--muted); pointer-events: none; }
 .status { display: flex; flex-wrap: wrap; gap: 6px 26px; padding: 10px 16px; border-top: 1px solid var(--rule-soft); background: var(--panel); font-size: 13.5px; color: var(--muted); min-height: 41px; }
 .status span { opacity: 0; transform: translateY(3px); transition: opacity .5s, transform .5s; }
@@ -173,7 +179,8 @@ pre { margin: 0; background: var(--deep); border: 1px solid var(--rule); border-
 .shot figcaption { font-size: 14.5px; color: var(--muted); }
 /* proof */
 .proof { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
-.proof img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--rule); }
+.proof img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--rule); background: #1e2129; }
+.proof .links-row { margin-top: 22px; font-size: 15.5px; }
 .proof figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; }
 .facts { margin-top: 30px; }
 .facts > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 20px; align-items: baseline; padding-block: 14px; border-top: 1px solid var(--rule-soft); }
@@ -242,9 +249,9 @@ footer { padding-block: 0 40px; }
   <main id="main">
   <div class="hero">
     <div class="hero-top">
-      <h1>Professional CAD in a 26&nbsp;MB download.</h1>
+      <h1>The 26&nbsp;MB CAD that builds a robot arm in 4.3&nbsp;seconds.</h1>
       <div>
-        <p class="lede">Cuba is parametric 3D CAD for Windows. Sketch, extrude, fillet, assemble and export STEP in an app that opens in under a second and never asks you to sign in. Every click is also a JSON command, so AI agents can design with it too.</p>
+        <p class="lede">Cuba is parametric 3D CAD for Windows, small enough to download before your coffee cools and fast enough to keep up with an AI agent. It opens in under a second, works offline and never asks you to sign in. Every click is also a JSON command.</p>
         <div class="cta">
           <a class="btn main" href="https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
@@ -256,38 +263,40 @@ footer { padding-block: 0 40px; }
       </div>
     </div>
 
-    <figure class="app" aria-label="An AI agent building an F450 drone frame in Cuba, step by step">
+    <figure class="app" aria-label="Cuba building a six-part robot arm, played back at real speed">
       <div class="app-bar">
         <img src="/assets/cuba.svg" alt="" width="18" height="18">
-        <span class="file">f450_frame.json</span><span class="who">built by an agent through the Cuba MCP server</span>
+        <span class="file">robot_arm.json</span><span class="who">79 commands, played back at real speed</span>
+        <span class="clock" id="clock" aria-hidden="true">0.00 s</span>
         <button type="button" id="replay">Replay</button>
       </div>
       <div class="app-body">
         <div class="hist">
-          <h2>History</h2>
+          <h2>Parts</h2>
           <ol id="steps">
-            <li><span><b>Sketch</b> plate outline on XY</span></li>
-            <li><span><b>Extrude</b> 4 mm</span></li>
-            <li><span><b>Cut</b> lightening holes</span></li>
-            <li><span><b>Add part</b> arm, tapered loft</span></li>
-            <li><span><b>Copy part</b> arm ×3, 90° apart</span></li>
-            <li><span><b>Cylinder</b> motor mounts</span></li>
-            <li><span><b>Add part</b> top plate</span></li>
+            <li><span><b>Base</b> 13 features, steel</span></li>
+            <li><span><b>Turntable</b> 11 features</span></li>
+            <li><span><b>Upper arm</b> 10 features</span></li>
+            <li><span><b>Forearm</b> 12 features</span></li>
+            <li><span><b>Wrist</b> 7 features</span></li>
+            <li><span><b>Gripper</b> 11 features, steel</span></li>
             <li class="check"><span><b>Interference</b> none found</span></li>
           </ol>
         </div>
         <div class="view">
-          <canvas id="vp" role="img" aria-label="Shaded 3D model of a quadcopter frame: two plates and four arms with motor mounts"></canvas>
-          <span class="hint">Drag to turn it</span>
+          <canvas id="vp" width="1600" height="900" role="img" aria-label="A six-axis industrial robot arm on a ribbed base, with turntable, upper arm, forearm, wrist and a two-finger gripper"></canvas>
+          <img id="vpimg" class="still" src="/assets/robot_arm.png" alt="The six-axis robot arm as Cuba renders it" width="900" height="900" hidden>
+          <span class="hint" id="hint">Drag to turn it</span>
         </div>
       </div>
       <figcaption class="status" id="status">
         <span><b>6</b> parts</span>
-        <span><b>238 g</b> in nylon</span>
-        <span>built in <b>3.5 s</b></span>
-        <span>every step still editable</span>
+        <span><b>64</b> features</span>
+        <span><b>31.6 kg</b> of steel and aluminium</span>
+        <span>built in <b>4.3 s</b></span>
       </figcaption>
     </figure>
+    <p class="measured">Timed with <code>cuba run robot_arm.json</code> on a laptop with an Intel Core i7-12700H: from an empty file to six solid parts, with the interference check and mass properties. The model above is Cuba's own mesh of the result, and each part appears at the moment Cuba finished it.</p>
   </div>
 
   <section id="products" aria-labelledby="p-h">
@@ -370,7 +379,7 @@ footer { padding-block: 0 40px; }
           <li><b>Checks its own work.</b> Every reply carries volume, surface area, centre of mass and any failed step.</li>
           <li><b>Looks at what it built.</b> The render command saves a picture of the model from any view.</li>
           <li><b>Stays in its folder.</b> The server only reads and writes files inside the folder it was started in, unless you allow more.</li>
-          <li><b>Fast in batches.</b> 237 commands rebuild a four-part drone in 17 seconds.</li>
+          <li><b>Fast in batches.</b> 79 commands build the six-part robot arm in 4.3 seconds.</li>
         </ul>
       </div>
       <div>
@@ -399,16 +408,18 @@ footer { padding-block: 0 40px; }
   <section aria-labelledby="f-h">
     <div class="proof">
       <figure>
-        <img src="/assets/f450.jpg" alt="The F450 frame open in Cuba: top and bottom plates and four hollow arms with motor mounts, each part in its own colour" width="840" height="500" loading="lazy">
-        <figcaption>The frame from the animation above, as it opens in Cuba.</figcaption>
+        <img src="/assets/robot_arm.png" alt="The robot arm rendered by Cuba: ribbed steel base, turntable with motor, an upper arm with a long window, forearm with a rear motor, wrist fork and gripper" width="900" height="900" loading="lazy">
+        <figcaption>Rendered by Cuba itself, with the render command.</figcaption>
       </figure>
       <div>
-        <h2 id="f-h">A real drone frame, built by an agent in 3.5 seconds.</h2>
+        <h2 id="f-h">Open the robot arm and change it.</h2>
+        <p class="intro">It ships with Cuba as an example. Each of its 64 features is an ordinary step in the timeline, so you can change the reach, the bolt circle or the gripper, and only the steps after your change rebuild.</p>
         <dl class="facts">
-          <div><dt>6 parts</dt><dd>Two plates, four tapered hollow arms with motor mounts, and a 30.5 mm flight-controller pattern.</dd></div>
-          <div><dt>238 g</dt><dd>In nylon, with an interference check that comes back clean.</dd></div>
-          <div><dt>Editable</dt><dd>Open it and change any step by hand, the same as a part you drew yourself.</dd></div>
+          <div><dt>4.3 s</dt><dd>From an empty file to six parts, checked for collisions, with mass and centre of mass.</dd></div>
+          <div><dt>31.6 kg</dt><dd>Steel base and gripper, aluminium links, a little over half a metre tall.</dd></div>
+          <div><dt>79</dt><dd>JSON commands for the whole design, the same ones the window uses.</dd></div>
         </dl>
+        <p class="links-row"><a href="https://github.com/sikandervsn/cuba/blob/main/studio/examples/robot_arm.json">robot_arm.json on GitHub</a></p>
       </div>
     </div>
   </section>
@@ -475,269 +486,174 @@ document.querySelectorAll('.copy').forEach(function (b) {
   });
 });
 
-/* The build: a small z-buffer renderer that shades and outlines the model the way Cuba's own renderer does. */
+/* The build: Cuba's real mesh of robot_arm.json, played back at the speed Cuba built it. */
 (function () {
   var cv = document.getElementById('vp'); if (!cv) return;
-  var ctx = cv.getContext('2d');
-  var off = document.createElement('canvas'), octx = off.getContext('2d');
+  var still = document.getElementById('vpimg'), hint = document.getElementById('hint');
+  var items = document.querySelectorAll('#steps li'), status = document.getElementById('status'), clock = document.getElementById('clock');
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var W = 2, H = 2, img, zb, ib;
+  // Measured: the time each part was finished (ms), then the interference check and mass properties.
+  var T = [0, 868, 1268, 1446, 1975, 2761, 3437, 4300], END = 4300;
+  var COL = [[0.30, 0.34, 0.41], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.98, 0.57, 0.20], [0.34, 0.38, 0.46], [0.66, 0.71, 0.78]];
 
-  function size() {
-    var r = cv.getBoundingClientRect();
-    var s = Math.min(2, Math.max(1.25, window.devicePixelRatio || 1));
-    W = Math.max(2, Math.round(r.width * s)); H = Math.max(2, Math.round(r.height * s));
-    var cap = 1.2e6; if (W * H > cap) { var k = Math.sqrt(cap / (W * H)); W = Math.round(W * k); H = Math.round(H * k); }
-    cv.width = off.width = W; cv.height = off.height = H;
-    img = octx.createImageData(W, H); zb = new Float32Array(W * H); ib = new Int32Array(W * H);
-    dirty = true;
+  var shown = '';
+  function syncUI(t) {
+    var fin = t >= END, cur = 0;
+    for (var i = 0; i < 7; i++) if (t >= T[i]) cur = i;
+    var key = fin ? 'end' : String(cur);
+    clock.textContent = (Math.min(t, END) / 1000).toFixed(2) + ' s';
+    if (key === shown) return; shown = key;
+    items.forEach(function (li, i) { li.classList.toggle('done', fin || i < cur); li.classList.toggle('now', !fin && i === cur); });
+    status.classList.toggle('show', fin); clock.classList.toggle('end', fin);
+  }
+  function fallback() { cv.hidden = true; hint.hidden = true; still.hidden = false; syncUI(END); }
+
+  var gl = cv.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
+  if (!gl) { fallback(); return; }
+
+  function shader(type, src) { var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; }
+  function program(vs, fs) {
+    var pr = gl.createProgram(); gl.attachShader(pr, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, shader(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    var u = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
+    for (var i = 0; i < n; i++) { var name = gl.getActiveUniform(pr, i).name; u[name] = gl.getUniformLocation(pr, name); }
+    return { pr: pr, u: u };
+  }
+  var VS = '#version 300 es\nin vec3 p; uniform mat4 mvp; uniform float q; out vec3 w; void main(){ w = p * q; gl_Position = mvp * vec4(w, 1.0); }';
+  var faces, lines;
+  try {
+    faces = program(VS, '#version 300 es\nprecision highp float; in vec3 w; uniform vec3 col, eye, key, fill; uniform float clipZ, a; out vec4 o;\n' +
+      'void main(){ if (w.z > clipZ) discard; vec3 n = normalize(cross(dFdx(w), dFdy(w))); vec3 v = normalize(eye - w); if (dot(n, v) < 0.0) n = -n;\n' +
+      ' float d = 0.30 + 0.60 * max(dot(n, key), 0.0) + 0.16 * max(dot(n, fill), 0.0); float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;\n' +
+      ' o = vec4((col * d + rim) * a, a); }');
+    lines = program(VS, '#version 300 es\nprecision highp float; in vec3 w; uniform vec4 lc; uniform float clipZ; out vec4 o; void main(){ if (w.z > clipZ) discard; o = lc; }');
+  } catch (e) { fallback(); return; }
+
+  var parts = [], grid = null, center = [0, 0, 0], radius = 400;
+  function load(buf) {
+    var dv = new DataView(buf), n = dv.getUint32(4, true), off = 8 + n * 12, Q = 1 / 40;
+    var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (var i = 0; i < n; i++) {
+      var nv = dv.getUint32(8 + i * 12, true), nt = dv.getUint32(12 + i * 12, true), ne = dv.getUint32(16 + i * 12, true);
+      var v = new Int16Array(buf, off, nv * 3); off += nv * 6;
+      var t = new Uint16Array(buf, off, nt * 3); off += nt * 6;
+      var e = new Uint16Array(buf, off, ne * 2); off += ne * 4; off += (4 - off % 4) % 4;
+      var zl = 1e9, zh = -1e9;
+      for (var k = 0; k < v.length; k += 3) {
+        for (var a = 0; a < 3; a++) { var c = v[k + a] * Q; if (c < lo[a]) lo[a] = c; if (c > hi[a]) hi[a] = c; }
+        var z = v[k + 2] * Q; if (z < zl) zl = z; if (z > zh) zh = z;
+      }
+      var vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
+      var tb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, t, gl.STATIC_DRAW);
+      var evao = gl.createVertexArray(); gl.bindVertexArray(evao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
+      var eb = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, e, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      parts.push({ vao: vao, evao: evao, nt: nt * 3, ne: ne * 2, zl: zl, zh: zh });
+    }
+    center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 - 20];
+    radius = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+    // Floor grid, 50 mm squares, in the same units as the mesh (q = 1 for it).
+    var g = [], R = 650, S = 50;
+    for (var x = -R; x <= R + 1; x += S) { g.push(x + center[0], -R + center[1], 0, x + center[0], R + center[1], 0); g.push(-R + center[0], x + center[1], 0, R + center[0], x + center[1], 0); }
+    var gvao = gl.createVertexArray(); gl.bindVertexArray(gvao);
+    var gb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, gb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+    grid = { vao: gvao, n: g.length / 3 };
   }
 
   function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
   function norm(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function mix3(a, b, c, x, y, z) { return norm([a[0] * x + b[0] * y + c[0] * z, a[1] * x + b[1] * y + c[1] * z, a[2] * x + b[2] * y + c[2] * z]); }
+  function mul(a, b) { var r = new Array(16); for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; r[i * 4 + j] = s; } return r; }
   function clamp(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-  function ease(x) { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-  function lerp(a, b, t) { return a + (b - a) * t; }
-  function mix(c, d, t) { return [lerp(c[0], d[0], t), lerp(c[1], d[1], t), lerp(c[2], d[2], t)]; }
-  function rotZ(a) { var c = Math.cos(a), s = Math.sin(a); return function (p) { return [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]]; }; }
+  function ease(x) { x = clamp(x); return 1 - Math.pow(1 - x, 3); }
 
-  // Add a convex solid (list of planar faces) as outward-facing triangles.
-  function solid(out, faces, col) {
-    var c = [0, 0, 0], n = 0;
-    faces.forEach(function (f) { f.forEach(function (p) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; n++; }); });
-    c = [c[0] / n, c[1] / n, c[2] / n];
-    faces.forEach(function (f) {
-      for (var i = 1; i + 1 < f.length; i++) {
-        var a = f[0], b = f[i], d = f[i + 1];
-        var nr = cross(sub(b, a), sub(d, a));
-        if (Math.hypot(nr[0], nr[1], nr[2]) < 1e-7) continue;
-        var m = [(a[0] + b[0] + d[0]) / 3 - c[0], (a[1] + b[1] + d[1]) / 3 - c[1], (a[2] + b[2] + d[2]) / 3 - c[2]];
-        if (dot(nr, m) < 0) { var t = b; b = d; d = t; nr = [-nr[0], -nr[1], -nr[2]]; }
-        out.push({ a: a, b: b, c: d, n: norm(nr), col: col });
+  var cam = { yaw: -0.95, pitch: 0.42 }, W = 2, H = 2;
+  function size() {
+    var r = cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.max(2, Math.round(r.width * d)); H = Math.max(2, Math.round(r.height * d));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  }
+
+  function draw(t) {
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!parts.length) return;
+    var asp = W / H, fov = 0.5, fit = radius / Math.sin(fov / 2) * (asp < 1.2 ? 1.0 : 0.74);
+    var cp = Math.cos(cam.pitch), eye = [center[0] + fit * cp * Math.cos(cam.yaw), center[1] + fit * cp * Math.sin(cam.yaw), center[2] + fit * Math.sin(cam.pitch)];
+    var z = norm(sub(eye, center)), x = norm(cross([0, 0, 1], z)), y = cross(z, x);
+    var view = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
+    var near = fit * 0.2, far = fit * 3, f = 1 / Math.tan(fov / 2);
+    var proj = [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+    var mvp = mul(proj, view);
+    var key = mix3(x, y, z, -0.45, 0.75, 0.55), fill = mix3(x, y, z, 0.8, -0.2, 0.3);
+
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // grid
+    gl.useProgram(lines.pr); gl.uniformMatrix4fv(lines.u.mvp, false, mvp); gl.uniform1f(lines.u.q, 1); gl.uniform1f(lines.u.clipZ, 1e9);
+    gl.depthMask(false); gl.uniform4f(lines.u.lc, 0.07, 0.10, 0.18, 0.18); gl.bindVertexArray(grid.vao); gl.drawArrays(gl.LINES, 0, grid.n); gl.depthMask(true);
+
+    for (var i = 0; i < parts.length; i++) {
+      if (t < T[i]) continue;
+      var P = parts[i], u = (t - T[i]) / Math.max(1, T[i + 1] - T[i]), built = t >= T[i + 1];
+      var sweep = built ? 1 : ease(u / 0.75), clipZ = P.zl - 1 + (P.zh - P.zl + 2) * sweep;
+      var fa = built ? 1 : clamp((u - 0.45) / 0.55);
+      if (fa > 0) {
+        gl.useProgram(faces.pr); gl.uniformMatrix4fv(faces.u.mvp, false, mvp); gl.uniform1f(faces.u.q, 1 / 40);
+        gl.uniform3fv(faces.u.col, COL[i]); gl.uniform3fv(faces.u.eye, eye); gl.uniform3fv(faces.u.key, key); gl.uniform3fv(faces.u.fill, fill);
+        gl.uniform1f(faces.u.clipZ, clipZ); gl.uniform1f(faces.u.a, fa);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+        gl.bindVertexArray(P.vao); gl.drawElements(gl.TRIANGLES, P.nt, gl.UNSIGNED_SHORT, 0);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
       }
-    });
-  }
-  function prism(poly, z0, z1, T) {
-    var bot = poly.map(function (p) { return T([p[0], p[1], z0]); });
-    var top = poly.map(function (p) { return T([p[0], p[1], z1]); });
-    var f = [top, bot.slice().reverse()];
-    for (var i = 0; i < poly.length; i++) { var j = (i + 1) % poly.length; f.push([bot[i], bot[j], top[j], top[i]]); }
-    return f;
-  }
-  function loft(A, B) {
-    var f = [A, B.slice()];
-    for (var i = 0; i < A.length; i++) { var j = (i + 1) % A.length; f.push([A[i], A[j], B[j], B[i]]); }
-    return f;
-  }
-  function ngon(cx, cy, r, n) { var p = []; for (var i = 0; i < n; i++) { var a = i / n * Math.PI * 2; p.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return p; }
-  function octo(h, cut) { return [[h - cut, -h], [h, -h + cut], [h, h - cut], [h - cut, h], [-h + cut, h], [-h, h - cut], [-h, -h + cut], [-h + cut, -h]]; }
-  var ID = function (p) { return p; };
-
-  // Build timeline (ms). Each entry matches one line of the history list.
-  var STEPS = [[0, 1500], [1500, 2300], [2300, 2900], [2900, 3900], [3900, 4900], [4900, 5700], [5700, 6500], [6500, 7300]];
-  var END = 7300;
-  var BASE = [150, 175, 205], DARK = [24, 34, 62];
-  var PART = [[120, 150, 205], [86, 196, 236], [146, 128, 250], [240, 166, 88], [110, 208, 160], [168, 186, 226]];
-
-  function scene(t) {
-    var tris = [], P = STEPS.map(function (s) { return ease((t - s[0]) / (s[1] - s[0])); });
-    var colourT = P[7];
-    function col(i) { return mix(BASE, PART[i], colourT); }
-
-    // Bottom plate
-    if (t > STEPS[1][0]) {
-      var h = 4 * P[1];
-      if (h > .05) {
-        solid(tris, prism(octo(78, 36), 0, h, ID), col(0));
-        if (P[2] > 0) {
-          [[48, 0], [-48, 0], [0, 48], [0, -48]].forEach(function (c) { solid(tris, prism(ngon(c[0], c[1], 9 * P[2], 22), h, h + .6, ID), DARK); });
-          [[15.25, 15.25], [-15.25, 15.25], [15.25, -15.25], [-15.25, -15.25]].forEach(function (c) { solid(tris, prism(ngon(c[0], c[1], 2.4 * P[2], 12), h, h + .6, ID), DARK); });
-        }
-      }
+      gl.useProgram(lines.pr); gl.uniformMatrix4fv(lines.u.mvp, false, mvp); gl.uniform1f(lines.u.q, 1 / 40); gl.uniform1f(lines.u.clipZ, clipZ);
+      if (built) gl.uniform4f(lines.u.lc, 0.04, 0.06, 0.13, 0.85);
+      else { var g = 1 - fa * 0.6; gl.uniform4f(lines.u.lc, 0.22 * g, 0.84 * g, 1.0 * g, g); }
+      gl.bindVertexArray(P.evao); gl.drawElements(gl.LINES, P.ne, gl.UNSIGNED_SHORT, 0);
     }
-    // Arms: the first grows out, three copies swing round to their places
-    function arm(angle, g, i) {
-      var R = rotZ(angle), x0 = 40, x1 = lerp(40, 208, g);
-      var w1 = lerp(17, 12, g), z1 = lerp(28, 22, g);
-      var A = [[x0, -17, 4], [x0, 17, 4], [x0, 17, 28], [x0, -17, 28]].map(R);
-      var B = [[x1, -w1, 4], [x1, w1, 4], [x1, w1, z1], [x1, -w1, z1]].map(R);
-      solid(tris, loft(A, B), col(i));
-    }
-    function mount(angle, s, i) {
-      if (s <= .01) return;
-      var R = rotZ(angle);
-      solid(tris, prism(ngon(214, 0, 19 * s, 28), 16, 24, R), col(i));
-      solid(tris, prism(ngon(214, 0, 5 * s, 16), 24, 24.6, R), DARK);
-    }
-    var q = Math.PI / 4;
-    if (P[3] > 0) arm(q, P[3], 1);
-    if (P[4] > 0) for (var k = 1; k < 4; k++) arm(q + k * Math.PI / 2 * P[4], 1, 1 + k);
-    if (P[5] > 0) for (var m = 0; m < 4; m++) mount(q + m * Math.PI / 2, P[5], 1 + m);
-    // Top plate drops on
-    if (P[6] > 0) {
-      var dz = (1 - P[6]) * 90;
-      solid(tris, prism(octo(62, 28), 28 + dz, 31 + dz, ID), col(5));
-    }
-    return tris;
+    gl.bindVertexArray(null);
   }
 
-  // Camera, in the same terms as Cuba's own view: yaw and pitch round a target.
-  var cam = { yaw: -0.9, pitch: 0.55, dist: 900, target: [0, 0, 14] };
-  function camera() {
-    var cp = Math.cos(cam.pitch), eye = [cam.target[0] + cam.dist * cp * Math.cos(cam.yaw), cam.target[1] + cam.dist * cp * Math.sin(cam.yaw), cam.target[2] + cam.dist * Math.sin(cam.pitch)];
-    var f = norm(sub(cam.target, eye)), r = norm(cross(f, [0, 0, 1])), u = cross(r, f);
-    var foc = Math.min(W, H * 1.45) * 0.5 / (250 / cam.dist);
-    return { eye: eye, f: f, r: r, u: u, foc: foc };
+  // Playback starts when the mesh has arrived and the viewer is on screen.
+  var t0 = null, running = false, visible = true, drag = null, idleUntil = 0, prev = 0, dirty = true;
+  function now() { return performance.now(); }
+  function frame(n) {
+    var dt = Math.min(64, n - prev); prev = n;
+    var t = t0 === null ? 0 : n - t0;
+    if (t > END + 600 && !reduce && !drag && n > idleUntil) { cam.yaw += dt * 0.00009; dirty = true; }
+    if (t <= END + 50 || dirty) { draw(Math.min(t, END + 1)); dirty = false; syncUI(t); }
+    if (visible && !document.hidden && (!reduce || drag || t <= END + 50)) requestAnimationFrame(frame); else running = false;
   }
-  function proj(C, p) {
-    var d = sub(p, C.eye), z = dot(d, C.f);
-    if (z < 1) return null;
-    return { x: W / 2 + dot(d, C.r) * C.foc / z, y: H * 0.54 - dot(d, C.u) * C.foc / z, iz: 1 / z };
-  }
-
-  function render(t) {
-    var C = camera();
-    var tris = scene(t);
-    zb.fill(0); ib.fill(-1);
-    var L = norm([-.35 * C.r[0] + .7 * C.u[0] - .6 * C.f[0], -.35 * C.r[1] + .7 * C.u[1] - .6 * C.f[1], -.35 * C.r[2] + .7 * C.u[2] - .6 * C.f[2]]);
-    var cols = new Array(tris.length);
-    for (var k = 0; k < tris.length; k++) {
-      var T = tris[k];
-      if (dot(T.n, sub(T.a, C.eye)) >= 0) continue;
-      var A = proj(C, T.a), B = proj(C, T.b), D = proj(C, T.c);
-      if (!A || !B || !D) continue;
-      var area = (B.x - A.x) * (D.y - A.y) - (B.y - A.y) * (D.x - A.x);
-      if (Math.abs(area) < 1e-6) continue;
-      var sh = .42 + .58 * Math.max(0, dot(T.n, L));
-      cols[k] = [T.col[0] * sh, T.col[1] * sh, T.col[2] * sh];
-      var x0 = Math.max(0, Math.floor(Math.min(A.x, B.x, D.x))), x1 = Math.min(W - 1, Math.ceil(Math.max(A.x, B.x, D.x)));
-      var y0 = Math.max(0, Math.floor(Math.min(A.y, B.y, D.y))), y1 = Math.min(H - 1, Math.ceil(Math.max(A.y, B.y, D.y)));
-      var ia = 1 / area;
-      for (var y = y0; y <= y1; y++) {
-        var py = y + .5, row = y * W;
-        for (var x = x0; x <= x1; x++) {
-          var px = x + .5;
-          var w0 = ((B.x - px) * (D.y - py) - (B.y - py) * (D.x - px)) * ia; if (w0 < 0) continue;
-          var w1 = ((D.x - px) * (A.y - py) - (D.y - py) * (A.x - px)) * ia; if (w1 < 0) continue;
-          var w2 = 1 - w0 - w1; if (w2 < 0) continue;
-          var iz = w0 * A.iz + w1 * B.iz + w2 * D.iz, i = row + x;
-          if (iz > zb[i]) { zb[i] = iz; ib[i] = k; }
-        }
-      }
-    }
-    // Shade and outline: an edge is a silhouette, a crease (normals apart) or a jump in depth.
-    var d = img.data, E = [14, 22, 46];
-    for (var j = 0, n = W * H; j < n; j++) {
-      var id = ib[j], o = j * 4;
-      if (id < 0) { d[o + 3] = 0; continue; }
-      var edge = false, x = j % W, nb = [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W];
-      for (var e = 0; e < 4 && !edge; e++) {
-        var q2 = nb[e]; if (q2 < 0 || q2 >= n) continue;
-        var o2 = ib[q2];
-        if (o2 < 0) { edge = true; break; }
-        if (o2 === id) continue;
-        if (dot(tris[id].n, tris[o2].n) < .87) { edge = true; break; }
-        if (Math.abs(1 / zb[j] - 1 / zb[q2]) > 5) edge = true;
-      }
-      var c = edge ? E : cols[id];
-      d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
-    }
-    octx.putImageData(img, 0, 0);
-
-    ctx.clearRect(0, 0, W, H);
-    // Ground grid
-    ctx.lineWidth = Math.max(1, W / 900);
-    for (var g = -300; g <= 300; g += 30) {
-      var a1 = proj(C, [g, -300, 0]), a2 = proj(C, [g, 300, 0]), b1 = proj(C, [-300, g, 0]), b2 = proj(C, [300, g, 0]);
-      var al = .16 * (1 - Math.abs(g) / 330);
-      ctx.strokeStyle = g === 0 ? 'rgba(124,92,255,.35)' : 'rgba(120,150,220,' + al.toFixed(3) + ')';
-      if (a1 && a2) { ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(a2.x, a2.y); ctx.stroke(); }
-      if (g === 0) ctx.strokeStyle = 'rgba(56,214,255,.35)';
-      if (b1 && b2) { ctx.beginPath(); ctx.moveTo(b1.x, b1.y); ctx.lineTo(b2.x, b2.y); ctx.stroke(); }
-    }
-    ctx.drawImage(off, 0, 0);
-
-    // The sketch, drawn like a pen on the plane, fading once it is extruded
-    var sk = clamp(t / STEPS[0][1]), fade = 1 - clamp((t - STEPS[1][0]) / 900);
-    if (sk > 0 && fade > 0) {
-      ctx.save();
-      ctx.globalAlpha = fade;
-      ctx.strokeStyle = '#7fe6ff'; ctx.shadowColor = '#38d6ff'; ctx.shadowBlur = 12 * (W / 900);
-      ctx.lineWidth = 2.2 * (W / 900); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      var pts = octo(78, 36); pts.push(pts[0]);
-      var total = pts.length - 1, upto = Math.min(1, sk / .7) * total;
-      ctx.beginPath();
-      for (var s = 0; s <= Math.floor(upto); s++) {
-        var p = proj(C, [pts[s][0], pts[s][1], 0.2]);
-        if (s === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-      }
-      var fr = upto - Math.floor(upto), lastP = null;
-      if (fr > 0 && Math.floor(upto) < total) {
-        var s0 = pts[Math.floor(upto)], s1 = pts[Math.floor(upto) + 1];
-        lastP = proj(C, [lerp(s0[0], s1[0], fr), lerp(s0[1], s1[1], fr), 0.2]);
-        ctx.lineTo(lastP.x, lastP.y);
-      }
-      ctx.stroke();
-      if (lastP && sk < 1) { ctx.fillStyle = '#ff9f43'; ctx.shadowColor = '#ff9f43'; ctx.shadowBlur = 16 * (W / 900); ctx.beginPath(); ctx.arc(lastP.x, lastP.y, 4.5 * (W / 900), 0, 7); ctx.fill(); }
-      var circ = clamp((sk - .7) / .3);
-      if (circ > 0) {
-        [[48, 0, 9], [-48, 0, 9], [0, 48, 9], [0, -48, 9]].forEach(function (c) {
-          ctx.beginPath();
-          for (var i = 0; i <= 32 * circ; i++) { var a = i / 32 * Math.PI * 2, pp = proj(C, [c[0] + c[2] * Math.cos(a), c[1] + c[2] * Math.sin(a), 0.2]); if (i === 0) ctx.moveTo(pp.x, pp.y); else ctx.lineTo(pp.x, pp.y); }
-          ctx.stroke();
-        });
-      }
-      ctx.restore();
-    }
-  }
-
-  // History list and status bar follow the build
-  var items = document.querySelectorAll('#steps li'), status = document.getElementById('status');
-  var shown = -2;
-  function syncLog(t) {
-    var cur = -1; for (var i = 0; i < STEPS.length; i++) if (t >= STEPS[i][0]) cur = i;
-    var finished = t >= END;
-    var key = finished ? 99 : cur;
-    if (key === shown) return; shown = key;
-    items.forEach(function (li, i) {
-      li.classList.toggle('done', finished || i < cur);
-      li.classList.toggle('now', !finished && i === cur);
-    });
-    status.classList.toggle('show', finished);
-  }
-
-  // Loop: plays while on screen, then turns the model slowly. Dragging takes over.
-  var t0 = performance.now(), running = false, visible = true, dirty = true, lastT = -1, idleUntil = 0, prev = performance.now();
-  var drag = null;
-  if (reduce) t0 = -1e9;
-  function frame(now) {
-    var dt = Math.min(64, now - prev); prev = now;
-    var t = now - t0;
-    if (!reduce && now > idleUntil && !drag) { cam.yaw += dt * 0.00007; dirty = true; }
-    if (t <= END + 50 || dirty) { render(Math.min(t, END)); dirty = false; syncLog(t); }
-    if (visible && !document.hidden && (!reduce || drag)) requestAnimationFrame(frame); else running = false;
-  }
-  function start() { if (!running) { running = true; prev = performance.now(); requestAnimationFrame(frame); } }
+  function start() { if (!running && parts.length) { running = true; prev = now(); requestAnimationFrame(frame); } }
 
   cv.addEventListener('pointerdown', function (e) { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); start(); });
   cv.addEventListener('pointermove', function (e) {
     if (!drag) return;
     cam.yaw -= (e.clientX - drag.x) * 0.008;
-    cam.pitch = Math.max(0.08, Math.min(1.45, cam.pitch + (e.clientY - drag.y) * 0.008));
+    cam.pitch = Math.max(0.02, Math.min(1.45, cam.pitch + (e.clientY - drag.y) * 0.008));
     drag = { x: e.clientX, y: e.clientY }; dirty = true;
-    if (reduce) { render(END); syncLog(END); }
   });
-  function endDrag() { drag = null; idleUntil = performance.now() + 2500; }
+  function endDrag() { drag = null; idleUntil = now() + 2500; }
   cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
-  document.getElementById('replay').addEventListener('click', function () { t0 = performance.now(); if (reduce) t0 = performance.now() - END + 1; shown = -2; dirty = true; start(); if (reduce) { reduce = false; setTimeout(function () { reduce = true; }, END + 200); } });
+  document.getElementById('replay').addEventListener('click', function () { if (!parts.length) return; t0 = reduce ? now() - END - 100 : now(); shown = ''; dirty = true; start(); });
 
   new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) start(); }).observe(cv);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) start(); });
-  new ResizeObserver(function () { size(); if (!running) { render(Math.min(performance.now() - t0, END)); syncLog(performance.now() - t0); } }).observe(cv);
-  size(); render(reduce ? END : 0); syncLog(reduce ? END : 0); start();
+  new ResizeObserver(function () { size(); dirty = true; start(); }).observe(cv);
+  cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); fallback(); });
+
+  size(); syncUI(0);
+  fetch('/assets/robot_arm.bin').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (b) {
+    load(b); t0 = reduce ? now() - END - 100 : now(); dirty = true; start();
+  }).catch(fallback);
 })();
+
 
 /* A light that follows the mouse and fades. Mouse only, and off when reduced motion is asked for. */
 (function () {
