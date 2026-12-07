@@ -14,4 +14,4 @@ Please report security problems privately through GitHub: **Security → Report 
 
 ## Known limits
 - The Windows installer is not code-signed yet, so SmartScreen shows "Windows protected your PC" on first run (choose *More info → Run anyway*).
-- The MCP server runs with your user's file permissions: an AI agent connected to it can read and write files where you can, like any local tool.
+- The MCP server only reads and writes files inside the folder it starts in (choose it with `--root <folder>`). If you start it with `--any-path`, an AI agent connected to it can read and write files wherever your user can.

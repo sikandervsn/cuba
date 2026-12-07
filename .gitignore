@@ -6,3 +6,4 @@ studio/*.cuba
 studio/*.stl
 dist/
 /promo/
+.claude/
