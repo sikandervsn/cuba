@@ -10,7 +10,9 @@ SmartScreen warning, and Cuba updates itself through the Store. Registration is 
 
 ## 2. Reserve the name (you)
 Partner Center › **Apps and games** › **New product** › **MSIX or PWA app** › reserve **Cuba**.
-If "Cuba" is taken, reserve **Cuba CAD** (the listing can still say Cuba everywhere else).
+"Cuba" was taken, so the product is **Cuba CAD** (Store ID `9PD8Q26SPX6T`, https://apps.microsoft.com/detail/9PD8Q26SPX6T).
+Identity: `--name sikandervsn.CubaCAD --publisher "CN=1CF2D0A2-4670-4E07-91F6-283222233503" --publisher-name sikandervsn`.
+The manifest DisplayName must match the reserved name, so it is "Cuba CAD".
 
 Then open the app › **Product management** › **Product identity** and copy three values:
 `Package/Identity/Name`, `Package/Identity/Publisher` (starts with `CN=`), `Package/Properties/PublisherDisplayName`.
@@ -27,7 +29,7 @@ Output: `dist/msix/Cuba_1.0.0.0_x64.msix`. For each update raise the version in 
 
 **Pricing and availability:** Free. All markets. Visibility: public.
 
-**Properties:** Category **Productivity**. Privacy policy URL: `https://cubacad.pages.dev/privacy`.
+**Properties:** Category **Productivity**. Privacy policy URL: `https://cubacad.pages.dev/privacy` (required because the package declares runFullTrust).
 Website: `https://cubacad.pages.dev`. Support contact: `https://github.com/sikandervsn/cuba/issues`.
 System requirements: Minimum: 4 GB memory, graphics with OpenGL 3.3 (any integrated GPU from the last ten years). Recommended: 8 GB.
 
