@@ -51,7 +51,7 @@ function timing() {
     starts[l.id] = at;
     let len = t[l.id] + GAP;
     if (i === 0) len = Math.max(len, MIN_BUILD);
-    beats.push([at - 100, at + len - 100, l.caption[0], l.caption[1]]);
+    beats.push([at - 100, at + len - 100, l.caption[0], l.caption[1], l.scene || null]);
     at += len;
   });
   const endcard = at - 100;

@@ -3,17 +3,19 @@
 The hook: **a six-part robot arm built in 4.3 seconds, in a 26 MB CAD app, and an AI agent can drive every command.**
 Lead with the clip, never with a feature list. Every number below is measured; don't round them up.
 
-Assets (37 s, 60 fps, female voice-over): `promo/cuba-square-voice.mp4` (1080×1080: LinkedIn, Instagram, Reddit)
-and `promo/cuba-wide-voice.mp4` (1920×1080: X, YouTube). The script is `scripts/promo/voice.json`; each caption
-shows while its line is spoken.
+Assets (65 s, 60 fps, female voice-over with a comparison against Fusion, FreeCAD and SolidWorks):
+`promo/cuba-square-voice.mp4` (1080×1080: LinkedIn, Instagram, Reddit) and `promo/cuba-wide-voice.mp4` (1920×1080: X, YouTube).
+The script is `scripts/promo/voice.json`; each caption shows while its line is spoken. The comparison numbers and their
+sources are in `scripts/promo/compare.json`: only vendor-published minimums and Cuba's own measurements, so every bar can be defended.
+The README GIF is `docs/media/cuba-demo.gif` (the build, cut from the wide video).
 
-To remake them (needs ffmpeg):
-1. Voice lines: either the Windows draft voice, or ElevenLabs. For ElevenLabs, generate each line of
-   `scripts/promo/voice.json` separately with the same voice and save it as `promo/voice/<id>.mp3`
-   (`intro.mp3`, `build.mp3`, `time.mp3`, `size.mp3`, `agents.mp3`, `rust.mp3`, `end.mp3`). An `.mp3` wins over the draft.
+To remake them (needs ffmpeg and Node):
+1. Voice lines: Kokoro (free, local; voice `af_heart`) or ElevenLabs. Save each line of `scripts/promo/voice.json` as
+   `promo/voice/<id>.raw.wav` (Kokoro) or `promo/voice/<id>.mp3` (ElevenLabs, wins over the wav), one file per `id`.
 2. `node scripts/promo/voiceover.js timing` trims the lines and times the captions to them.
-3. `node scripts/promo/server.js`, open `http://localhost:8140/?w=1080&h=1080&rec=1&voice=1` (and `w=1920`), click.
-4. `node scripts/promo/voiceover.js mix promo/cuba-robot-arm-1080x1080-voice.mp4 promo/cuba-square-voice.mp4` (same for 1920x1080).
+3. `node scripts/promo/server.js`, open `http://localhost:8140/?w=1080&h=1080&voice=1&frames=1` (and `w=1920`).
+   It renders every frame (no click needed, smooth even in a hidden tab) into `promo/cuba-robot-arm-WxH-frames.mp4`.
+4. `node scripts/promo/voiceover.js mix promo/cuba-robot-arm-1080x1080-frames.mp4 promo/cuba-square-voice.mp4` (same for 1920x1080).
 
 Without `&voice=1` the recorder makes the 19 s version with generated music instead.
 

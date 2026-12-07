@@ -155,10 +155,13 @@
     lines.push(line); return lines;
   }
   function fadeIn(t, a, b) { return clamp((t - a) / 300) * clamp((b - t) / 300); }
+  // 1 while a full-screen scene (the comparison) is up, so the clock, logo and part list step aside
+  function sceneUp(t) { var m = 0; BEATS.forEach(function (b) { if (b[4]) m = Math.max(m, fadeIn(t, b[0], b[1])); }); return m; }
 
   function caption(t) {
     var big = wide ? 76 : 64, small = wide ? 34 : 32, x = wide ? 96 : 72, y = wide ? 230 : 112, maxW = wide ? 620 : OW - 144;
     BEATS.forEach(function (b) {
+      if (b[4]) return;  // a full-screen scene, drawn by its own function
       var a = fadeIn(t, b[0], b[1]); if (a <= 0) return;
       var lift = (1 - clamp((t - b[0]) / 300)) * 18;
       ctx.globalAlpha = a;
@@ -174,7 +177,7 @@
   function partList(t) {
     if (!wide || t < B) return;
     var bt = t - B, x = 96, y = 700;
-    ctx.globalAlpha = fadeIn(t, B, ENDCARD);
+    ctx.globalAlpha = fadeIn(t, B, ENDCARD) * (1 - sceneUp(t));
     ctx.font = '500 26px ' + MONO;
     for (var i = 0; i < 6; i++) {
       var done = bt >= T[i + 1], now = bt >= T[i] && !done;
@@ -187,7 +190,7 @@
   function chrome(t) {
     // logo and name
     var s = wide ? 52 : 48, lx = wide ? 96 : 72, ly = wide ? 80 : 44;
-    ctx.globalAlpha = t < B ? 0 : clamp((t - B) / 400);
+    ctx.globalAlpha = (t < B ? 0 : clamp((t - B) / 400)) * (1 - sceneUp(t));
     ctx.drawImage(logo, lx, ly, s, s);
     ctx.fillStyle = INK; ctx.font = '800 ' + (s * 0.72) + 'px ' + SANS; ctx.fillText('Cuba', lx + s + 16, ly + s * 0.76);
     ctx.globalAlpha = 1;
@@ -195,7 +198,7 @@
     if (t >= B && t < ENDCARD) {
       var bt = Math.min(t - B, END), fin = t - B >= END;
       var cx = wide ? 96 : 72, cy = wide ? OH - 96 : OH - 64;
-      ctx.globalAlpha = fadeIn(t, B, ENDCARD);
+      ctx.globalAlpha = fadeIn(t, B, ENDCARD) * (1 - sceneUp(t));
       ctx.font = '700 ' + (wide ? 64 : 56) + 'px ' + MONO; ctx.fillStyle = fin ? OK : CYAN;
       ctx.fillText((bt / 1000).toFixed(2) + ' s', cx, cy);
       ctx.font = '500 ' + (wide ? 26 : 24) + 'px ' + MONO; ctx.fillStyle = MUTED;
@@ -211,6 +214,47 @@
     ctx.textAlign = 'center'; ctx.fillStyle = INK; ctx.font = '800 ' + (wide ? 110 : 104) + 'px ' + SANS; ctx.fillText('Cuba', OW / 2, OH / 2 + 50);
     ctx.fillStyle = SOFT; ctx.font = '500 ' + (wide ? 40 : 34) + 'px ' + SANS; ctx.fillText('Extremely light, superfast parametric CAD', OW / 2, OH / 2 + 115);
     ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  }
+
+  // Comparison: published requirements of the big tools vs Cuba, as growing bars.
+  // Numbers come from scripts/promo/compare.json (sources listed there).
+  var CMP = VOICE ? await (await fetch('/compare.json')).json() : null;
+  function compareScene(t) {
+    BEATS.forEach(function (b) {
+      if (b[4] !== 'compare' || !CMP) return;
+      var a = fadeIn(t, b[0], b[1]); if (a <= 0) return;
+      var p = clamp((t - b[0]) / (b[1] - b[0]));
+      ctx.globalAlpha = a * 0.9; ctx.fillStyle = '#050a16'; ctx.fillRect(0, 0, OW, OH); ctx.globalAlpha = a;
+      var x = wide ? 120 : 64, top = wide ? 120 : 110;
+      ctx.fillStyle = INK; ctx.font = '800 ' + (wide ? 72 : 60) + 'px ' + SANS; ctx.fillText(CMP.title, x, top + 60);
+      ctx.fillStyle = SOFT; ctx.font = '500 ' + (wide ? 32 : 28) + 'px ' + SANS; ctx.fillText(CMP.subtitle, x, top + 115);
+      var y = top + (wide ? 210 : 200);
+      CMP.charts.forEach(function (c, ci) {
+        var g = ease((p - c.at) / 0.12); if (p < c.at) g = 0;
+        var ca = clamp((p - c.at + 0.04) / 0.06);
+        ctx.globalAlpha = a * ca;
+        ctx.fillStyle = MUTED; ctx.font = '700 ' + (wide ? 28 : 26) + 'px ' + MONO; ctx.fillText(c.label, x, y);
+        y += wide ? 26 : 22;
+        var lw = wide ? 300 : 240, bx = x + lw, bw = OW - bx - (wide ? 330 : 250), rh = wide ? 66 : 64, bh = wide ? 38 : 36;
+        var max = Math.max.apply(null, c.rows.map(function (r) { return r.v; }));
+        c.rows.forEach(function (r, i) {
+          var ry = y + i * rh, me = r.name === 'Cuba';
+          ctx.fillStyle = me ? INK : SOFT; ctx.font = (me ? '800 ' : '500 ') + (wide ? 34 : 30) + 'px ' + SANS;
+          ctx.fillText(r.name, x, ry + bh * 0.78);
+          var w = Math.max(8, bw * r.v / max * g);
+          ctx.fillStyle = me ? OK : '#3b4a78'; ctx.fillRect(bx, ry, w, bh);
+          ctx.fillStyle = me ? OK : SOFT; ctx.font = '700 ' + (wide ? 32 : 28) + 'px ' + MONO;
+          ctx.globalAlpha = a * ca * clamp(g * 3);
+          ctx.fillText(r.text, bx + w + 18, ry + bh * 0.8);
+          ctx.globalAlpha = a * ca;
+        });
+        y += c.rows.length * rh + (wide ? 70 : 64);
+      });
+      ctx.globalAlpha = a * clamp((p - 0.5) / 0.1);
+      ctx.fillStyle = MUTED; ctx.font = '500 ' + (wide ? 22 : 21) + 'px ' + SANS;
+      wrap(CMP.note, OW - 2 * x).forEach(function (l, i, all) { ctx.fillText(l, x, OH - (wide ? 70 : 56) - (all.length - 1 - i) * 30); });
+      ctx.globalAlpha = 1;
+    });
   }
 
   function endCard(t) {
@@ -237,7 +281,7 @@
     if (t > B) cam.yaw += dt * (bt > END ? 0.00042 : 0.00012);
     background();
     if (t >= B) { render(Math.max(0, Math.min(bt, END + 1))); ctx.drawImage(cv, M.x, M.y); }
-    titleCard(t); chrome(t); caption(t); partList(t); endCard(t);
+    titleCard(t); chrome(t); caption(t); partList(t); compareScene(t); endCard(t);
   }
 
   // ---- Soundtrack (synthesised here, no samples): pad, beat, a tick per command, a note per part --
@@ -330,6 +374,21 @@
   function done() {
     if (!REC) { start = null; cam.yaw = -0.95; master.gain.cancelScheduledValues(0); master.gain.value = 0.9; requestAnimationFrame(loop); return; }
     rec.stop();
+  }
+  // ?frames=1 renders every frame at 60 fps with no clock and streams the raw pixels to the server,
+  // which encodes them with ffmpeg into promo/cuba-robot-arm-WxH-frames.mp4: smooth even when the
+  // page is hidden or the machine is busy. Then: voiceover.js mix <that file> <out.mp4>.
+  if (q.get('frames') === '1') {
+    var fps = 60, n = Math.ceil(DUR / 1000 * fps), size = OW + 'x' + OH;
+    var octx = out.getContext('2d');
+    for (var i = 0; i <= n; i++) {
+      frame(Math.min(i * 1000 / fps, DUR));
+      await fetch('/raw?size=' + size, { method: 'POST', body: octx.getImageData(0, 0, OW, OH).data });
+      if (i % 60 === 0) document.title = 'frame ' + i + '/' + n;
+    }
+    await fetch('/rawend?size=' + size, { method: 'POST' });
+    document.title = 'frames done ' + size + ' ' + (n + 1);
+    return;
   }
   // Audio needs a click before it may start, so the page waits for one.
   background(); titleCard(0);

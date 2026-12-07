@@ -1,12 +1,14 @@
 # Cuba vs professional CAD, and what it needs to compete
 
-Honest snapshot of Cuba **1.0** against the tools engineers use today. ✅ = has it, ◐ = basic version, ✗ = missing.
+Honest snapshot of Cuba **1.0** against the tools engineers use today. Other tools' figures are their vendors' published requirements (December 2026); Cuba's are measured on an i7-12700H laptop. ✅ = has it, ◐ = basic version, ✗ = missing.
 
 ## At a glance
 
 | | **Cuba 1.0** | SolidWorks | Fusion 360 | Onshape | FreeCAD | CATIA / NX / Creo |
 |---|---|---|---|---|---|---|
-| Install size | **~50 MB** | ~15 GB | ~3 GB | browser | ~1 GB | 10–30 GB |
+| Download | **26 MB** (50 MB installed) | many GB | 8.5 GB | browser | 428 MB | many GB |
+| Minimum RAM (published) | **~230 MB used** with the robot arm open | 16 GB | 8 GB | browser | not published | workstation class |
+| Graphics | **any OpenGL 3.3 GPU, integrated is fine** | certified cards | DirectX 11, 1 GB | WebGL | OpenGL | certified cards |
 | Starts in (typical) | **< 1 s** | 20–60 s | 15–40 s | 10 s + login | 5–10 s | 30 s+ |
 | Account / internet needed | **no** | licence | yes | yes | no | licence server |
 | Price | **free, source available** | paid | subscription | subscription | free | enterprise |

@@ -1,6 +1,8 @@
 # Cuba
 
-**A lightweight professional 3D CAD tool, for people and AI agents.**
+**Extremely light, superfast parametric CAD, for people and AI agents.**
+
+![Cuba building a six-part robot arm from 79 commands in 4.3 seconds](docs/media/cuba-demo.gif)
 
 Cuba = parametric CAD (sketches, constraints, extrude/revolve/loft/sweep, fillet/chamfer/shell, assemblies,
 sheet metal, STEP/STL/3MF) on the lite [SolidCraft](https://github.com/tangency-labs/solidcraft) B-rep engine.
@@ -10,8 +12,9 @@ Simulation has moved out of Cuba into its own upcoming product, **Cuba Sim** (3D
 
 **[Download Cuba 1.0 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
 
-Fusion 360 ≈ 2–3 GB, SolidWorks ≈ 15 GB, FreeCAD ≈ 1 GB. Cuba: **26 MB installer, 50 MB installed**, no account, works offline.
-How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website (static, ready for Vercel): [`website/`](website/). Security: [SECURITY.md](SECURITY.md).
+Fusion is an 8.5 GB download and asks for 8 GB of RAM; SolidWorks asks for 16 GB of RAM and a certified graphics card; the FreeCAD installer is 428 MB (published requirements, December 2026).
+Cuba: **26 MB installer, 50 MB installed, about 230 MB of RAM** with the six-part robot arm open, integrated graphics, no account, works offline.
+How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website: **[cubacad.pages.dev](https://cubacad.pages.dev)** (source in [`website/`](website/)). Security: [SECURITY.md](SECURITY.md).
 
 ## Cuba
 ```bash

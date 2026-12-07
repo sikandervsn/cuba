@@ -3,6 +3,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const { spawn } = require("child_process");
 
 const root = path.resolve(__dirname, "..", "..");
 const out = path.join(root, "promo");
@@ -11,7 +12,22 @@ const files = {
   "/robot_arm.bin": [path.join(root, "website", "assets", "robot_arm.bin"), "application/octet-stream"],
   "/cuba.svg": [path.join(root, "website", "assets", "cuba.svg"), "image/svg+xml"],
   "/timing.json": [path.join(root, "promo", "voice", "timing.json"), "application/json"],
+  "/compare.json": [path.join(__dirname, "compare.json"), "application/json"],
 };
+
+// ffmpeg from PATH, FFMPEG_DIR, or the winget install
+function findFfmpeg() {
+  if (process.env.FFMPEG_DIR) return path.join(process.env.FFMPEG_DIR, "ffmpeg.exe");
+  const pk = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Packages");
+  if (fs.existsSync(pk)) for (const d of fs.readdirSync(pk).filter(d => d.startsWith("Gyan.FFmpeg")))
+    for (const b of fs.readdirSync(path.join(pk, d))) {
+      const exe = path.join(pk, d, b, "bin", "ffmpeg.exe");
+      if (fs.existsSync(exe)) return exe;
+    }
+  return "ffmpeg";
+}
+const ffmpeg = findFfmpeg();
+const encoders = {};
 
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -26,6 +42,29 @@ http.createServer((req, res) => {
       console.log(`saved promo/${name} (${(buf.length / 1e6).toFixed(1)} MB)`);
       res.end("ok");
     });
+    return;
+  }
+  // ?frames=1 renders: raw RGBA frames, in order, piped into one ffmpeg per size
+  const size = (url.searchParams.get("size") || "").match(/^(\d+)x(\d+)$/);
+  if (req.method === "POST" && url.pathname === "/raw" && size) {
+    let enc = encoders[size[0]];
+    if (!enc) {
+      fs.mkdirSync(out, { recursive: true });
+      const file = path.join(out, `cuba-robot-arm-${size[0]}-frames.mp4`);
+      enc = encoders[size[0]] = spawn(ffmpeg, ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba",
+        "-s", size[0], "-framerate", "60", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-preset", "medium", "-crf", "14", file], { stdio: ["pipe", "inherit", "inherit"] });
+      enc.file = file;
+    }
+    req.on("data", c => { if (!enc.stdin.write(c)) { req.pause(); enc.stdin.once("drain", () => req.resume()); } });
+    req.on("end", () => res.end("ok"));
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/rawend" && size && encoders[size[0]]) {
+    const enc = encoders[size[0]];
+    delete encoders[size[0]];
+    enc.on("close", code => { console.log(`encoded ${path.relative(root, enc.file)} (ffmpeg exit ${code})`); res.end("ok"); });
+    enc.stdin.end();
     return;
   }
   if (url.pathname.startsWith("/promo/")) {  // play back a saved clip

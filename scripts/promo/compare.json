@@ -1,0 +1,22 @@
+{
+  "title": "Way lighter than the big names.",
+  "subtitle": "Published requirements vs Cuba, measured.",
+  "charts": [
+    { "label": "DOWNLOAD SIZE", "at": 0.06, "rows": [
+      { "name": "Fusion", "v": 8500, "text": "8.5 GB" },
+      { "name": "FreeCAD", "v": 428, "text": "428 MB" },
+      { "name": "Cuba", "v": 26, "text": "26 MB" }
+    ] },
+    { "label": "MEMORY (RAM)", "at": 0.42, "rows": [
+      { "name": "SolidWorks", "v": 16384, "text": "16 GB min" },
+      { "name": "Fusion", "v": 8192, "text": "8 GB min" },
+      { "name": "Cuba", "v": 230, "text": "230 MB used" }
+    ] }
+  ],
+  "note": "Minimums published by Autodesk and Dassault Systèmes, FreeCAD 1.0.2 installer size, December 2026. Cuba measured on an i7-12700H laptop with the robot arm open.",
+  "sources": [
+    "https://www.autodesk.com/support/technical/article/System-requirements-for-Autodesk-Fusion-360",
+    "https://www.solidworks.com/support/system-requirements",
+    "https://sourceforge.net/projects/free-cad/files/1.0.2"
+  ]
+}
