@@ -1,0 +1,1 @@
+[{"cmd":"add","feature":{"type":"Box","corner":[0,0,0],"size":[40,20,10],"op":"Join"}},{"cmd":"add","feature":{"type":"Cylinder","base":[20,30,0],"axis":"Z","radius":10,"height":10,"op":"Join"}},{"cmd":"add","feature":{"type":"Fillet","radius":1,"edges":[]}},{"cmd":"info"}]

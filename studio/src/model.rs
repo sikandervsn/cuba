@@ -56,9 +56,11 @@ pub enum Feature {
     Fillet { radius: f64, #[serde(default)] edges: Vec<[f64; 3]> },
     Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]> },
     Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]> },
-    Pattern { count: u32, step: [f64; 3] },
-    CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64 },
-    Mirror { plane: PlaneSel },
+    /// `features`: the earlier steps to repeat (each copy applied with that step's own Join/Cut);
+    /// empty = copy the whole part so far (files from 1.0).
+    Pattern { count: u32, step: [f64; 3], #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
+    CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
+    Mirror { plane: PlaneSel, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
     /// width (extruded from the sketch plane) and K-factor for the flat length.
     /// Move faces (points on them) along their normals; the neighbours stretch to follow.
@@ -393,6 +395,74 @@ fn sheet_of(items: &[Item], i: usize) -> Result<(Plane, Shape2, f64), String> {
     Ok((plane_of(*plane, *offset), prof, flat))
 }
 
+/// The solid a hole removes (drill, plus counterbore or countersink head).
+fn hole_tool(f: &Feature) -> Result<Body, String> {
+    let Feature::Hole { at, axis, diameter, depth, kind, thread } = f else { return Err("not a hole".into()) };
+    let a = axis_v(*axis);
+    let d = if thread.is_empty() { *diameter } else { THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)).map(|t| t.1).ok_or(format!("unknown thread {thread} (M2..M24)"))? };
+    let along = |t: f64| Vec3::new(at[0] - a.x * t, at[1] - a.y * t, at[2] - a.z * t);
+    let mut cutters = vec![solidcraft_kernel::cylinder(along(*depth), a, d / 2.0, *depth + 1e-3).map_err(ke)?];
+    match kind {
+        HoleKind::Simple => {}
+        HoleKind::Counterbore { head_d, head_depth } => {
+            if *head_d <= d || *head_depth <= 0.0 { return Err("counterbore must be wider than the hole and have depth".into()); }
+            cutters.push(solidcraft_kernel::cylinder(along(*head_depth), a, head_d / 2.0, head_depth + 1e-3).map_err(ke)?);
+        }
+        HoleKind::Countersink { head_d, angle_deg } => {
+            if *head_d <= d || *angle_deg <= 1.0 || *angle_deg >= 179.0 { return Err("countersink must be wider than the hole, angle 1..179".into()); }
+            let tn = (angle_deg.to_radians() / 2.0).tan();
+            let h = (head_d - d) / 2.0 / tn;
+            let (e, base) = (0.01, match axis { Axis::Z => Plane::XY, Axis::Y => Plane::XZ, Axis::X => Plane::YZ });
+            // Loft between parallel circles = the cone (planes oriented so their normal points along the axis).
+            let mut top = base;
+            let n = Vec3::new(top.x.y * top.y.z - top.x.z * top.y.y, top.x.z * top.y.x - top.x.x * top.y.z, top.x.x * top.y.y - top.x.y * top.y.x);
+            if n.x * a.x + n.y * a.y + n.z * a.z < 0.0 { top.y = Vec3::new(-top.y.x, -top.y.y, -top.y.z); }
+            let mut bot = top;
+            top.origin = along(-e);
+            bot.origin = along(h);
+            let circ = |r: f64| Region2 { outer: Loop2::circle(Vec2::new(0.0, 0.0), r), holes: vec![] };
+            let cone = solidcraft_kernel::loft_regions(&[(bot, circ(d / 2.0)), (top, circ(head_d / 2.0 + e * tn))]).map_err(ke)?;
+            cutters.push(cone);
+        }
+    }
+    join_all(cutters)
+}
+
+/// A pattern or mirror: with no `features`, the whole part so far plus its copies; otherwise each
+/// listed earlier step's own tool solid, copied, and applied with that step's Join/Cut/Intersect.
+fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copies: &dyn Fn(&Body) -> Result<Vec<Body>, String>) -> Result<Option<Body>, String> {
+    if features.is_empty() {
+        let b = need(&body)?;
+        let mut v = vec![b.clone()];
+        v.extend(copies(b)?);
+        return Ok(Some(join_all(v)?));
+    }
+    let mut body = body;
+    for &j in features {
+        if j >= i { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", j + 1)); }
+        if items[j].off { continue; }
+        let (tool, op) = tool_body(items, j)?;
+        body = combine(body, join_all(copies(&tool)?)?, op)?;
+    }
+    Ok(body)
+}
+
+/// The last step a new pattern repeats by default (the last hole or shape step), or none: the whole part.
+pub fn last_repeatable(items: &[Item]) -> Vec<usize> {
+    items.iter().rposition(|it| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. }))).filter(|&j| j > 0).into_iter().collect()
+}
+
+/// The stand-alone solid step `j` adds or removes, and how it is applied.
+fn tool_body(items: &[Item], j: usize) -> Result<(Body, Op), String> {
+    let f = &items[j].f;
+    if matches!(f, Feature::Hole { .. }) { return Ok((hole_tool(f)?, Op::Cut)); }
+    let op = tool_op(f).ok_or_else(|| format!("step {} ({}) is not a shape a pattern can repeat: pick an extrude, revolve, hole, box, cylinder or similar", j + 1, f.name()))?;
+    let mut tmp = items[..=j].to_vec();
+    set_op(&mut tmp[j].f, Op::Join);
+    let t = apply(&tmp, j, None)?.ok_or("the step made no solid")?;
+    Ok((t, op))
+}
+
 fn need(b: &Option<Body>) -> Result<&Body, String> { b.as_ref().ok_or_else(|| "needs a solid first".to_string()) }
 
 /// Imported meshes become real solids the first time a feature needs to change them.
@@ -401,7 +471,16 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         Some(b) if b.is_mesh() && !matches!(items[i].f, Feature::Sketch { .. } | Feature::Move { .. }) => Some(crate::meshio::solidify(&b).ok_or(MESH_ONLY)?),
         b => b,
     };
-    apply_feature(items, i, body)
+    let out = apply_feature(items, i, body)?;
+    // Edits that rebuild faces in place can come back as a shell that is no longer a solid
+    // (where faces only touch along a line, say): refuse it rather than show a broken part.
+    if matches!(items[i].f, Feature::Fillet { .. } | Feature::Chamfer { .. } | Feature::Shell { .. } | Feature::PushPull { .. } | Feature::Draft { .. } | Feature::DeleteFace { .. }) {
+        if let Some(b) = &out {
+            let bad = b.validity();
+            if !bad.is_empty() { return Err(format!("{} made a broken solid ({}): check for faces that only touch along a line or a point", items[i].f.name(), bad.join("; "))); }
+        }
+    }
+    Ok(out)
 }
 
 const MESH_ONLY: &str = "this imported mesh is not one clean closed solid (open edges, or parts touching), so it can be viewed, moved, measured and exported but not edited";
@@ -460,65 +539,37 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Move { at, rot } => Some(solidcraft_kernel::transform_matrix(need(&body)?, asm::kernel(&asm::matrix(*at, rot.map(f64::to_radians)))).map_err(ke)?),
         Feature::Sphere { center, radius, op } => combine(body, solidcraft_kernel::sphere(v3(*center), *radius).map_err(ke)?, *op)?,
         Feature::Torus { center, major, minor, op } => combine(body, solidcraft_kernel::torus(v3(*center), *major, *minor).map_err(ke)?, *op)?,
-        Feature::Hole { at, axis, diameter, depth, kind, thread } => {
-            let a = axis_v(*axis);
-            let d = if thread.is_empty() { *diameter } else { THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)).map(|t| t.1).ok_or(format!("unknown thread {thread} (M2..M24)"))? };
-            let along = |t: f64| Vec3::new(at[0] - a.x * t, at[1] - a.y * t, at[2] - a.z * t);
-            let mut b = combine(body, solidcraft_kernel::cylinder(along(*depth), a, d / 2.0, *depth + 1e-3).map_err(ke)?, Op::Cut)?;
-            match kind {
-                HoleKind::Simple => {}
-                HoleKind::Counterbore { head_d, head_depth } => {
-                    if *head_d <= d || *head_depth <= 0.0 { return Err("counterbore must be wider than the hole and have depth".into()); }
-                    b = combine(b, solidcraft_kernel::cylinder(along(*head_depth), a, head_d / 2.0, head_depth + 1e-3).map_err(ke)?, Op::Cut)?;
-                }
-                HoleKind::Countersink { head_d, angle_deg } => {
-                    if *head_d <= d || *angle_deg <= 1.0 || *angle_deg >= 179.0 { return Err("countersink must be wider than the hole, angle 1..179".into()); }
-                    let tn = (angle_deg.to_radians() / 2.0).tan();
-                    let h = (head_d - d) / 2.0 / tn;
-                    let (e, base) = (0.01, match axis { Axis::Z => Plane::XY, Axis::Y => Plane::XZ, Axis::X => Plane::YZ });
-                    // Loft between parallel circles = the cone (planes oriented so their normal points along the axis).
-                    let mut top = base;
-                    let n = Vec3::new(top.x.y * top.y.z - top.x.z * top.y.y, top.x.z * top.y.x - top.x.x * top.y.z, top.x.x * top.y.y - top.x.y * top.y.x);
-                    if n.x * a.x + n.y * a.y + n.z * a.z < 0.0 { top.y = Vec3::new(-top.y.x, -top.y.y, -top.y.z); }
-                    let mut bot = top;
-                    top.origin = along(-e);
-                    bot.origin = along(h);
-                    let circ = |r: f64| Region2 { outer: Loop2::circle(Vec2::new(0.0, 0.0), r), holes: vec![] };
-                    let cone = solidcraft_kernel::loft_regions(&[(bot, circ(d / 2.0)), (top, circ(head_d / 2.0 + e * tn))]).map_err(ke)?;
-                    b = combine(b, cone, Op::Cut)?;
-                }
-            }
-            b
-        }
+        Feature::Hole { .. } => combine(body, hole_tool(&items[i].f)?, Op::Cut)?,
         Feature::Fillet { radius, edges } | Feature::Chamfer { distance: radius, edges } => {
             let b = need(&body)?;
-            let e: Vec<Vec3> = if edges.is_empty() { b.edges(0.05).map_err(ke)?.iter().map(|e| e.mid).collect() } else { edges.iter().map(|p| v3(*p)).collect() };
+            let e: Vec<Vec3> = if edges.is_empty() {
+                // "All edges" means all sharp edges: seams and tangent joins have nothing to round.
+                let all: Vec<Vec3> = b.edges(0.05).map_err(ke)?.iter().map(|e| e.mid).collect();
+                let smooth = solidcraft_kernel::smooth_picks(b, &all).map_err(ke)?;
+                let sharp: Vec<Vec3> = all.into_iter().zip(smooth).filter(|(_, s)| !s).map(|(p, _)| p).collect();
+                if sharp.is_empty() { return Err("the part has no sharp edges to round".into()); }
+                sharp
+            } else { edges.iter().map(|p| v3(*p)).collect() };
             Some(if matches!(items[i].f, Feature::Fillet { .. }) { solidcraft_kernel::fillet(b, &e, *radius) } else { solidcraft_kernel::chamfer(b, &e, *radius) }.map_err(ke)?)
         }
         Feature::Shell { thickness, open } => {
             let o: Vec<Vec3> = open.iter().map(|p| v3(*p)).collect();
             Some(solidcraft_kernel::shell(need(&body)?, &o, *thickness).map_err(ke)?)
         }
-        Feature::Pattern { count, step } => {
-            let b = need(&body)?;
+        Feature::Pattern { count, step, features } => {
             if !(1..=100).contains(count) { return Err(format!("pattern count {count} must be 1..100")); }
-            let mut v = vec![b.clone()];
-            for k in 1..*count {
+            let copies = |b: &Body| (1..*count).map(|k| {
                 let t = Vec3::new(step[0] * k as f64, step[1] * k as f64, step[2] * k as f64);
-                v.push(solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)?);
-            }
-            Some(join_all(v)?)
+                solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)
+            }).collect::<Result<Vec<_>, _>>();
+            repeat(items, i, features, body, &copies)?
         }
-        Feature::CircularPattern { count, axis, angle_deg } => {
-            let b = need(&body)?;
+        Feature::CircularPattern { count, axis, angle_deg, features } => {
             if !(1..=360).contains(count) { return Err(format!("pattern count {count} must be 1..360")); }
             let n = *count;
             let step = if (angle_deg - 360.0).abs() < 1e-9 { TAU / n as f64 } else { angle_deg.to_radians() / (n.max(2) - 1) as f64 };
-            let mut v = vec![b.clone()];
-            for k in 1..n {
-                v.push(solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)?);
-            }
-            Some(join_all(v)?)
+            let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
+            repeat(items, i, features, body, &copies)?
         }
         Feature::PushPull { faces, distance } => {
             if faces.is_empty() { return Err("pick faces to move".into()); }
@@ -566,12 +617,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let (s, e) = if *width > 0.0 { (0.0, *width) } else { (*width, 0.0) };
             combine(body, join_all(solidcraft_kernel::extrude(&pl, &regions(&[prof])?, s, e).map_err(ke)?)?, *op)?
         }
-        Feature::Mirror { plane } => {
-            let b = need(&body)?;
+        Feature::Mirror { plane, features } => {
             let d = match plane { PlaneSel::XY => [1.0, 1.0, -1.0], PlaneSel::XZ => [1.0, -1.0, 1.0], PlaneSel::YZ => [-1.0, 1.0, 1.0] };
             let m = [[d[0], 0.0, 0.0, 0.0], [0.0, d[1], 0.0, 0.0], [0.0, 0.0, d[2], 0.0], [0.0, 0.0, 0.0, 1.0]];
-            let mirrored = solidcraft_kernel::transform_matrix(b, m).map_err(ke)?;
-            Some(join_all(vec![b.clone(), mirrored])?)
+            let copies = |b: &Body| Ok(vec![solidcraft_kernel::transform_matrix(b, m).map_err(ke)?]);
+            repeat(items, i, features, body, &copies)?
         }
     })
 }
@@ -696,15 +746,7 @@ impl Doc {
                 }
                 self.snapshot();
                 self.items.remove(index);
-                for it in &mut self.items {
-                    match &mut it.f {
-                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => {
-                            if *sketch > index { *sketch -= 1; }
-                        }
-                        Feature::Loft { sketches, .. } => { for s in sketches.iter_mut() { if *s > index { *s -= 1; } } }
-                        _ => {}
-                    }
-                }
+                for it in &mut self.items { for r in refs_mut(&mut it.f) { if *r > index { *r -= 1; } } }
                 self.rebuild();
             }
             Command::Reorder { index, to } => {
@@ -1145,6 +1187,7 @@ fn refs(f: &Feature) -> Vec<usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
         Feature::Loft { sketches, .. } => sketches.clone(),
+        Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } => features.clone(),
         _ => vec![],
     }
 }
@@ -1152,6 +1195,7 @@ fn refs_mut(f: &mut Feature) -> Vec<&mut usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![sketch],
         Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
+        Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } => features.iter_mut().collect(),
         _ => vec![],
     }
 }

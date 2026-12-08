@@ -553,12 +553,34 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::DeleteFace { faces } => { ui.label(format!("{} faces removed", faces.len())); false }
         Feature::Split { plane, offset, flip } => plane_ui(ui, plane) | num(ui, "Offset", offset) | ui.checkbox(flip, "Keep the other side").changed(),
         Feature::Shell { thickness, open } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
-        Feature::Pattern { count, step } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
-        Feature::CircularPattern { count, axis, angle_deg } => { let mut k = *count as f64; let c = num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
-        Feature::Mirror { plane } => plane_ui(ui, plane),
+        Feature::Pattern { count, step, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
+        Feature::CircularPattern { count, axis, angle_deg, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
+        Feature::Mirror { plane, features } => repeat_ui(ui, features) | plane_ui(ui, plane),
     }
 }
 
+
+/// Which steps a pattern or mirror repeats: a list of step numbers, or none for the whole part.
+fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
+    let mut c = false;
+    if features.is_empty() {
+        ui.label("Repeats: the whole part so far");
+    } else {
+        ui.label("Repeats these steps (holes stay holes)");
+        let mut del = None;
+        for (i, s) in features.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                let mut k = *s as f64 + 1.0;
+                c |= num(ui, "Step #", &mut k);
+                *s = (k.max(1.0) as usize) - 1;
+                if ui.small_button("✖").on_hover_text("Stop repeating this step (none left = whole part)").clicked() { del = Some(i); }
+            });
+        }
+        if let Some(i) = del { features.remove(i); c = true; }
+    }
+    if ui.small_button("+ Add step").clicked() { let l = features.last().map_or(0, |l| l + 1); features.push(l); c = true; }
+    c
+}
 
 /// An action that would throw away unsaved changes.
 #[derive(Clone)]
@@ -1356,9 +1378,10 @@ impl App {
             if tbtn(ui, false, solid, "✂", "Split", "Cut the part with a plane and keep one side") { let c = (self.doc.bbox[0][0] + self.doc.bbox[1][0]) / 2.0; self.add(Feature::Split { plane: PlaneSel::YZ, offset: (c * 10.0).round() / 10.0, flip: false }); }
         });
         group(ui, "PATTERN", |ui| {
-            if tbtn(ui, false, solid, "⋯", "Linear", "Copy the part in a row") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0] }); }
-            if tbtn(ui, false, solid, "✲", "Circular", "Copy the part around an axis") { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0 }); }
-            if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the part across a plane") { self.add(Feature::Mirror { plane: PlaneSel::YZ }); }
+            let features = crate::model::last_repeatable(&self.doc.items);
+            if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone() }); }
+            if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone() }); }
+            if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") { self.add(Feature::Mirror { plane: PlaneSel::YZ, features }); }
             if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0, 0.0, 45.0] }); }
         });
         if matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) {

@@ -1,0 +1,1 @@
+[{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"axis":"Z","radius":40,"height":10,"op":"Join"}},{"cmd":"add","feature":{"type":"Cylinder","base":[30,0,0],"axis":"Z","radius":4,"height":10,"op":"Cut"}},{"cmd":"add","feature":{"type":"CircularPattern","count":24,"axis":"Z","angle_deg":360}},{"cmd":"add","feature":{"type":"Fillet","radius":0.5,"edges":[]}},{"cmd":"info"}]

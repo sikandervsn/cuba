@@ -1,0 +1,1 @@
+[{"cmd":"add","feature":{"type":"Box","corner":[-25,-25,0],"size":[50,50,40],"op":"Join"}},{"cmd":"add","feature":{"type":"Sphere","center":[0,0,40],"radius":20,"op":"Cut"}},{"cmd":"add","feature":{"type":"Fillet","radius":2,"edges":[]}},{"cmd":"info"}]
