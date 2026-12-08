@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [40, 30, 20], "op": "Join"}}, {"cmd": "add", "feature": {"type": "Chamfer", "distance": 4, "distance2": 2, "edges": [[20, 0, 20], [20, 30, 20]]}}, {"cmd": "info"}]

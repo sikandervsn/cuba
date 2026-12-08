@@ -55,9 +55,9 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 
 | Feature | Fields |
 |---|---|
-| `Sketch` | `plane` XY/XZ/YZ, `offset`, `shapes`, `constraints` (may be `[]`) |
+| `Sketch` | `plane` XY/XZ/YZ, `offset`, `shapes`, `constraints` (may be `[]`); optional `frame {origin, normal, x?}` puts it on any plane in space (overrides `plane`); optional `construction [i…]` = shape indices that are guides only (not part of the profile). Note: on XZ, sketch Y runs along −Z |
 | shapes | `Rect{x0,y0,x1,y1}` `Circle{cx,cy,r}` `Polygon{cx,cy,r,n}` `Slot{x0,y0,x1,y1,r}` `Spline{pts,closed}` `Poly{pts,bulge,closed}` (bulge per side = tan(arc sweep/4), 0 = line) |
-| `Extrude` | `sketch, distance, symmetric, op` (op: Join, Cut, Intersect) |
+| `Extrude` | `sketch, distance, symmetric, op` (op: Join, Cut, Intersect); optional `taper_deg` (+ narrows, − widens; not with symmetric), `through_all: true` (goes right through the part; sign of `distance` picks the side), `thin` (wall thickness along the sketch lines; open polylines work) |
 | `Revolve` | `sketch, axis_x, angle_deg, op` |
 | `Sweep` | `sketch, path [[x,y,z]…], bend, twist_deg, scale, op` |
 | `Loft` | `sketches [i, j, …], op` |
@@ -65,8 +65,10 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 | `Box` | `corner, size, rot [rx,ry,rz] (about the corner), op` |
 | `Cylinder` | `base, axis X/Y/Z or dir [x,y,z], radius, height, op` |
 | `Sphere` / `Torus` | `center, radius` / `center, major, minor`, `op` |
-| `Hole` | `at, axis, diameter, depth, thread M2…M24, kind{style: Simple, Counterbore{head_d,head_depth}, Countersink{head_d,angle_deg}}` |
-| `Fillet` / `Chamfer` | `radius` / `distance`, `edges` = points on the edges (`[]` = all sharp edges) |
+| `Hole` | `at, axis, diameter, depth, thread M2…M24, kind{style: Simple, Counterbore{head_d,head_depth}, Countersink{head_d,angle_deg}}`; optional `dir [x,y,z]` = axis at any angle (points out of the part, like `axis`) |
+| `Fillet` / `Chamfer` | `radius` / `distance`, `edges` = points on the edges (`[]` = all sharp edges); Chamfer `distance2` = unequal setback on the second face |
+| `VariableFillet` | `edge` (point on one straight edge), `start` (the end where position 0 is), `radii [[pos 0..1, r], …]` (at least the two ends; one may be 0), `smooth` |
+| `SurfaceLoft` | `sketches [i, j, …]` (first shape of each; open curves allowed), `thickness`, `symmetric`, `op`: a thin skin through the curves (canopies, hulls). Closed sections of different shapes may not thicken: use Loft + Shell for those ducts |
 | `Shell` | `thickness, open` = points on faces to remove |
 | `Pattern` / `CircularPattern` / `Mirror` | `count, step` / `count, axis, angle_deg` / `plane`; optional `features` (steps to repeat) |
 | `Move` | `at, rot` (whole part so far: rotate about the origin, then shift) |

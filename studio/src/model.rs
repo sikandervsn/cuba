@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
+pub use solidcore_record::Plane as Plane3;
 use solidcraft_kernel::{Body, BoolOp};
 use std::f64::consts::{PI, TAU};
 pub use crate::sketch::Con;
@@ -34,8 +35,17 @@ pub enum Shape2 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Feature {
-    Sketch { plane: PlaneSel, #[serde(default)] offset: f64, shapes: Vec<Shape2>, #[serde(default)] constraints: Vec<Con> },
-    Extrude { sketch: usize, distance: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op },
+    /// `frame`: a plane anywhere, at any angle (overrides `plane`; `offset` moves along its normal).
+    /// `construction`: indices of shapes that only guide (centrelines, reference lines): kept for
+    /// constraints, never made solid.
+    Sketch { plane: PlaneSel, #[serde(default)] offset: f64, shapes: Vec<Shape2>, #[serde(default)] constraints: Vec<Con>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] frame: Option<Frame>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] construction: Vec<usize> },
+    /// `taper_deg`: sides slope inward (+) or outward (−) like a moulded part. `through_all`: as far as
+    /// the part goes (for cuts). `thin`: a wall of this thickness along the sketch lines instead of a
+    /// filled profile (open lines work too).
+    Extrude { sketch: usize, distance: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op,
+        #[serde(default, skip_serializing_if = "is_zero")] taper_deg: f64, #[serde(default, skip_serializing_if = "is_false")] through_all: bool, #[serde(default, skip_serializing_if = "is_zero")] thin: f64 },
     Revolve { sketch: usize, #[serde(default)] axis_x: bool, angle_deg: f64, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a 3D polyline path (first point should lie on the profile).
     /// `smooth`: the path is one smooth curve through its points (springs, cables, handles) instead of straight pieces.
@@ -53,10 +63,20 @@ pub enum Feature {
     Sphere { center: [f64; 3], radius: f64, #[serde(default)] op: Op },
     Torus { center: [f64; 3], major: f64, minor: f64, #[serde(default)] op: Op },
     /// Hole drilled from `at` against `axis`; `thread` (M2..M24) sets the tap drill size; `kind` adds a counterbore/countersink.
-    Hole { at: [f64; 3], #[serde(default)] axis: Axis, diameter: f64, depth: f64, #[serde(default)] kind: HoleKind, #[serde(default)] thread: String },
+    /// `dir`: the hole axis at any angle (overrides `axis`); like `axis` it points out of the part, so the hole goes in from `at` the opposite way.
+    Hole { at: [f64; 3], #[serde(default)] axis: Axis, diameter: f64, depth: f64, #[serde(default)] kind: HoleKind, #[serde(default)] thread: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] dir: Option<[f64; 3]> },
     /// `names`: what each picked edge is, filled in when built (see names.rs); finds it again after edits.
     Fillet { radius: f64, #[serde(default)] edges: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
-    Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
+    /// `distance2`: a different setback on the second face (an unequal chamfer).
+    Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] distance2: Option<f64> },
+    /// A fillet whose radius changes along one straight edge: `radii` = [position 0..1 from the end
+    /// nearest `start`, radius]; straight between them, or `smooth`. One end may be 0.
+    VariableFillet { edge: [f64; 3], start: [f64; 3], radii: Vec<[f64; 2]>, #[serde(default)] smooth: bool },
+    /// A thin shell lofted through the curves of two or more sketches (open or closed), thickened
+    /// into a solid: canopies, ducts, hulls, shrouds.
+    SurfaceLoft { sketches: Vec<usize>, thickness: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op },
     Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// `features`: the earlier steps to repeat (each copy applied with that step's own Join/Cut);
     /// empty = copy the whole part so far (files from 1.0).
@@ -89,6 +109,7 @@ pub const THREADS: [(&str, f64); 12] = [("M2", 1.6), ("M2.5", 2.05), ("M3", 2.5)
 fn full() -> f64 { 360.0 }
 fn one() -> f64 { 1.0 }
 fn is_false(b: &bool) -> bool { !*b }
+fn is_zero(x: &f64) -> bool { *x == 0.0 }
 fn yes() -> bool { true }
 
 impl Feature {
@@ -98,7 +119,7 @@ impl Feature {
             Feature::Sweep { .. } => "Sweep", Feature::Loft { .. } => "Loft", Feature::Coil { .. } => "Coil",
             Feature::Box { .. } => "Box", Feature::Cylinder { .. } => "Cylinder", Feature::Sphere { .. } => "Sphere",
             Feature::Torus { .. } => "Torus", Feature::Hole { .. } => "Hole", Feature::Fillet { .. } => "Fillet",
-            Feature::Chamfer { .. } => "Chamfer", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
+            Feature::Chamfer { .. } => "Chamfer", Feature::VariableFillet { .. } => "Variable fillet", Feature::SurfaceLoft { .. } => "Surface loft", Feature::Shell { .. } => "Shell", Feature::Pattern { .. } => "Linear pattern",
             Feature::CircularPattern { .. } => "Circular pattern", Feature::Mirror { .. } => "Mirror", Feature::SheetMetal { .. } => "Sheet metal", Feature::Import { .. } => "Import", Feature::PushPull { .. } => "Push/pull", Feature::Draft { .. } => "Draft", Feature::DeleteFace { .. } => "Delete face", Feature::Split { .. } => "Split", Feature::Move { .. } => "Move",
         }
     }
@@ -222,6 +243,32 @@ fn v3(a: [f64; 3]) -> Vec3 { Vec3::new(a[0], a[1], a[2]) }
 fn axis_v(a: Axis) -> Vec3 { match a { Axis::X => Vec3::X, Axis::Y => Vec3::Y, Axis::Z => Vec3::Z } }
 fn ke(e: impl std::fmt::Display) -> String { e.to_string() }
 
+/// A sketch plane anywhere: through `origin`, facing `normal`; its x axis along `x` (projected
+/// onto the plane), or level (horizontal) when not given.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Frame { pub origin: [f64; 3], pub normal: [f64; 3], #[serde(default, skip_serializing_if = "Option::is_none")] pub x: Option<[f64; 3]> }
+
+/// The plane a sketch is drawn on.
+pub fn sketch_plane(p: PlaneSel, off: f64, frame: Option<&Frame>) -> Plane {
+    let Some(f) = frame else { return plane_of(p, off) };
+    let unit = |a: [f64; 3]| { let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12); [a[0] / l, a[1] / l, a[2] / l] };
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let n = unit(f.normal);
+    let x = match f.x {
+        Some(x) if (dot(unit(x), n)).abs() < 0.999 => { let d = dot(x, n); unit([x[0] - n[0] * d, x[1] - n[1] * d, x[2] - n[2] * d]) }
+        _ if n[2].abs() < 0.999 => unit(cross([0.0, 0.0, 1.0], n)),
+        _ => [1.0, 0.0, 0.0],
+    };
+    let y = cross(n, x);
+    let o = [f.origin[0] + n[0] * off, f.origin[1] + n[1] * off, f.origin[2] + n[2] * off];
+    let mut pl = Plane::XY;
+    pl.origin = Vec3::new(o[0], o[1], o[2]);
+    pl.x = Vec3::new(x[0], x[1], x[2]);
+    pl.y = Vec3::new(y[0], y[1], y[2]);
+    pl
+}
+
 pub fn plane_of(p: PlaneSel, off: f64) -> Plane {
     let mut pl = match p { PlaneSel::XY => Plane::XY, PlaneSel::XZ => Plane::XZ, PlaneSel::YZ => Plane::YZ };
     let (x, y) = (pl.x, pl.y);
@@ -313,6 +360,41 @@ fn reversed(l: &Loop2) -> Loop2 {
         Seg2::Arc { center, radius, start, sweep } => Seg2::Arc { center, radius, start: start + sweep, sweep: -sweep },
         other => other,
     }).collect() }
+}
+
+/// Walls of thickness `t` along each shape: a closed shape becomes a ring (half inside, half
+/// outside its line), an open line a strip centred on it.
+fn thin_regions(shapes: &[Shape2], t: f64) -> Result<Vec<Region2>, String> {
+    let mut out = Vec::new();
+    for s in shapes {
+        let open = matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
+        if open {
+            let Shape2::Poly { .. } = s else { return Err("a thin extrude of an open curve needs a line (Line tool), not a spline".into()) };
+            let (prof, _) = crate::geom2::sheet_profile(s, t, t * 0.5, 0.5)?;
+            out.extend(regions(&[prof])?);
+        } else {
+            let outer = crate::geom2::offset(s, t / 2.0)?.outline()?;
+            let inner = crate::geom2::offset(s, -t / 2.0)?.outline()?;
+            out.push(Region2 { outer, holes: vec![reversed(&inner)] });
+        }
+    }
+    if out.is_empty() { return Err("the sketch has nothing to thicken".into()); }
+    Ok(out)
+}
+
+/// A shape as a chain of sketch segments, open or closed (for surfaces).
+fn chain(s: &Shape2) -> Result<Vec<Seg2>, String> {
+    let v = |p: [f64; 2]| Vec2::new(p[0], p[1]);
+    Ok(match s {
+        Shape2::Poly { closed: false, .. } => crate::geom2::to_loop(&crate::geom2::segs(s)).segs,
+        Shape2::Spline { pts, closed: false } => crate::geom2::spline_bez(pts, false).iter().map(|b| Seg2::Cubic { p0: v(b[0]), p1: v(b[1]), p2: v(b[2]), p3: v(b[3]) }).collect(),
+        _ => s.outline()?.segs,
+    })
+}
+
+/// A sketch's shapes without its construction geometry.
+pub fn solid_shapes(shapes: &[Shape2], construction: &[usize]) -> Vec<Shape2> {
+    shapes.iter().enumerate().filter(|(k, _)| !construction.contains(k)).map(|(_, s)| s.clone()).collect()
 }
 
 /// Shapes inside another shape become its holes (one level deep).
@@ -438,16 +520,19 @@ fn bent_path(p: &[[f64; 3]], r: f64) -> Result<Vec<solidcraft_kernel::PathSeg>, 
 /// The cross-section and flat length of sheet metal feature `i`.
 fn sheet_of(items: &[Item], i: usize) -> Result<(Plane, Shape2, f64), String> {
     let Feature::SheetMetal { sketch, thickness, bend_radius, k_factor, .. } = &items[i].f else { return Err("not sheet metal".into()) };
-    let Some(Feature::Sketch { plane, offset, shapes, .. }) = items.get(*sketch).filter(|_| *sketch < i).map(|it| &it.f) else { return Err(format!("feature {} is not an earlier sketch", sketch + 1)) };
+    let Some(Feature::Sketch { plane, offset, shapes, frame, .. }) = items.get(*sketch).filter(|_| *sketch < i).map(|it| &it.f) else { return Err(format!("feature {} is not an earlier sketch", sketch + 1)) };
     let line = shapes.iter().find(|s| matches!(s, Shape2::Poly { closed: false, .. })).ok_or("sheet metal needs an open line in its sketch (Line tool, Enter to finish)")?;
     let (prof, flat) = crate::geom2::sheet_profile(line, *thickness, *bend_radius, *k_factor)?;
-    Ok((plane_of(*plane, *offset), prof, flat))
+    Ok((sketch_plane(*plane, *offset, frame.as_ref()), prof, flat))
 }
 
 /// The solid a hole removes (drill, plus counterbore or countersink head).
 fn hole_tool(f: &Feature) -> Result<Body, String> {
-    let Feature::Hole { at, axis, diameter, depth, kind, thread } = f else { return Err("not a hole".into()) };
-    let a = axis_v(*axis);
+    let Feature::Hole { at, axis, diameter, depth, kind, thread, dir } = f else { return Err("not a hole".into()) };
+    let a = match dir {
+        Some(d) => { let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(); if l < 1e-12 { return Err("hole dir is zero".into()); } Vec3::new(d[0] / l, d[1] / l, d[2] / l) }
+        None => axis_v(*axis),
+    };
     let d = if thread.is_empty() { *diameter } else { THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)).map(|t| t.1).ok_or(format!("unknown thread {thread} (M2..M24)"))? };
     let along = |t: f64| Vec3::new(at[0] - a.x * t, at[1] - a.y * t, at[2] - a.z * t);
     let mut cutters = vec![solidcraft_kernel::cylinder(along(*depth), a, d / 2.0, *depth + 1e-3).map_err(ke)?];
@@ -461,7 +546,7 @@ fn hole_tool(f: &Feature) -> Result<Body, String> {
             if *head_d <= d || *angle_deg <= 1.0 || *angle_deg >= 179.0 { return Err("countersink must be wider than the hole, angle 1..179".into()); }
             let tn = (angle_deg.to_radians() / 2.0).tan();
             let h = (head_d - d) / 2.0 / tn;
-            let (e, base) = (0.01, match axis { Axis::Z => Plane::XY, Axis::Y => Plane::XZ, Axis::X => Plane::YZ });
+            let (e, base) = (0.01, sketch_plane(PlaneSel::XY, 0.0, Some(&Frame { origin: [0.0; 3], normal: [a.x, a.y, a.z], x: None })));
             // Loft between parallel circles = the cone (planes oriented so their normal points along the axis).
             let mut top = base;
             let n = Vec3::new(top.x.y * top.y.z - top.x.z * top.y.y, top.x.z * top.y.x - top.x.x * top.y.z, top.x.x * top.y.y - top.x.y * top.y.x);
@@ -523,7 +608,7 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
     let out = apply_feature(items, i, body)?;
     // Edits that rebuild faces in place can come back as a shell that is no longer a solid
     // (where faces only touch along a line, say): refuse it rather than show a broken part.
-    if matches!(items[i].f, Feature::Fillet { .. } | Feature::Chamfer { .. } | Feature::Shell { .. } | Feature::PushPull { .. } | Feature::Draft { .. } | Feature::DeleteFace { .. }) {
+    if matches!(items[i].f, Feature::Fillet { .. } | Feature::Chamfer { .. } | Feature::VariableFillet { .. } | Feature::SurfaceLoft { .. } | Feature::Shell { .. } | Feature::PushPull { .. } | Feature::Draft { .. } | Feature::DeleteFace { .. }) {
         if let Some(b) = &out {
             let bad = b.validity();
             if !bad.is_empty() { return Err(format!("{} made a broken solid ({}): check for faces that only touch along a line or a point", items[i].f.name(), bad.join("; "))); }
@@ -537,17 +622,41 @@ const MESH_ONLY: &str = "this imported mesh is not one clean closed solid (open 
 fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, String> {
     let sketch = |k: usize| -> Result<(Plane, Vec<Region2>), String> {
         match items.get(k).map(|it| &it.f) {
-            Some(Feature::Sketch { plane, offset, shapes, .. }) if k < i => Ok((plane_of(*plane, *offset), regions(shapes)?)),
+            Some(Feature::Sketch { plane, offset, shapes, frame, construction, .. }) if k < i => Ok((sketch_plane(*plane, *offset, frame.as_ref()), regions(&solid_shapes(shapes, construction))?)),
             _ => Err(format!("feature {} is not an earlier sketch", k + 1)),
         }
     };
     Ok(match &items[i].f {
-        Feature::Sketch { shapes, .. } => { if shapes.iter().any(|s| !matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })) { regions(shapes)?; } body }
-        Feature::Extrude { sketch: k, distance, symmetric, op } => {
-            let (pl, rg) = sketch(*k)?;
+        Feature::Sketch { shapes, construction, .. } => { let sh = solid_shapes(shapes, construction); if sh.iter().any(|s| !matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })) { regions(&sh)?; } body }
+        Feature::Extrude { sketch: k, distance, symmetric, op, taper_deg, through_all, thin } => {
+            let mut distance = *distance;
+            if *through_all {
+                // Far enough to leave the part on that side: the part's whole size past the plane.
+                let b = need(&body).map_err(|_| "through all needs a part to go through".to_string())?;
+                let m = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.5, angle: None }).map_err(ke)?;
+                let (pl, _) = sketch(*k)?;
+                let n = Vec3::new(pl.x.y * pl.y.z - pl.x.z * pl.y.y, pl.x.z * pl.y.x - pl.x.x * pl.y.z, pl.x.x * pl.y.y - pl.x.y * pl.y.x);
+                let reach = m.positions.iter().map(|p| ((p.x - pl.origin.x) * n.x + (p.y - pl.origin.y) * n.y + (p.z - pl.origin.z) * n.z).abs()).fold(0.0, f64::max);
+                distance = (reach + 1.0) * if *symmetric { 2.0 } else if distance < 0.0 { -1.0 } else { 1.0 };
+            }
             if distance.abs() < 1e-6 { return Err("distance is zero".into()); }
-            let (s, e) = if *symmetric { (-distance.abs() / 2.0, distance.abs() / 2.0) } else if *distance > 0.0 { (0.0, *distance) } else { (*distance, 0.0) };
-            combine(body, extrude_regions(&pl, &rg, s, e)?, *op)?
+            let (s, e) = if *symmetric { (-distance.abs() / 2.0, distance.abs() / 2.0) } else if distance > 0.0 { (0.0, distance) } else { (distance, 0.0) };
+            let tool = if *thin > 0.0 {
+                let Some(Feature::Sketch { plane, offset, shapes, frame, construction, .. }) = items.get(*k).filter(|_| *k < i).map(|it| &it.f) else { return Err(format!("feature {} is not an earlier sketch", k + 1)) };
+                let pl = sketch_plane(*plane, *offset, frame.as_ref());
+                let walls = thin_regions(&solid_shapes(shapes, construction), *thin)?;
+                extrude_regions(&pl, &walls, s, e)?
+            } else if taper_deg.abs() > 1e-9 {
+                if *symmetric { return Err("a tapered extrude goes one way: turn off symmetric".into()); }
+                if taper_deg.abs() >= 89.0 { return Err("taper must be under 89°".into()); }
+                let (pl, rg) = sketch(*k)?;
+                let sign = if distance > 0.0 { 1.0 } else { -1.0 };
+                join_all(rg.iter().map(|r| solidcraft_kernel::extrude_tapered(&pl, r, distance.abs(), sign, -taper_deg.to_radians(), Default::default()).map_err(ke)).collect::<Result<Vec<_>, _>>()?)?
+            } else {
+                let (pl, rg) = sketch(*k)?;
+                extrude_regions(&pl, &rg, s, e)?
+            };
+            combine(body, tool, *op)?
         }
         Feature::Revolve { sketch: k, axis_x, angle_deg, op } => {
             let (pl, rg) = sketch(*k)?;
@@ -589,6 +698,28 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Sphere { center, radius, op } => combine(body, solidcraft_kernel::sphere(v3(*center), *radius).map_err(ke)?, *op)?,
         Feature::Torus { center, major, minor, op } => combine(body, solidcraft_kernel::torus(v3(*center), *major, *minor).map_err(ke)?, *op)?,
         Feature::Hole { .. } => combine(body, hole_tool(&items[i].f)?, Op::Cut)?,
+        Feature::VariableFillet { edge, start, radii, smooth } => {
+            if radii.len() < 2 { return Err("give at least two [position, radius] points (ends 0 and 1)".into()); }
+            let pts: Vec<(f64, f64)> = radii.iter().map(|r| (r[0], r[1])).collect();
+            Some(solidcraft_kernel::fillet_variable_points(need(&body)?, v3(*edge), v3(*start), &pts, *smooth).map_err(ke)?)
+        }
+        Feature::SurfaceLoft { sketches, thickness, symmetric, op } => {
+            if sketches.len() < 2 { return Err("a surface loft needs at least 2 sketches".into()); }
+            if *thickness <= 0.0 { return Err("thickness must be more than 0".into()); }
+            let (mut secs, mut closed) = (Vec::new(), true);
+            for &k in sketches {
+                let Some(Feature::Sketch { plane, offset, shapes, frame, construction, .. }) = items.get(k).filter(|_| k < i).map(|it| &it.f) else { return Err(format!("feature {} is not an earlier sketch", k + 1)) };
+                let sh = solid_shapes(shapes, construction);
+                let s0 = sh.first().ok_or_else(|| format!("sketch {} is empty", k + 1))?;
+                secs.push((sketch_plane(*plane, *offset, frame.as_ref()), chain(s0)?));
+                closed &= !matches!(s0, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
+            }
+            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(ke)?;
+            let solid = solidcraft_kernel::thicken(&sheet, *thickness, *symmetric).map_err(|e| if closed {
+                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", ke(e))
+            } else { ke(e) })?;
+            combine(body, solid, *op)?
+        }
         Feature::Fillet { radius, edges, .. } | Feature::Chamfer { distance: radius, edges, .. } => {
             let b = need(&body)?;
             let e: Vec<Vec3> = if edges.is_empty() {
@@ -599,7 +730,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 if sharp.is_empty() { return Err("the part has no sharp edges to round".into()); }
                 sharp
             } else { edges.iter().map(|p| v3(*p)).collect() };
-            Some(if matches!(items[i].f, Feature::Fillet { .. }) { solidcraft_kernel::fillet(b, &e, *radius) } else { solidcraft_kernel::chamfer(b, &e, *radius) }.map_err(ke)?)
+            Some(match &items[i].f {
+                Feature::Fillet { .. } => solidcraft_kernel::fillet(b, &e, *radius),
+                Feature::Chamfer { distance2: Some(d2), .. } => solidcraft_kernel::chamfer_sides(b, &e, *radius, solidcraft_kernel::ChamferSide::Distance(*d2), false),
+                _ => solidcraft_kernel::chamfer(b, &e, *radius),
+            }.map_err(ke)?)
         }
         Feature::Shell { thickness, open, .. } => {
             let o: Vec<Vec3> = open.iter().map(|p| v3(*p)).collect();
@@ -1297,7 +1432,7 @@ fn hashes(items: &[Item]) -> Vec<u64> {
 fn refs(f: &Feature) -> Vec<usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
-        Feature::Loft { sketches, .. } => sketches.clone(),
+        Feature::Loft { sketches, .. } | Feature::SurfaceLoft { sketches, .. } => sketches.clone(),
         Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } => features.clone(),
         _ => vec![],
     }
@@ -1305,7 +1440,7 @@ fn refs(f: &Feature) -> Vec<usize> {
 fn refs_mut(f: &mut Feature) -> Vec<&mut usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![sketch],
-        Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
+        Feature::Loft { sketches, .. } | Feature::SurfaceLoft { sketches, .. } => sketches.iter_mut().collect(),
         Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } => features.iter_mut().collect(),
         _ => vec![],
     }
@@ -1351,14 +1486,14 @@ pub fn solve_feature(f: &mut Feature) -> Result<(), String> {
 fn tool_op(f: &Feature) -> Option<Op> {
     match f {
         Feature::Extrude { op, .. } | Feature::Revolve { op, .. } | Feature::Sweep { op, .. } | Feature::Loft { op, .. } | Feature::Coil { op, .. }
-        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } => Some(*op),
+        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } | Feature::SurfaceLoft { op, .. } => Some(*op),
         _ => None,
     }
 }
 fn set_op(f: &mut Feature, o: Op) {
     match f {
         Feature::Extrude { op, .. } | Feature::Revolve { op, .. } | Feature::Sweep { op, .. } | Feature::Loft { op, .. } | Feature::Coil { op, .. }
-        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } => *op = o,
+        | Feature::Box { op, .. } | Feature::Cylinder { op, .. } | Feature::Sphere { op, .. } | Feature::Torus { op, .. } | Feature::Import { op, .. } | Feature::SheetMetal { op, .. } | Feature::SurfaceLoft { op, .. } => *op = o,
         _ => {}
     }
 }

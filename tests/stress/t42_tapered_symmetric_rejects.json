@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Sketch", "plane": "XY", "offset": 0, "constraints": [], "shapes": [{"shape": "Rect", "x0": 0, "y0": 0, "x1": 10, "y1": 10}]}}, {"cmd": "add", "feature": {"type": "Extrude", "sketch": 0, "distance": 5, "symmetric": true, "op": "Join", "taper_deg": 5}}, {"cmd": "info"}]
