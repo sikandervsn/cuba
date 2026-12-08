@@ -1,1 +1,1 @@
-[{"cmd":"add","feature":{"type":"Box","corner":[0,0,0],"size":[40,30,20],"op":"Join"}},{"cmd":"add","feature":{"type":"Fillet","radius":3,"edges":[[40,15,20]]}},{"cmd":"edit","index":0,"feature":{"type":"Box","corner":[0,0,0],"size":[50,30,20],"op":"Join"}},{"cmd":"info"}]
+[{"cmd":"add","feature":{"type":"Box","corner":[0,0,0],"size":[40,30,20],"op":"Join"}},{"cmd":"add","feature":{"type":"Fillet","radius":3,"edges":[[40,15,20]]}},{"cmd":"info"},{"cmd":"edit","index":0,"feature":{"type":"Box","corner":[0,0,0],"size":[50,30,20],"op":"Join"}},{"cmd":"info"}]

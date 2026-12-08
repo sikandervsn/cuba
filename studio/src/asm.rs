@@ -107,6 +107,14 @@ pub fn face_at(m: &TriMesh, q: V) -> Option<u32> {
     m.tri_face.get(ti).copied()
 }
 
+/// The face of `m` within `tol` of `q`, if any.
+pub fn face_within(m: &TriMesh, q: V, tol: f64) -> Option<u32> {
+    let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
+    let (ti, d) = m.tris.iter().enumerate().map(|(i, t)| (i, tri_dist(q, p(t[0]), p(t[1]), p(t[2])))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if d > tol { return None; }
+    m.tri_face.get(ti).copied()
+}
+
 /// The face of `m` nearest to `q` (part coordinates), as a plane or, if curved, its axis.
 pub fn face_geo(m: &TriMesh, q: V) -> Option<Geo> {
     let p = |i: u32| m.pos[i as usize].map(|x| x as f64);

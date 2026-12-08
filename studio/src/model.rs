@@ -38,7 +38,8 @@ pub enum Feature {
     Extrude { sketch: usize, distance: f64, #[serde(default)] symmetric: bool, #[serde(default)] op: Op },
     Revolve { sketch: usize, #[serde(default)] axis_x: bool, angle_deg: f64, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a 3D polyline path (first point should lie on the profile).
-    Sweep { sketch: usize, path: Vec<[f64; 3]>, #[serde(default)] bend: f64, #[serde(default)] twist_deg: f64, #[serde(default = "one")] scale: f64, #[serde(default)] op: Op },
+    /// `smooth`: the path is one smooth curve through its points (springs, cables, handles) instead of straight pieces.
+    Sweep { sketch: usize, path: Vec<[f64; 3]>, #[serde(default)] bend: f64, #[serde(default)] twist_deg: f64, #[serde(default = "one")] scale: f64, #[serde(default)] op: Op, #[serde(default, skip_serializing_if = "is_false")] smooth: bool },
     /// Loft through the profiles of two or more sketches, in order.
     Loft { sketches: Vec<usize>, #[serde(default)] op: Op },
     /// Sweep a sketch's profile along a helix (springs, threads).
@@ -53,9 +54,10 @@ pub enum Feature {
     Torus { center: [f64; 3], major: f64, minor: f64, #[serde(default)] op: Op },
     /// Hole drilled from `at` against `axis`; `thread` (M2..M24) sets the tap drill size; `kind` adds a counterbore/countersink.
     Hole { at: [f64; 3], #[serde(default)] axis: Axis, diameter: f64, depth: f64, #[serde(default)] kind: HoleKind, #[serde(default)] thread: String },
-    Fillet { radius: f64, #[serde(default)] edges: Vec<[f64; 3]> },
-    Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]> },
-    Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]> },
+    /// `names`: what each picked edge is, filled in when built (see names.rs); finds it again after edits.
+    Fillet { radius: f64, #[serde(default)] edges: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
+    Chamfer { distance: f64, #[serde(default)] edges: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
+    Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// `features`: the earlier steps to repeat (each copy applied with that step's own Join/Cut);
     /// empty = copy the whole part so far (files from 1.0).
     Pattern { count: u32, step: [f64; 3], #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
@@ -64,11 +66,11 @@ pub enum Feature {
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
     /// width (extruded from the sketch plane) and K-factor for the flat length.
     /// Move faces (points on them) along their normals; the neighbours stretch to follow.
-    PushPull { faces: Vec<[f64; 3]>, distance: f64 },
+    PushPull { faces: Vec<[f64; 3]>, distance: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// Tilt faces by an angle away from the pull direction, hinged on the neutral plane (moulding draft).
-    Draft { faces: Vec<[f64; 3]>, angle_deg: f64, #[serde(default)] pull: Axis, #[serde(default)] neutral: f64 },
+    Draft { faces: Vec<[f64; 3]>, angle_deg: f64, #[serde(default)] pull: Axis, #[serde(default)] neutral: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// Delete faces and heal the gap by growing the neighbours (remove a hole, a fillet, a boss).
-    DeleteFace { faces: Vec<[f64; 3]> },
+    DeleteFace { faces: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// Cut the solid with a plane (perpendicular to the chosen plane's normal at offset) and keep one side.
     Split { plane: PlaneSel, #[serde(default)] offset: f64, #[serde(default)] flip: bool },
     /// Solids from a STEP (.step/.stp) or IGES (.igs/.iges) file made in other CAD.
@@ -86,6 +88,7 @@ pub const THREADS: [(&str, f64); 12] = [("M2", 1.6), ("M2.5", 2.05), ("M3", 2.5)
 
 fn full() -> f64 { 360.0 }
 fn one() -> f64 { 1.0 }
+fn is_false(b: &bool) -> bool { !*b }
 fn yes() -> bool { true }
 
 impl Feature {
@@ -197,6 +200,9 @@ pub struct Doc {
     /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
     /// an edit replays only from the first changed feature.
     steps: Vec<(u64, Option<Body>, bool)>,
+    /// Face names of each step's solid (names.rs), and a warning per step when a pick fell back.
+    step_names: Vec<Option<std::sync::Arc<Vec<String>>>>,
+    step_warn: Vec<Option<String>>,
     /// Batch mode (scripts): skip meshing and measuring between commands; `refresh` catches up.
     pub defer: bool,
     /// Batched booleans allowed (switched off for a replay after a failure, so results never get worse).
@@ -349,6 +355,49 @@ fn join_all(v: Vec<Body>) -> Result<Body, String> {
     }
 }
 
+/// Extrude sketch regions. A region with many holes (a perforated plate) is the outline's prism
+/// minus all hole prisms in one boolean, built on every core: the kernel's extrude of one face
+/// with hundreds of inner loops is far slower (400 holes: 22 s against about 1 s).
+fn extrude_regions(pl: &Plane, rg: &[Region2], s: f64, e: f64) -> Result<Body, String> {
+    const MANY: usize = 12;
+    if std::env::var_os("CUBA_OLD_EXTRUDE").is_some() || rg.iter().all(|r| r.holes.len() < MANY) {
+        return join_all(solidcraft_kernel::extrude(pl, rg, s, e).map_err(ke)?);
+    }
+    let mut solids = Vec::new();
+    for r in rg {
+        if r.holes.len() < MANY { solids.extend(solidcraft_kernel::extrude(pl, std::slice::from_ref(r), s, e).map_err(ke)?); continue; }
+        let outer = join_all(solidcraft_kernel::extrude(pl, &[Region2 { outer: r.outer.clone(), holes: vec![] }], s, e).map_err(ke)?)?;
+        // Hole prisms a little longer than the plate, so the cut leaves no skin.
+        let (hs, he) = (s - 0.01 * (e - s).abs().max(1.0), e + 0.01 * (e - s).abs().max(1.0));
+        let holes: Vec<Region2> = r.holes.iter().map(|h| Region2 { outer: reversed(h), holes: vec![] }).collect();
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+        let chunk = holes.len().div_ceil(threads).max(1);
+        let parts: Vec<Result<Body, String>> = std::thread::scope(|sc| {
+            let hs_: Vec<_> = holes.chunks(chunk).map(|c| sc.spawn(move || join_all(solidcraft_kernel::extrude(pl, c, hs, he).map_err(ke)?))).collect();
+            hs_.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("hole thread failed".into()))).collect()
+        });
+        let tool = join_all(parts.into_iter().collect::<Result<Vec<_>, _>>()?)?;
+        solids.push(combine(Some(outer), tool, Op::Cut)?.ok_or("the holes took the whole plate")?);
+    }
+    join_all(solids)
+}
+
+/// One smooth curve through the points (Catmull–Rom, as cubic Bézier spans): one span per point
+/// gap, so a helix of 48 points is swept as one tangent-continuous path.
+fn smooth_path(p: &[[f64; 3]]) -> Result<Vec<solidcraft_kernel::PathSeg>, String> {
+    let n = p.len();
+    let at = |i: isize| p[i.clamp(0, n as isize - 1) as usize];
+    let mut out = Vec::with_capacity(n - 1);
+    for i in 0..n as isize - 1 {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        let c1 = [b[0] + (c[0] - a[0]) / 6.0, b[1] + (c[1] - a[1]) / 6.0, b[2] + (c[2] - a[2]) / 6.0];
+        let c2 = [c[0] - (d[0] - b[0]) / 6.0, c[1] - (d[1] - b[1]) / 6.0, c[2] - (d[2] - b[2]) / 6.0];
+        let z = solidcraft_kernel::SpaceBezier::cubic([v3(b), v3(c1), v3(c2), v3(c)]).ok_or_else(|| format!("sweep path points {} and {} are the same", i + 1, i + 2))?;
+        out.push(solidcraft_kernel::PathSeg::Bezier(z));
+    }
+    Ok(out)
+}
+
 /// A 3D polyline with every inner corner rounded to radius `r` (0 = sharp), as kernel path pieces.
 fn bent_path(p: &[[f64; 3]], r: f64) -> Result<Vec<solidcraft_kernel::PathSeg>, String> {
     use solidcraft_kernel::PathSeg;
@@ -498,17 +547,17 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let (pl, rg) = sketch(*k)?;
             if distance.abs() < 1e-6 { return Err("distance is zero".into()); }
             let (s, e) = if *symmetric { (-distance.abs() / 2.0, distance.abs() / 2.0) } else if *distance > 0.0 { (0.0, *distance) } else { (*distance, 0.0) };
-            combine(body, join_all(solidcraft_kernel::extrude(&pl, &rg, s, e).map_err(ke)?)?, *op)?
+            combine(body, extrude_regions(&pl, &rg, s, e)?, *op)?
         }
         Feature::Revolve { sketch: k, axis_x, angle_deg, op } => {
             let (pl, rg) = sketch(*k)?;
             let dir = if *axis_x { Vec2::new(1.0, 0.0) } else { Vec2::new(0.0, 1.0) };
             combine(body, join_all(solidcraft_kernel::revolve(&pl, &rg, Vec2::new(0.0, 0.0), dir, angle_deg.to_radians()).map_err(ke)?)?, *op)?
         }
-        Feature::Sweep { sketch: k, path, bend, twist_deg, scale, op } => {
+        Feature::Sweep { sketch: k, path, bend, twist_deg, scale, op, smooth } => {
             let (pl, rg) = sketch(*k)?;
             if path.len() < 2 { return Err("sweep path needs at least 2 points".into()); }
-            let segs = bent_path(path, *bend)?;
+            let segs = if *smooth { smooth_path(path)? } else { bent_path(path, *bend)? };
             let ctl = solidcraft_kernel::SweepControl { twist: twist_deg.to_radians(), scale: *scale, ..Default::default() };
             let bodies = rg.iter().map(|r| solidcraft_kernel::sweep_with(&pl, r, &segs, &ctl).map_err(ke)).collect::<Result<Vec<_>, _>>()?;
             combine(body, join_all(bodies)?, *op)?
@@ -540,7 +589,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Sphere { center, radius, op } => combine(body, solidcraft_kernel::sphere(v3(*center), *radius).map_err(ke)?, *op)?,
         Feature::Torus { center, major, minor, op } => combine(body, solidcraft_kernel::torus(v3(*center), *major, *minor).map_err(ke)?, *op)?,
         Feature::Hole { .. } => combine(body, hole_tool(&items[i].f)?, Op::Cut)?,
-        Feature::Fillet { radius, edges } | Feature::Chamfer { distance: radius, edges } => {
+        Feature::Fillet { radius, edges, .. } | Feature::Chamfer { distance: radius, edges, .. } => {
             let b = need(&body)?;
             let e: Vec<Vec3> = if edges.is_empty() {
                 // "All edges" means all sharp edges: seams and tangent joins have nothing to round.
@@ -552,7 +601,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             } else { edges.iter().map(|p| v3(*p)).collect() };
             Some(if matches!(items[i].f, Feature::Fillet { .. }) { solidcraft_kernel::fillet(b, &e, *radius) } else { solidcraft_kernel::chamfer(b, &e, *radius) }.map_err(ke)?)
         }
-        Feature::Shell { thickness, open } => {
+        Feature::Shell { thickness, open, .. } => {
             let o: Vec<Vec3> = open.iter().map(|p| v3(*p)).collect();
             Some(solidcraft_kernel::shell(need(&body)?, &o, *thickness).map_err(ke)?)
         }
@@ -571,16 +620,16 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
             repeat(items, i, features, body, &copies)?
         }
-        Feature::PushPull { faces, distance } => {
+        Feature::PushPull { faces, distance, .. } => {
             if faces.is_empty() { return Err("pick faces to move".into()); }
             Some(solidcraft_kernel::offset_faces(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), *distance).map_err(ke)?)
         }
-        Feature::Draft { faces, angle_deg, pull, neutral } => {
+        Feature::Draft { faces, angle_deg, pull, neutral, .. } => {
             if faces.is_empty() { return Err("pick faces to draft".into()); }
             let pl = plane_of(match pull { Axis::Z => PlaneSel::XY, Axis::Y => PlaneSel::XZ, Axis::X => PlaneSel::YZ }, *neutral);
             Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(ke)?)
         }
-        Feature::DeleteFace { faces } => {
+        Feature::DeleteFace { faces, .. } => {
             let b = need(&body)?;
             let m = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }).map_err(ke)?;
             let tm = TriMesh { pos: m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(), tris: m.triangles.clone(), tri_face: m.tri_face.clone() };
@@ -677,6 +726,8 @@ impl Doc {
     pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.cache[i].edges } }
     pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.cache[i].body.as_ref() } }
     pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.cache[i].volume } }
+    /// The warning step `i` of the edited part gave on its last build (a pick that fell back).
+    pub fn warning(&self, i: usize) -> Option<String> { self.step_warn.get(i).cloned().flatten() }
     pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.cache[i].fail.as_ref() } }
     pub fn assembly(&self) -> bool { self.parts.len() > 1 }
     /// Bounding box of every visible part, placed.
@@ -924,7 +975,7 @@ impl Doc {
             "features": self.items.iter().enumerate().map(|(i, it)| {
                 let dof = match &it.f { Feature::Sketch { shapes, constraints, .. } => crate::sketch::solve(&mut shapes.clone(), constraints).ok().map(|s| s.dof), _ => None };
                 let flat = matches!(it.f, Feature::SheetMetal { .. }).then(|| sheet_of(&self.items, i).ok().map(|x| (x.2 * 1000.0).round() / 1000.0)).flatten();
-                json!({"index": i, "feature": it, "dof": dof, "flat_length_mm": flat, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone())})
+                json!({"index": i, "feature": it, "dof": dof, "flat_length_mm": flat, "failed": self.fail.as_ref().filter(|f| f.0 == i).map(|f| f.1.clone()), "warning": self.warning(i)})
             }).collect::<Vec<_>>(),
             "material": self.material,
             "volume_mm3": (self.volume * 1000.0).round() / 1000.0,
@@ -1024,44 +1075,91 @@ impl Doc {
 
     /// Apply the history to the kernel, reusing the stored solid of the unchanged prefix.
     fn replay(&mut self) {
-        use std::hash::{Hash, Hasher};
         self.fail = None;
-        let mut h = 0u64;
-        let hs: Vec<u64> = self.items.iter().map(|it| {
-            let mut s = std::collections::hash_map::DefaultHasher::new();
-            h.hash(&mut s);
-            serde_json::to_string(it).unwrap_or_default().hash(&mut s);
-            h = s.finish();
-            h
-        }).collect();
+        let hs = hashes(&self.items);
         let mut keep = self.steps.iter().zip(&hs).take_while(|(st, h)| st.0 == **h).count();
         while keep > 0 && !self.steps[keep - 1].2 { keep -= 1; } // resume only from a stored solid
         self.steps.truncate(keep);
+        self.step_names.resize(self.steps.len(), None);
+        self.step_warn.resize(self.steps.len(), None);
         let mut body: Option<Body> = if keep > 0 { self.steps[keep - 1].1.clone() } else { None };
+        let mut names: Option<std::sync::Arc<Vec<String>>> = if keep > 0 { self.step_names[keep - 1].clone() } else { None };
+        let mut updates: Vec<(usize, Feature)> = Vec::new();
         let n = self.items.len();
         let mut i = keep;
         while i < n {
             let t0 = std::time::Instant::now();
             // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
             // but the complex body is processed once instead of once per tool.
+            let before = body.clone();
             if let Some(end) = body.as_ref().and_then(|b| self.group(i, b)).map(|(end, b)| { body = Some(b); end }) {
                 if prof() { eprintln!("[prof] group #{i}..#{} {:>8.1} ms", end - 1, t0.elapsed().as_secs_f64() * 1e3); }
-                for k in i..end { self.steps.push((hs[k], if k + 1 == end { body.clone() } else { None }, k + 1 == end)); }
+                let n = match (&before, &names, &body) {
+                    (Some(pb), Some(pn), Some(nb)) => crate::names::step_names(i, &self.items[i].f, Some((pb, pn.as_slice())), nb).map(std::sync::Arc::new),
+                    _ => None,
+                };
+                for k in i..end {
+                    self.steps.push((hs[k], if k + 1 == end { body.clone() } else { None }, k + 1 == end));
+                    self.step_names.push(if k + 1 == end { n.clone() } else { None });
+                    self.step_warn.push(None);
+                }
+                names = n;
                 i = end;
                 continue;
             }
+            let mut warn = None;
             if !self.items[i].off {
-                let res = apply(&self.items, i, body.clone());
+                // Picked edges and faces: find them again by name on today's solid.
+                let resolved = match &body { Some(b) => crate::names::resolve(&self.items, i, b, names.as_deref().map(|v| v.as_slice())), None => Ok(None) };
+                let res = match resolved {
+                    Err(e) => Err(e),
+                    Ok(None) => apply(&self.items, i, body.clone()),
+                    Ok(Some((f, w))) => {
+                        let mut tmp = self.items.clone();
+                        tmp[i].f = f.clone();
+                        warn = w;
+                        let r = apply(&tmp, i, body.clone());
+                        if r.is_ok() { updates.push((i, f)); }
+                        r
+                    }
+                };
                 if prof() { eprintln!("[prof] apply #{i:<3} {:<16} {:>8.1} ms", self.items[i].f.name(), t0.elapsed().as_secs_f64() * 1e3); }
+                if std::env::var_os("CUBA_HIST").is_some() {
+                    if let Ok(Some(b)) = &res {
+                        match b.history() {
+                            Some(h) => { let o: Vec<String> = h.faces.iter().take(8).map(|f| format!("{:?}{:?}", f.change, f.origins)).collect(); eprintln!("[hist] #{i} {} ops={} faces={} edges={} :: {}", self.items[i].f.name(), h.operands, h.faces.len(), h.edges.len(), o.join(" ")); }
+                            None => eprintln!("[hist] #{i} {} NONE (faces {})", self.items[i].f.name(), b.face_count()),
+                        }
+                    }
+                }
                 match res {
-                    Ok(b) => body = b,
+                    Ok(b) => {
+                        names = match (&b, matches!(self.items[i].f, Feature::Sketch { .. })) {
+                            (_, true) => names,
+                            (None, _) => None,
+                            (Some(nb), _) => match (&before, &names) {
+                                (None, _) => crate::names::step_names(i, &self.items[i].f, None, nb).map(std::sync::Arc::new),
+                                (Some(pb), Some(pn)) => crate::names::step_names(i, &self.items[i].f, Some((pb, pn.as_slice())), nb).map(std::sync::Arc::new),
+                                (Some(_), None) => None,
+                            },
+                        };
+                        body = b;
+                    }
                     Err(e) => { self.fail = Some((i, e)); break; }
                 }
             }
             self.steps.push((hs[i], body.clone(), true));
+            self.step_names.push(names.clone());
+            self.step_warn.push(warn);
             i += 1;
         }
         self.body = body;
+        // Store what the picks were found as (moved points, names), keeping the cached steps valid.
+        if !updates.is_empty() {
+            for (k, f) in updates { self.items[k].f = f; }
+            let hs = hashes(&self.items);
+            for (st, h) in self.steps.iter_mut().zip(hs) { st.0 = h; }
+        }
         if self.fail.is_some() && !self.no_batch && self.steps.iter().any(|s| !s.2) {
             // Something failed after a batched step: replay this part one feature at a time.
             self.no_batch = true;
@@ -1180,6 +1278,19 @@ fn pieces(m: &TriMesh) -> usize {
     let mut roots = std::collections::HashSet::new();
     for u in used { roots.insert(root(&mut par, u)); }
     roots.len()
+}
+
+/// Each step's key: a hash of the history up to and including it.
+fn hashes(items: &[Item]) -> Vec<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = 0u64;
+    items.iter().map(|it| {
+        let mut s = std::collections::hash_map::DefaultHasher::new();
+        h.hash(&mut s);
+        serde_json::to_string(it).unwrap_or_default().hash(&mut s);
+        h = s.finish();
+        h
+    }).collect()
 }
 
 /// Earlier steps a feature builds on (sketch indices).

@@ -22,11 +22,12 @@ File paths (`save`, `load`, exports, `render`, `import_part`) must stay inside t
 2. **Ask for `info` only at the end** (it is returned automatically). Every reply carries `volume_mm3`, `bbox_mm`, `mass_kg`, `area_mm2`, `center_of_mass_mm`, `bodies` (separate solids), per-part errors and the feature list. Use these to verify instead of exporting.
 3. **Prefer primitives** (`Box`, `Cylinder`, `Sphere`, `Torus`) over sketch+extrude when the shape is a primitive. `Box.rot` and `Cylinder.dir` place them in any orientation.
 4. **Holes inside a sketch outline are cut automatically**: one `Sketch` with an outline plus circles, then one `Extrude`, is a plate with holes in a single feature.
-5. **Repeat with patterns**, not copies: `CircularPattern`, `Pattern`, `Mirror`.
+5. **Repeat with patterns**, not copies: `CircularPattern`, `Pattern`, `Mirror`. Give `features: [step indices]` to repeat just those steps (a patterned hole or cut stays a hole); leave it out to copy the whole part so far.
 6. **Build in place, then rotate everything once** with `Move{at, rot}` (e.g. build an arm along +X, then `Move` it onto a diagonal).
 7. **Multi-part products**: `set_part` (rename part 0), then `add_part` per extra part. Parts are modelled in world coordinates; `interference` reports any overlap volume per pair.
 8. **Check against a reference** with volume and bounding box; within 0.1–0.3 % is a match for tessellated references.
 9. **Errors don't abort the design**: a failed feature is reported as `feature N: reason` and later features still run. Fix that feature with `edit{index, feature}` instead of rebuilding.
+10. **Edits keep fillets and face picks**: after a build, picked edges and faces get `names` (what they are, e.g. `F0.f0|F0.f4`), so editing an earlier step finds the same edge again. If one can't be found, the step's `warning` says Cuba used the nearest one: check it.
 
 ## 3. Coordinates and sketch planes
 
@@ -65,9 +66,9 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 | `Cylinder` | `base, axis X/Y/Z or dir [x,y,z], radius, height, op` |
 | `Sphere` / `Torus` | `center, radius` / `center, major, minor`, `op` |
 | `Hole` | `at, axis, diameter, depth, thread M2…M24, kind{style: Simple, Counterbore{head_d,head_depth}, Countersink{head_d,angle_deg}}` |
-| `Fillet` / `Chamfer` | `radius` / `distance`, `edges` = points on the edges (`[]` = all) |
+| `Fillet` / `Chamfer` | `radius` / `distance`, `edges` = points on the edges (`[]` = all sharp edges) |
 | `Shell` | `thickness, open` = points on faces to remove |
-| `Pattern` / `CircularPattern` / `Mirror` | `count, step` / `count, axis, angle_deg` / `plane` |
+| `Pattern` / `CircularPattern` / `Mirror` | `count, step` / `count, axis, angle_deg` / `plane`; optional `features` (steps to repeat) |
 | `Move` | `at, rot` (whole part so far: rotate about the origin, then shift) |
 | `PushPull` · `Draft` · `DeleteFace` · `Split` | face edits (points on faces) |
 | `Import` | `path` (.step .stp .igs .iges .stl .3mf), `op` |

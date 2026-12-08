@@ -488,7 +488,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
-        Feature::Sweep { sketch, path, bend, twist_deg, scale, op } => {
+        Feature::Sweep { sketch, path, bend, twist_deg, scale, op, smooth } => {
             let mut k = *sketch as f64 + 1.0;
             let mut c = num(ui, "Sketch #", &mut k);
             c |= num(ui, "Bend radius mm (0 = sharp)", bend);
@@ -505,7 +505,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
                 path.push([l[0] + d[0], l[1] + d[1], l[2] + d[2]]);
                 c = true;
             }
-            c | num(ui, "Twist °", twist_deg) | num(ui, "End scale", scale) | op_ui(ui, op)
+            c | ui.checkbox(smooth, "Smooth curve through the points").on_hover_text("One smooth path (springs, cables, handles) instead of straight pieces with bends").changed() | num(ui, "Twist °", twist_deg) | num(ui, "End scale", scale) | op_ui(ui, op)
         }
         Feature::Loft { sketches, op } => {
             ui.label("Sketches, in order");
@@ -539,8 +539,8 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             if thread.is_empty() { c |= num(ui, "Diameter", diameter); }
             c | num(ui, "Depth", depth) | hole_kind_ui(ui, kind)
         }
-        Feature::Fillet { radius, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
-        Feature::Chamfer { distance, edges } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Distance", distance) }
+        Feature::Fillet { radius, edges, .. } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
+        Feature::Chamfer { distance, edges, .. } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Distance", distance) }
         Feature::SheetMetal { sketch, thickness, bend_radius, width, k_factor, op } => {
             let mut k = *sketch as f64 + 1.0;
             let c = num(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | num(ui, "Bend radius (inside)", bend_radius) | num(ui, "Width", width) | num(ui, "K-factor", k_factor) | op_ui(ui, op);
@@ -548,11 +548,11 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             c
         }
         Feature::Import { path, op } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
-        Feature::PushPull { faces, distance } => { ui.label(format!("{} faces", faces.len())); num(ui, "Distance (+ out, − in)", distance) }
-        Feature::Draft { faces, angle_deg, pull, neutral } => { ui.label(format!("{} faces", faces.len())); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
-        Feature::DeleteFace { faces } => { ui.label(format!("{} faces removed", faces.len())); false }
+        Feature::PushPull { faces, distance, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Distance (+ out, − in)", distance) }
+        Feature::Draft { faces, angle_deg, pull, neutral, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
+        Feature::DeleteFace { faces, .. } => { ui.label(format!("{} faces removed", faces.len())); false }
         Feature::Split { plane, offset, flip } => plane_ui(ui, plane) | num(ui, "Offset", offset) | ui.checkbox(flip, "Keep the other side").changed(),
-        Feature::Shell { thickness, open } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
+        Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
         Feature::CircularPattern { count, axis, angle_deg, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
         Feature::Mirror { plane, features } => repeat_ui(ui, features) | plane_ui(ui, plane),
@@ -1325,7 +1325,7 @@ impl App {
                         let (o, x, y) = ([p.origin.x, p.origin.y, p.origin.z], [p.x.x, p.x.y, p.x.z], [p.y.x, p.y.y, p.y.z]);
                         let n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
                         let at = |a: f64, b: f64| [o[0] + n[0] * a + x[0] * b, o[1] + n[1] * a + x[1] * b, o[2] + n[2] * a + x[2] * b];
-                        self.add(Feature::Sweep { sketch: k, path: vec![at(0.0, 0.0), at(40.0, 0.0), at(70.0, 30.0)], bend: 10.0, twist_deg: 0.0, scale: 1.0, op: Op::Join });
+                        self.add(Feature::Sweep { sketch: k, path: vec![at(0.0, 0.0), at(40.0, 0.0), at(70.0, 30.0)], bend: 10.0, twist_deg: 0.0, scale: 1.0, op: Op::Join, smooth: false });
                     }
                 }
             }
@@ -1388,7 +1388,7 @@ impl App {
             let n = self.picked.len();
             if big_btn(ui, true, "✔", &format!("Apply ({n})"), Color32::from_rgb(46, 140, 80)) {
                 let e = std::mem::take(&mut self.picked);
-                let f = match self.tool { Tool::PickEdges(true) => Feature::Fillet { radius: 2.0, edges: e }, Tool::PickEdges(false) => Feature::Chamfer { distance: 1.5, edges: e }, _ => match self.face_op { 1 => Feature::PushPull { faces: e, distance: 5.0 }, 2 => Feature::Draft { faces: e, angle_deg: 5.0, pull: Axis::Z, neutral: self.doc.bbox[0][2] }, 3 => Feature::DeleteFace { faces: e }, _ => Feature::Shell { thickness: 2.0, open: e } } };
+                let f = match self.tool { Tool::PickEdges(true) => Feature::Fillet { radius: 2.0, edges: e, names: vec![] }, Tool::PickEdges(false) => Feature::Chamfer { distance: 1.5, edges: e, names: vec![] }, _ => match self.face_op { 1 => Feature::PushPull { faces: e, distance: 5.0, names: vec![] }, 2 => Feature::Draft { faces: e, angle_deg: 5.0, pull: Axis::Z, neutral: self.doc.bbox[0][2], names: vec![] }, 3 => Feature::DeleteFace { faces: e, names: vec![] }, _ => Feature::Shell { thickness: 2.0, open: e, names: vec![] } } };
                 self.tool = Tool::Select;
                 self.add(f);
             }
@@ -1430,6 +1430,7 @@ impl App {
                     let mut txt = RichText::new(format!("{}  {}", ficon(&it.f), it.f.name()));
                     if it.off { txt = txt.weak().strikethrough(); }
                     if failed { txt = txt.color(Color32::from_rgb(240, 90, 70)); }
+                    else if self.doc.warning(i).is_some() { txt = txt.color(Color32::from_rgb(240, 190, 60)); }
                     if ui.selectable_label(self.selected == Some(i), txt).on_hover_text(format!("Step {}: click to edit", i + 1)).clicked() { self.selected = Some(i); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("🗑").on_hover_text("Delete").clicked() { act = Some(Command::Delete { index: i }); }
@@ -1457,6 +1458,7 @@ impl App {
             let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
             if changed { self.exec(Command::Edit { index: i, feature: f }); }
             if let Some((k, e)) = &self.doc.fail { if *k == i { ui.colored_label(Color32::from_rgb(240, 90, 70), e); } }
+            if let Some(w) = self.doc.warning(i) { ui.colored_label(Color32::from_rgb(240, 190, 60), format!("⚠ {w}")); }
             ui.separator();
             if ui.button("Done").clicked() { self.selected = None; }
         } else {
@@ -1477,7 +1479,7 @@ impl App {
                     for (i, it) in self.doc.items.iter().enumerate() {
                         let failed = self.doc.fail.as_ref().is_some_and(|f| f.0 == i);
                         let on = self.selected == Some(i);
-                        let fill = if failed { Color32::from_rgb(120, 40, 36) } else if on { ACCENT } else { Color32::from_rgb(56, 61, 72) };
+                        let fill = if failed { Color32::from_rgb(120, 40, 36) } else if on { ACCENT } else if self.doc.warning(i).is_some() { Color32::from_rgb(110, 84, 30) } else { Color32::from_rgb(56, 61, 72) };
                         let mut t = RichText::new(ficon(&it.f)).size(15.0);
                         if it.off { t = t.weak(); }
                         if ui.add(egui::Button::new(t).fill(fill).min_size(Vec2::new(30.0, 26.0))).on_hover_text(format!("{}. {}", i + 1, it.f.name())).clicked() { self.selected = Some(i); }
