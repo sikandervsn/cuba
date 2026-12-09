@@ -2,6 +2,7 @@
 //!   cuba                        open the window
 //!   cuba part.cuba|stl|step     open a design (or STL/3MF/STEP/IGES) in the window
 //!   cuba run cmds.json          run a JSON array of commands headless, print the result
+//!   cuba play cmds.json         open the window and build the script there at full speed, live
 //!   cuba mcp                    MCP server (stdio) for AI agents
 
 // A windowed app on Windows (no console flash when opened from Explorer); the CLI commands
@@ -162,10 +163,26 @@ fn main() {
                 Err(e) => { eprintln!("cuba: {e}"); std::process::exit(1); }
             }
         }
+        // cuba play <script.json> [--cold]: open the window and build the script there at full speed,
+        // each part shown as it grows (only modelling commands: nothing is written anywhere).
+        // --cold: build everything again, not from steps this machine has built before.
+        Some("play") => {
+            #[cfg(feature = "gui")]
+            {
+                let path = args.get(1).cloned().unwrap_or_default();
+                if args.iter().any(|a| a == "--cold") { std::env::set_var("CUBA_CACHE", "off"); }
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cuba: {path}: {e}"); std::process::exit(1) });
+                let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_else(|e| { eprintln!("cuba: {path}: {e}"); std::process::exit(1) });
+                let list: Vec<Command> = serde_json::from_value(if v.is_array() { v } else { json!([v]) }).unwrap_or_else(|e| { eprintln!("cuba: {path}: {e}"); std::process::exit(1) });
+                let cmds = list.into_iter().filter(|c| c.is_modelling()).collect();
+                let name = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(path.clone());
+                if let Err(e) = gui::run_with(None, Some(gui::Play { name, cmds })) { eprintln!("cuba: {e}"); std::process::exit(1); }
+            }
+        }
         Some("agent-guide" | "--agent-guide") => print!("{}", include_str!("../AGENT_GUIDE.md")),
         Some("licenses") => print!("{}\n\n{}", include_str!("../../LICENSE"), include_str!("../../THIRD_PARTY_LICENSES.txt")),
         Some("--version" | "-V") => println!("cuba {}\nFree to use under the Cuba License 1.0 (cuba licenses)", env!("CARGO_PKG_VERSION")),
-        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | mcp [--root DIR | --any-path] | agent-guide | licenses | --version\n\n{TOOL_DOC}"),
+        Some("--help" | "-h") => println!("cuba [file] | run <cmds.json | json> | play <cmds.json> [--cold] | mcp [--root DIR | --any-path] | agent-guide | licenses | --version\n\n{TOOL_DOC}"),
         _ => {
             #[cfg(feature = "gui")]
             if let Err(e) = gui::run(args.first().cloned()) { eprintln!("cuba: {e}"); std::process::exit(1); }

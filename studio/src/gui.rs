@@ -1,13 +1,18 @@
 //! The window: egui on OpenGL (glow). The model is CPU-projected and flat-shaded, with a small
 //! software depth buffer for hidden edges and picking, so it runs on weak integrated GPUs.
 
-use crate::model::{plane_of, HoleKind, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, MATERIALS};
+use crate::model::{plane_of, HoleKind, Axis, Command, Doc, Feature, Op, PlaneSel, Shape2, TriMesh, MATERIALS};
 use crate::sketch::{self as sk, Con};
 use crate::geom2;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use serde_json::{json, Value};
 
-pub fn run(open: Option<String>) -> Result<(), String> {
+/// A command script shown being built: one command at a time, each one's model on screen before the next.
+pub struct Play { pub name: String, pub cmds: std::collections::VecDeque<Command> }
+
+pub fn run(open: Option<String>) -> Result<(), String> { run_with(open, None) }
+
+pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba").with_icon(std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon-64.rgba").to_vec(), width: 64, height: 64 })).with_maximized(true),
         depth_buffer: 24,
@@ -20,6 +25,11 @@ pub fn run(open: Option<String>) -> Result<(), String> {
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
         let mut app = App::new();
         if let Some(p) = open { app.open(p, &cc.egui_ctx); }
+        if let Some(p) = play {
+            if p.cmds.iter().any(|c| matches!(c, Command::AddPart { .. })) { app.set_rib(Rib::Assemble); }
+            let total = p.cmds.len();
+            app.play = Some(Playing { p, total, t0: None, finished: None, rx: None, fin: Vec::new(), goal: None });
+        }
         Ok(Box::new(app))
     })).map_err(|e| e.to_string())
 }
@@ -190,6 +200,8 @@ struct App {
     offset_d: f64,
     meas: Vec<[f64; 3]>,
     loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, std::time::Instant)>,
+    /// A script being played (cuba play).
+    play: Option<Playing>,
     /// The build running on another thread, and when it started.
     build: Option<(std::sync::mpsc::Receiver<Doc>, std::time::Instant)>,
     rib: Rib,
@@ -659,6 +671,9 @@ fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
     c
 }
 
+/// Where a played script is: the commands left, how many ran, since when.
+struct Playing { p: Play, total: usize, t0: Option<std::time::Instant>, finished: Option<f32>, rx: Option<std::sync::mpsc::Receiver<(usize, TriMesh, bool)>>, fin: Vec<bool>, goal: Option<([f32; 3], f32)> }
+
 /// An action that would throw away unsaved changes.
 #[derive(Clone)]
 enum Pending { Close, New, Open(String) }
@@ -673,7 +688,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
     }
 
@@ -683,6 +698,77 @@ impl App {
         self.doc.defer = c.is_modelling();
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
         self.doc.defer = false;
+    }
+
+    /// Play a script at the speed it really builds: every command is taken at once, then one build
+    /// of the whole model runs (as `cuba run` does), each part shown as it grows and when done.
+    fn play_tick(&mut self, ctx: &egui::Context) {
+        let Some(pl) = &mut self.play else { return };
+        if pl.t0.is_none() {
+            let cmds: Vec<Command> = pl.p.cmds.drain(..).collect();
+            let (tx, rx) = std::sync::mpsc::channel::<(usize, TriMesh, bool)>();
+            let c = ctx.clone();
+            pl.rx = Some(rx);
+            pl.t0 = Some(std::time::Instant::now());
+            self.doc.defer = true;
+            for c in cmds { if let Err(e) = self.doc.run(c) { self.error = e; } }
+            self.doc.defer = false;
+            self.doc.live = Some(std::sync::Arc::new(move |i, m, fin| { let _ = tx.send((i, m, fin)); c.request_repaint(); }));
+            self.doc.cache.resize_with(self.doc.parts.len(), Default::default);
+            return;
+        }
+        // Parts as they arrive: a rough mesh while building, the finished one at the end.
+        let mut got = false;
+        if let Some(rx) = &pl.rx {
+            while let Ok((i, m, fin)) = rx.try_recv() {
+                if pl.fin.len() <= i { pl.fin.resize(i + 1, false); }
+                if pl.fin[i] && !fin { continue; }
+                pl.fin[i] |= fin;
+                if self.doc.cache.len() < self.doc.parts.len() { self.doc.cache.resize_with(self.doc.parts.len(), Default::default); }
+                if i == self.doc.active { self.doc.mesh = m; } else if let Some(c) = self.doc.cache.get_mut(i) { c.mesh = m; }
+                got = true;
+            }
+        }
+        let Some(pl) = &mut self.play else { return };
+        if pl.finished.is_none() && self.build.is_none() && !self.doc.is_stale() {
+            pl.finished = pl.t0.map(|t| t.elapsed().as_secs_f32());
+            pl.rx = None;
+            self.doc.live = None;
+            got = true;
+        }
+        // The camera follows the model as it grows, gliding rather than jumping.
+        if got {
+            let [lo, hi] = self.doc.asm_bbox();
+            let d = ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2) + (hi[2] - lo[2]).powi(2)).sqrt() as f32;
+            if d > 1e-6 { pl.goal = Some(([((lo[0] + hi[0]) / 2.0) as f32, ((lo[1] + hi[1]) / 2.0) as f32, ((lo[2] + hi[2]) / 2.0) as f32], d * 1.5)); }
+        }
+        if let Some((t, d)) = pl.goal {
+            let k = 0.12;
+            for j in 0..3 { self.cam.target[j] += (t[j] - self.cam.target[j]) * k; }
+            self.cam.dist += (d - self.cam.dist) * k;
+            if (d - self.cam.dist).abs() > d * 0.002 || (0..3).any(|j| (t[j] - self.cam.target[j]).abs() > d * 0.001) { ctx.request_repaint(); } else { pl.goal = None; }
+        }
+        if pl.finished.is_none() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
+    }
+
+    /// The script being played: how far it is, and the time since its build started.
+    fn play_banner(&self, ctx: &egui::Context) {
+        let Some(pl) = &self.play else { return };
+        egui::Area::new(egui::Id::NULL.with("play")).anchor(egui::Align2::RIGHT_TOP, Vec2::new(-24.0, 190.0)).interactable(false).show(ctx, |ui| {
+            egui::Frame::new().fill(Color32::from_black_alpha(170)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
+                ui.set_min_width(300.0);
+                ui.label(RichText::new(format!("▶ {}", pl.p.name)).size(15.0).strong().color(Color32::WHITE));
+                let secs = pl.finished.unwrap_or_else(|| pl.t0.map_or(0.0, |t| t.elapsed().as_secs_f32()));
+                let shown = pl.fin.iter().filter(|f| **f).count();
+                let what = match pl.finished {
+                    Some(_) => format!("built: {} commands, {} parts", pl.total, self.doc.parts.len()),
+                    None => format!("building {} commands: {} of {} parts done", pl.total, shown, self.doc.parts.len().max(1)),
+                };
+                ui.label(RichText::new(what).size(13.0).color(Color32::from_gray(210)));
+                ui.label(RichText::new(format!("{secs:.2} s")).size(26.0).strong().monospace().color(Color32::from_rgb(56, 214, 255)));
+                if pl.finished.is_some() { ui.label(RichText::new(format!("{:.1} cm³ · {:.2} kg", (0..self.doc.parts.len()).map(|i| self.doc.part_volume(i)).sum::<f64>() / 1000.0, self.doc.total_mass())).size(13.0).color(Color32::from_gray(210))); }
+            });
+        });
     }
 
     /// Start a build when the model is out of date and none is running; take a finished one back.
@@ -2281,6 +2367,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.load_poll(&ui.ctx().clone());
         self.build_poll(&ui.ctx().clone());
+        self.play_tick(&ui.ctx().clone());
+        self.play_banner(ui.ctx());
         self.autosave_tick(ui.ctx());
         self.recovery_dialog(ui.ctx());
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
