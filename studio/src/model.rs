@@ -220,6 +220,9 @@ pub struct PartCache {
 #[derive(Clone)]
 struct Snap { parts: Vec<Part>, active: usize, mates: Vec<Mate> }
 
+/// Where a build shows its progress: (part, its solid so far as triangles, final or not).
+pub type Live = std::sync::Arc<dyn Fn(usize, TriMesh, bool) + Send + Sync>;
+
 #[derive(Default)]
 pub struct Doc {
     /// Assembly parts; `parts[active]` is the one in `items`/`material` (kept in step by `sync`).
@@ -258,6 +261,11 @@ pub struct Doc {
     /// Counts the edits that made the model out of date: a build started at one count is current
     /// only if no edit came after it.
     gen: u64,
+    /// Shows the solid while it is being built (cuba play): a rough mesh now and then, made on a
+    /// thread of its own so the build never waits for it.
+    pub live: Option<Live>,
+    live_part: usize,
+    live_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub fn density(material: &str) -> f64 {
@@ -615,7 +623,17 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
         if j >= i { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", j + 1)); }
         if items[j].off { continue; }
         let (tool, op) = tool_body(items, j)?;
-        body = combine(body, join_all(copies(&tool)?)?, op)?;
+        let cs = copies(&tool)?;
+        body = match (body, op) {
+            // Joined copies: the part and every copy in one union (each piece in about log2(n)
+            // unions), not the copies first and then the part with all of them.
+            (Some(b), Op::Join) if std::env::var_os("CUBA_OLD_PATTERN").is_none() => {
+                let mut all = vec![b];
+                all.extend(cs);
+                Some(join_all(all)?)
+            }
+            (body, op) => combine(body, join_all(cs)?, op)?,
+        };
     }
     Ok(body)
 }
@@ -1348,7 +1366,7 @@ impl Doc {
             }
             Command::Save { path } => {
                 self.sync();
-                let v = json!({ "cuba": 2, "parts": self.parts, "mates": self.mates });
+                let v = json!({ "cuba": FILE_FORMAT, "parts": self.parts, "mates": self.mates });
                 std::fs::write(&path, serde_json::to_string_pretty(&v).map_err(ke)?).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved {path}");
             }
@@ -1435,6 +1453,22 @@ impl Doc {
         self.refresh();
     }
 
+    /// Send the solid so far to `live`, at most every 0.1 s and never two at once (a rough mesh,
+    /// made on its own thread).
+    fn live_show(&self, body: &Option<Body>, last: &mut std::time::Instant) {
+        use std::sync::atomic::Ordering;
+        let (Some(l), Some(b)) = (&self.live, body) else { return };
+        if last.elapsed().as_millis() < 100 || self.live_busy.swap(true, Ordering::SeqCst) { return; }
+        *last = std::time::Instant::now();
+        let (l, b, busy, part) = (l.clone(), b.clone(), self.live_busy.clone(), self.live_part);
+        std::thread::spawn(move || {
+            if let Ok(m) = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.6, angle: Some(0.5) }) {
+                l(part, TriMesh { pos: m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(), tris: m.triangles, tri_face: m.tri_face }, false);
+            }
+            busy.store(false, Ordering::SeqCst);
+        });
+    }
+
     /// The model needs building (an edit since the last build).
     pub fn is_stale(&self) -> bool { self.stale }
 
@@ -1445,7 +1479,7 @@ impl Doc {
             parts: self.parts.clone(), active: self.active, mates: self.mates.clone(), cache: self.cache.clone(),
             items: self.items.clone(), material: self.material.clone(), body: self.body.clone(),
             steps: self.steps.clone(), body_key: self.body_key, step_names: self.step_names.clone(), step_warn: self.step_warn.clone(),
-            stale: true, gen: self.gen, ..Default::default()
+            stale: true, gen: self.gen, live: self.live.clone(), ..Default::default()
         }
     }
 
@@ -1480,15 +1514,19 @@ impl Doc {
             .filter(|(i, key)| self.cache[*i].key.as_ref() != Some(key))
             .collect();
         let built: Vec<(usize, PartCache)> = std::thread::scope(|s| {
-            let hs: Vec<_> = jobs.into_iter().map(|(i, key)| s.spawn(move || {
-                let mut d = Doc { items: key.0.clone(), material: key.1.clone(), ..Default::default() };
+            let live = self.live.clone();
+            let hs: Vec<_> = jobs.into_iter().map(|(i, key)| { let live = live.clone(); s.spawn(move || {
+                let mut d = Doc { items: key.0.clone(), material: key.1.clone(), live, live_part: i, ..Default::default() };
                 d.replay();
                 d.derive();
+                if let Some(l) = &d.live { l(i, d.mesh.clone(), true); }
                 if prof() { eprintln!("[prof] part {i} ready at {:>8.1} ms", since_start()); }
                 (i, PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail })
-            })).collect();
+            }) }).collect();
+            self.live_part = self.active;
             self.replay();
             self.derive();
+            if let Some(l) = &self.live { l(self.active, self.mesh.clone(), true); }
             if prof() { eprintln!("[prof] part {} ready at {:>8.1} ms", self.active, since_start()); }
             hs.into_iter().filter_map(|h| h.join().ok()).collect()
         });
@@ -1539,7 +1577,9 @@ impl Doc {
         }
         let mut took: Vec<(usize, f64)> = Vec::new();
         let mut batched = false;
+        let mut shown = std::time::Instant::now();
         while i < n {
+            self.live_show(&body, &mut shown);
             let t0 = std::time::Instant::now();
             // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
             // but the complex body is processed once instead of once per tool.
@@ -1842,7 +1882,7 @@ pub fn mass_props(m: &TriMesh) -> (f64, [f64; 3]) {
 impl Doc {
     pub fn design_json(&mut self) -> String {
         self.sync();
-        serde_json::to_string_pretty(&json!({ "cuba": 2, "parts": self.parts, "mates": self.mates })).unwrap_or_default()
+        serde_json::to_string_pretty(&json!({ "cuba": FILE_FORMAT, "parts": self.parts, "mates": self.mates })).unwrap_or_default()
     }
 }
 
@@ -1883,9 +1923,17 @@ fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
 fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
 
 /// Parts and mates of a .cuba file (version 1 files are one part).
+/// The .cuba format this version writes. 3: sketches may sit on any plane (`frame`), which Cuba 1.0
+/// (format 2) does not know and would silently put back on XY. A file newer than this is refused,
+/// never built half-understood.
+pub const FILE_FORMAT: u64 = 3;
+
 fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
     let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
+    if let Some(f) = v.get("cuba").and_then(|f| f.as_u64()).filter(|f| *f > FILE_FORMAT) {
+        return Err(format!("{path} was saved by a newer version of Cuba (file format {f}; this version reads up to {FILE_FORMAT}). Update Cuba to open it."));
+    }
     if v.get("parts").is_some() {
         let parts: Vec<Part> = serde_json::from_value(v["parts"].clone()).map_err(ke)?;
         let mates: Vec<Mate> = serde_json::from_value(v.get("mates").cloned().unwrap_or(json!([]))).map_err(ke)?;
@@ -2051,4 +2099,38 @@ pub fn stl_binary(m: &TriMesh) -> Vec<u8> {
         b.extend([0, 0]);
     }
     b
+}
+
+#[cfg(test)]
+mod file_version {
+    use super::*;
+
+    fn write(name: &str, text: &str) -> String {
+        let p = std::env::temp_dir().join(name);
+        std::fs::write(&p, text).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_file_from_a_newer_cuba_is_refused_not_built_wrong() {
+        let p = write("cuba_from_the_future.cuba", r#"{"cuba": 99, "parts": [{"name": "P", "features": []}], "mates": []}"#);
+        let e = read_file(&p).unwrap_err();
+        assert!(e.contains("newer version of Cuba"), "{e}");
+    }
+
+    #[test]
+    fn saved_files_carry_the_current_format() {
+        let mut d = Doc::default();
+        let v: Value = serde_json::from_str(&d.design_json()).unwrap();
+        assert_eq!(v["cuba"], json!(FILE_FORMAT));
+        assert!(FILE_FORMAT >= 3, "sketches on any plane need format 3: 1.0 wrote 2 and ignores their planes");
+    }
+
+    #[test]
+    fn files_of_this_format_and_older_still_open() {
+        for n in [2, FILE_FORMAT] {
+            let p = write(&format!("cuba_format_{n}.cuba"), &format!(r#"{{"cuba": {n}, "parts": [{{"name": "P", "features": []}}], "mates": []}}"#));
+            assert!(read_file(&p).is_ok(), "format {n}");
+        }
+    }
 }
