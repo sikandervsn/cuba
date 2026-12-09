@@ -233,6 +233,11 @@ pre { margin: 0; background: var(--deep); border: 1px solid var(--rule); border-
 .facts dt { font: 780 26px/1.1 var(--sans); font-stretch: 116%; }
 .facts dd { color: var(--soft); }
 @media (max-width: 900px) { .proof { grid-template-columns: 1fr; } }
+.models { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 28px clamp(20px, 3vw, 36px); margin-top: 34px; }
+.models img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; border: 1px solid var(--rule); background: #1e2129; }
+.models h3 { font-size: 20px; font-stretch: 112%; margin-top: 14px; }
+.models p { color: var(--soft); font-size: 15.5px; margin-top: 6px; }
+.models .get { display: inline-block; margin-top: 10px; font-size: 15.5px; }
 
 /* size table */
 .tablewrap { overflow-x: auto; margin-inline: calc(var(--gut) * -1); padding-inline: var(--gut); }
@@ -500,6 +505,45 @@ footer { padding-block: 0 40px; }
         </dl>
       </div>
     </div>
+  </section>
+
+  <section id="models" aria-labelledby="m-h">
+    <div class="head">
+      <h2 id="m-h">Models to open and take apart.</h2>
+      <p class="intro">Every one is a full Cuba design: open it, click any part, and change any step in its timeline. Open any of them in Cuba&nbsp;1.2 with a double-click.</p>
+    </div>
+    <ul class="models">
+      <li>
+        <img src="/assets/model-v16.jpg" alt="The V16 engine in Cuba: block, two heads with coil packs, green exhaust manifold and twin yellow and pink turbochargers" width="960" height="540" loading="lazy">
+        <h3>V16 engine</h3>
+        <p>16 parts: block, crankshaft, heads, exhausts, twin turbos and a flywheel with a 132-tooth ring gear.</p>
+        <a class="get" href="https://github.com/sikandervsn/cuba/releases/latest/download/V16-engine.cuba" download>Download V16-engine.cuba (180&nbsp;KB)</a>
+      </li>
+      <li>
+        <img src="/assets/model-turbofan.jpg" alt="A cut-away turbofan engine in Cuba: green nacelle and pylon, spinner, fan, and rings of compressor and turbine blades" width="960" height="540" loading="lazy">
+        <h3>Turbofan</h3>
+        <p>11 parts and about 1,000 blades in 17 rings. The first open builds every blade, about two and a half minutes; after that it opens in about a second.</p>
+        <a class="get" href="https://github.com/sikandervsn/cuba/releases/latest/download/Turbofan.cuba" download>Download Turbofan.cuba (70&nbsp;KB)</a>
+      </li>
+      <li>
+        <img src="/assets/model-drone.jpg" alt="The interceptor drone rendered by Cuba: a nose-coned body standing on four arms with motor mounts" width="960" height="600" loading="lazy">
+        <h3>Interceptor drone</h3>
+        <p>4 parts: body with an access hatch, motor arms, mounts and landing ring.</p>
+        <a class="get" href="https://github.com/sikandervsn/cuba/releases/latest/download/Interceptor-drone.cuba" download>Download Interceptor-drone.cuba (90&nbsp;KB)</a>
+      </li>
+      <li>
+        <img src="/assets/f450.jpg" alt="An F450 quadcopter frame designed in Cuba" width="840" height="500" loading="lazy">
+        <h3>F450 drone frame</h3>
+        <p>6 parts: two plates and four arms, ready to export as STL for printing.</p>
+        <a class="get" href="https://github.com/sikandervsn/cuba/releases/latest/download/F450-frame.cuba" download>Download F450-frame.cuba (40&nbsp;KB)</a>
+      </li>
+      <li>
+        <img src="/assets/model-robot-arm.jpg" alt="The six-part robot arm rendered by Cuba" width="960" height="600" loading="lazy">
+        <h3>Robot arm</h3>
+        <p>6 parts, 31.6&nbsp;kg: steel base and gripper, aluminium links.</p>
+        <a class="get" href="https://github.com/sikandervsn/cuba/releases/latest/download/Robot-arm.cuba" download>Download Robot-arm.cuba (20&nbsp;KB)</a>
+      </li>
+    </ul>
   </section>
 
   <section aria-labelledby="s-h">
