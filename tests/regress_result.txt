@@ -1,0 +1,105 @@
+file                                            new_ms    old_ms       new_volume       old_volume  verdict
+tests/stress/t01_fillet_all_edges.json            1144       193        24831.715        25162.389  FIXED (old failed)
+tests/stress/t02_fillet_cyl_box_junction.json       239       192        22412.672        22412.672  same
+tests/stress/t03_shell_filleted_box.json          1974      2741        14837.050        14837.050  same
+tests/stress/t04_loft_rect_to_circle.json          145       157        35080.725        35080.725  same
+tests/stress/t05_loft_3_sections_twisted.json       155       161        26893.446        26893.446  same
+tests/stress/t06_sweep_along_helix.json          69848     71345          904.779          904.779  same
+tests/stress/t07_revolved_vase_shelled.json       1041      1245        27647.000        27647.000  same
+tests/stress/t08_torus_minus_sphere_fillet.json      3853       541        34498.569        34611.160  FIXED (old failed)
+tests/stress/t09_draft_then_fillet.json            320       260        28955.231        28955.231  same
+tests/stress/t10_coplanar_union_fillet.json       1461      1457        11925.053        11925.053  same
+tests/stress/t11_tangent_cylinder_box.json        1580       159        11141.593        11141.593  both fail: feature 3: Fillet made a broken solid (no measure: the opera
+tests/stress/t12_plate_400_holes.json             4831     27492       143451.332       143451.332  same
+tests/stress/t13_complex_profile_fillet.json      1146      1261        28975.590        28975.590  same
+tests/stress/t14_edit_before_fillet.json           134       129        29942.058        30000.000  FIXED (old failed)
+tests/stress/t15_fillet_too_big.json               260       147         1000.000         1000.000  both fail: feature 2: the operation failed: not supported yet: the fill
+tests/stress/t16_mirror_then_fillet.json           265       178        13570.796        13570.796  both fail: feature 4: the operation failed: not supported yet: the fill
+tests/stress/t17_spline_extrude_shell.json       27459       186        53466.713        54187.500  both fail: feature 4: the operation failed: SMLib shell: operation: the
+tests/stress/t18_circular_pattern_cuts.json        482       422        50238.590        50265.482  FIXED (old failed)
+tests/stress/t19_sphere_cavity_shell.json          973       178        82679.591        83244.839  FIXED (old failed)
+tests/stress/t20_loft_then_fillet_shell.json      3589      5460        11029.997        11029.997  same
+tests/stress/t21_pattern_a_cut.json                417       456        50265.482        50265.482  same
+tests/stress/t22_circular_pattern_hole_feature.json      1276       305        44173.467        50265.482  FIXED (old failed)
+tests/stress/t23_linear_pattern_threaded_holes.json       260       212        33974.427        65662.404  DIFFERS rel 4.83e-1
+tests/stress/t24_mirror_a_boss.json                865       202        21309.623        21392.920  FIXED (old failed)
+tests/stress/t25_move_hole_keeps_fillet.json       263       233        23207.559        23214.602  FIXED (old failed)
+tests/stress/t26_taller_extrude_keeps_shell_and_fillet.json       967       614        12870.619        52500.000  FIXED (old failed)
+tests/stress/t27_insert_step_before_fillet.json       195       201        33976.283        33976.283  same
+tests/stress/t28_smooth_sweep_along_helix.json      1387    102920          905.664          904.779  DIFFERS rel 9.78e-4
+tests/stress/t29_sketch_on_tilted_plane.json       129       125         1600.000         1600.000  same
+tests/stress/t30_construction_ignored.json         139       140         4000.000         3214.602  DIFFERS rel 2.44e-1
+tests/stress/t31_angled_holes.json                 318       274        71031.280        71057.784  DIFFERS rel 3.73e-4
+tests/stress/t32_tapered_boss.json                 130       130        14630.839        16000.000  DIFFERS rel 8.56e-2
+tests/stress/t33_tapered_cut_pocket.json           244       152        32197.175        31758.850  DIFFERS rel 1.38e-2
+tests/stress/t34_through_all_cut.json              138       152        60000.000        79750.000  DIFFERS rel 2.48e-1
+tests/stress/t35_thin_closed_and_open.json         169       141         9411.372        36000.000  FIXED (old failed)
+tests/stress/t36_chamfer_two_distances.json        201       165        23680.000        23360.000  DIFFERS rel 1.37e-2
+tests/stress/t37_variable_fillet.json              816       118        35850.440            0.000  FIXED (old failed)
+tests/stress/t37_variable_fillet.json              816       118         35850.44                -  FIXED (old failed)
+tests/stress/t38_surface_loft_canopy.json         2231       138         7503.511            0.000  FIXED (old failed)
+tests/stress/t38_surface_loft_canopy.json         2231       138         7503.511                -  FIXED (old failed)
+tests/stress/t39_surface_duct_rect_rejects.json      1511       117            0.000            0.000  both fail: feature 3: could not thicken this closed loft (the operation
+tests/stress/t39_surface_duct_rect_rejects.json      1511       117                0                -  both fail: feature 3: could not thicken this closed loft (the operation
+tests/stress/t39b_surface_duct_round.json          938       123        10836.495            0.000  FIXED (old failed)
+tests/stress/t39b_surface_duct_round.json          938       123        10836.495                -  FIXED (old failed)
+tests/stress/t40_drone_body_complex.json          1253      7483        61673.317       116480.972  FIXED (old failed)
+tests/stress/t40b_drone_fillet_all_thin_wall.json       889      2398        54265.205       110882.460  both fail: feature 12: the operation failed: not supported yet: the fil
+tests/stress/t41_thin_spline_rejects.json          113       122            0.000            0.000  both fail: feature 2: a thin extrude of an open curve needs a line (Lin
+tests/stress/t42_tapered_symmetric_rejects.json       119       133            0.000          500.000  REGRESSION new fails: feature 2: a tapered extrude goes one way: turn off symmetric
+tests/stress/t43_through_all_empty_rejects.json       120       129            0.000            0.000  both fail: feature 2: through all needs a part to go through
+tests/stress/t44_external_thread_m10.json         2422       114         2088.229            0.000  FIXED (old failed)
+tests/stress/t44_external_thread_m10.json         2422       114         2088.229                -  FIXED (old failed)
+tests/stress/t45_internal_thread_m8.json          1909       134        17191.094            0.000  FIXED (old failed)
+tests/stress/t45_internal_thread_m8.json          1909       134        17191.094                -  FIXED (old failed)
+tests/stress/t46_screw_boss_gussets.json           400       120         8327.320            0.000  FIXED (old failed)
+tests/stress/t46_screw_boss_gussets.json           400       120          8327.32                -  FIXED (old failed)
+tests/stress/t47_rib_in_shelled_box.json           188       121        32784.000            0.000  FIXED (old failed)
+tests/stress/t47_rib_in_shelled_box.json           188       121            32784                -  FIXED (old failed)
+tests/stress/t48_dome_on_top.json                  170       115        19268.435            0.000  FIXED (old failed)
+tests/stress/t48_dome_on_top.json                  170       115        19268.435                -  FIXED (old failed)
+tests/stress/t49_path_pattern_aligned.json         223       126         4498.407            0.000  FIXED (old failed)
+tests/stress/t49_path_pattern_aligned.json         223       126         4498.407                -  FIXED (old failed)
+tests/stress/t50_scale_uniform.json                140       127         8000.000            0.000  FIXED (old failed)
+tests/stress/t50_scale_uniform.json                140       127             8000                -  FIXED (old failed)
+tests/stress/t51_scale_uneven_box.json             137       115         6000.000            0.000  FIXED (old failed)
+tests/stress/t51_scale_uneven_box.json             137       115             6000                -  FIXED (old failed)
+tests/stress/t52_three_point_plane.json            139       123          500.000          500.000  same
+tests/stress/t53_thread_too_coarse_rejects.json       141       113         2356.194            0.000  both fail: feature 2: pitch 4 mm is too coarse for 10 mm
+tests/stress/t53_thread_too_coarse_rejects.json       141       113         2356.194                -  both fail: feature 2: pitch 4 mm is too coarse for 10 mm
+tests/stress/t54_grid_pattern.json                 292       212         6881.914        11989.397  DIFFERS rel 4.26e-1
+tests/stress/t55_thread_unc_quarter.json          1690       115          548.985            0.000  FIXED (old failed)
+tests/stress/t55_thread_unc_quarter.json          1690       115          548.985                -  FIXED (old failed)
+tests/stress/t56_thread_trapezoidal.json          1368       111        11030.582            0.000  FIXED (old failed)
+tests/stress/t56_thread_trapezoidal.json          1368       111        11030.582                -  FIXED (old failed)
+tests/stress/t57_thread_two_start.json            5503       121         5685.251            0.000  FIXED (old failed)
+tests/stress/t57_thread_two_start.json            5503       121         5685.251                -  FIXED (old failed)
+tests/stress/t58_tapped_hole_unc.json             1337       127         5648.399            0.000  FIXED (old failed)
+tests/stress/t58_tapped_hole_unc.json             1337       127         5648.399                -  FIXED (old failed)
+tests/stress/t59_thread_misses_rejects.json        493       132         6898.872            0.000  both fail: feature 2: the thread's groove misses the part: check its st
+tests/stress/t59_thread_misses_rejects.json        493       132         6898.872                -  both fail: feature 2: the thread's groove misses the part: check its st
+tests/stress/t59b_thread_bsp_pipe.json            1541       123        10422.505            0.000  FIXED (old failed)
+tests/stress/t59b_thread_bsp_pipe.json            1541       123        10422.505                -  FIXED (old failed)
+tests/stress/t60_thread_taper_rejects.json         127       120         6283.185            0.000  both fail: feature 2: 1/2-14 NPT is a taper thread: not supported yet (
+tests/stress/t60_thread_taper_rejects.json         127       120         6283.185                -  both fail: feature 2: 1/2-14 NPT is a taper thread: not supported yet (
+tests/exact/e1_fillet_box.json                     159       164        31570.796        31570.796  same
+tests/exact/e2_fillet_shell.json                  1078      1309         8381.858         8381.858  same
+tests/exact/e3_frustum.json                        219       147         5247.895         6283.185  DIFFERS rel 1.65e-1
+tests/exact/e4_frustum1.json                       214       153          695.471          769.690  DIFFERS rel 9.64e-2
+tests/exact/plan_b_cut_sketch.json                7312     12405       143451.332       143451.332  same
+tests/exact/plan_c_cylinders.json                 5040      9996       143451.332       143451.332  same
+tests/exact/r1_plate_hole.json                     179       186          749.735          749.735  same
+tests/exact/tiles16.json                          8001     14239       143451.332       143451.332  same
+studio/examples/arcs.json                          176       162         5570.796         5570.796  same
+studio/examples/assembly.json                      185       193        25570.796        25570.796  same
+studio/examples/bracket.json                       370       325        36646.814        36646.814  same
+studio/examples/constrained.json                   157       143        17214.602        17214.602  same
+studio/examples/f450_frame.json                   1199      2423       209070.463       209070.463  same
+studio/examples/face_ops.json                      276       352        11475.068        11475.068  same
+studio/examples/holes.json                         296       356        33629.040        33629.040  same
+studio/examples/interceptor_drone.json           12637     20799       584215.675       584215.678  same
+studio/examples/pipe.json                          219       266         2867.468         2867.468  same
+studio/examples/robot_arm.json                    1295      1446      7177413.478      7177413.498  same
+studio/examples/sheet.json                         207       182         7725.310         7725.310  same
+studio/examples/spline.json                        213       263        17061.888        17061.888  same
+studio/examples/sweep_loft.json                    364       597        31627.152        31627.152  same
