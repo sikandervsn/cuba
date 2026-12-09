@@ -457,6 +457,7 @@ dependencies = [
  "serde_json",
  "solidcore-record",
  "solidcraft-kernel",
+ "solidcraft-profile",
  "windows-sys 0.61.2",
  "winreg",
  "winresource",

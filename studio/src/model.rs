@@ -245,6 +245,8 @@ pub struct Doc {
     /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
     /// an edit replays only from the first changed feature.
     steps: Vec<(u64, Option<Body>, bool)>,
+    /// The step cache's key of the solid `body` is (the last step that made it), when known.
+    body_key: Option<u128>,
     /// Face names of each step's solid (names.rs), and a warning per step when a pick fell back.
     step_names: Vec<Option<std::sync::Arc<Vec<String>>>>,
     step_warn: Vec<Option<String>>,
@@ -1473,7 +1475,9 @@ impl Doc {
         if disk && keep < n {
             for k in (keep..n).rev() {
                 let t = std::time::Instant::now();
-                let Some((b, nm)) = crate::stepcache::load(keys0[k]) else { continue };
+                let Some((b, nm, upd)) = crate::stepcache::load(keys0[k]) else { continue };
+                // What the picks of those steps were found as when they were built.
+                updates.extend(upd.into_iter().filter(|(j, _)| *j <= k && *j < n));
                 if prof() { eprintln!("[prof] resumed at #{k} from the step cache in {:.1} ms", t.elapsed().as_secs_f64() * 1e3); }
                 for j in keep..k { self.steps.push((hs[j], None, false)); self.step_names.push(None); self.step_warn.push(None); }
                 names = nm.map(std::sync::Arc::new);
@@ -1487,6 +1491,7 @@ impl Doc {
             }
         }
         let mut took: Vec<(usize, f64)> = Vec::new();
+        let mut batched = false;
         while i < n {
             let t0 = std::time::Instant::now();
             // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
@@ -1495,6 +1500,7 @@ impl Doc {
             if let Some(end) = body.as_ref().and_then(|b| self.group(i, b)).map(|(end, b)| { body = Some(b); end }) {
                 if prof() { eprintln!("[prof] group #{i}..#{} {:>8.1} ms", end - 1, t0.elapsed().as_secs_f64() * 1e3); }
                 took.push((end - 1, t0.elapsed().as_secs_f64() * 1e3));
+                batched = true;
                 let n = match (&before, &names, &body) {
                     (Some(pb), Some(pn), Some(nb)) => crate::names::step_names(i, &self.items[i].f, Some((pb, pn.as_slice())), nb).map(std::sync::Arc::new),
                     _ => None,
@@ -1509,6 +1515,13 @@ impl Doc {
                 continue;
             }
             let mut warn = None;
+            if !self.items[i].off && disk && !self.no_batch {
+                if let Some(e) = crate::stepcache::load_fail(keys0[i]) {
+                    if prof() { eprintln!("[prof] #{i} failed before with the same inputs: not built again"); }
+                    self.fail = Some((i, e));
+                    break;
+                }
+            }
             if !self.items[i].off {
                 // Picked edges and faces: find them again by name on today's solid.
                 let resolved = match &body { Some(b) => crate::names::resolve(&self.items, i, b, names.as_deref().map(|v| v.as_slice())), None => Ok(None) };
@@ -1546,7 +1559,11 @@ impl Doc {
                         };
                         body = b;
                     }
-                    Err(e) => { self.fail = Some((i, e)); break; }
+                    Err(e) => {
+                        if disk && !self.no_batch && t0.elapsed().as_secs_f64() * 1e3 >= crate::stepcache::KEEP_MS { crate::stepcache::store_fail(keys0[i], &e); }
+                        self.fail = Some((i, e));
+                        break;
+                    }
                 }
             }
             self.steps.push((hs[i], body.clone(), true));
@@ -1558,17 +1575,21 @@ impl Doc {
         self.body = body;
         // Keep the result, and every step that was slow to build, for next time: under the keys
         // this run started from (a script run again) and the ones after picks were renamed (the design saved).
-        if disk && self.fail.is_none() {
+        if disk {
             let last = self.steps.iter().rposition(|st| st.2 && st.1.is_some());
             let mut items_after = self.items.clone();
             for (k, f) in &updates { items_after[*k].f = f.clone(); }
             let keys1 = crate::stepcache::keys(&items_after);
             for (k, ms) in took.iter().copied().chain(last.map(|l| (l, f64::INFINITY))) {
-                if k < resumed || ms < crate::stepcache::KEEP_MS { continue; }
+                if k < resumed || ms < crate::stepcache::KEEP_MS || self.fail.as_ref().is_some_and(|f| k >= f.0) { continue; }
                 let (Some((_, Some(b), true)), Some(nm)) = (self.steps.get(k), self.step_names.get(k)) else { continue };
-                crate::stepcache::store(keys0[k], b, nm.as_deref().map(|v| v.as_slice()));
-                if keys1[k] != keys0[k] { crate::stepcache::store(keys1[k], b, nm.as_deref().map(|v| v.as_slice())); }
+                let upd: Vec<(usize, Feature)> = updates.iter().filter(|(j, _)| *j <= k).cloned().collect();
+                crate::stepcache::store(keys0[k], b, nm.as_deref().map(|v| v.as_slice()), upd.clone());
+                if keys1[k] != keys0[k] { crate::stepcache::store(keys1[k], b, nm.as_deref().map(|v| v.as_slice()), upd); }
             }
+            self.body_key = last.map(|l| keys1[l]);
+        } else {
+            self.body_key = None;
         }
         // Store what the picks were found as (moved points, names), keeping the cached steps valid.
         if !updates.is_empty() {
@@ -1576,7 +1597,7 @@ impl Doc {
             let hs = hashes(&self.items);
             for (st, h) in self.steps.iter_mut().zip(hs) { st.0 = h; }
         }
-        if self.fail.is_some() && !self.no_batch && self.steps.iter().any(|s| !s.2) {
+        if self.fail.is_some() && !self.no_batch && batched {
             // Something failed after a batched step: replay this part one feature at a time.
             self.no_batch = true;
             self.steps.clear();
@@ -1628,6 +1649,10 @@ impl Doc {
 
 
     fn derive(&mut self) {
+        // CUBA_DUMP_RECORD=file.json: the solid's exact record, as data (for checking builders).
+        if let (Some(path), Some(b)) = (std::env::var_os("CUBA_DUMP_RECORD"), &self.body) {
+            if let Ok(j) = serde_json::to_string_pretty(b.record()) { let _ = std::fs::write(path, j); }
+        }
         let t0 = std::time::Instant::now();
         let lap = |what: &str, t: &mut std::time::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = std::time::Instant::now(); };
         let mut t = t0;
@@ -1637,7 +1662,21 @@ impl Doc {
         self.face_pts.clear();
         self.volume = 0.0;
         self.bbox = [[0.0; 3]; 2];
-        if let Some(b) = &self.body {
+        let view = self.body.as_ref().and(self.body_key).and_then(crate::stepcache::load_view);
+        if let Some(v) = view {
+            // Shown before: the same solid looks the same.
+            self.mesh = TriMesh { pos: v.pos, tris: v.tris, tri_face: v.tri_face };
+            self.edges = v.edges;
+            self.edge_mids = v.edge_mids;
+            self.face_pts = v.face_pts;
+            self.volume = v.volume;
+            if let Some(b) = &self.body { crate::mass::remember(b, v.volume); }
+            lap("from cache", &mut t);
+            let mut lo = [f64::MAX; 3];
+            let mut hi = [f64::MIN; 3];
+            for p in &self.mesh.pos { for k in 0..3 { lo[k] = lo[k].min(p[k] as f64); hi[k] = hi[k].max(p[k] as f64); } }
+            if !self.mesh.pos.is_empty() { self.bbox = [lo, hi]; }
+        } else if let Some(b) = &self.body {
             lap("start", &mut t);
             // Volume, mesh, edges and faces are independent queries on the same solid: run them side by side.
             let (vol, mesh, edges, faces) = std::thread::scope(|s| {
@@ -1667,6 +1706,9 @@ impl Doc {
                 self.face_pts = pts;
             }
             self.volume = vol;
+            if let Some(key) = self.body_key.filter(|_| t.elapsed().as_secs_f64() * 1e3 >= 30.0 && crate::stepcache::enabled()) {
+                crate::stepcache::store_view(key, &crate::stepcache::View { pos: self.mesh.pos.clone(), tris: self.mesh.tris.clone(), tri_face: self.mesh.tri_face.clone(), edges: self.edges.clone(), edge_mids: self.edge_mids.clone(), face_pts: self.face_pts.clone(), volume: vol });
+            }
             lap("all", &mut t);
             let mut lo = [f64::MAX; 3];
             let mut hi = [f64::MIN; 3];

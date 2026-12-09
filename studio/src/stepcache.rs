@@ -21,7 +21,7 @@ use std::sync::Mutex;
 
 /// Changes whenever anything that can change a step's result changes: the engine, this format.
 const SALT: &str = concat!("cuba-steps-1|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
-const MAGIC: &[u8; 8] = b"CUBASTP2";
+const MAGIC: &[u8; 8] = b"CUBASTP3";
 /// The folder's size cap.
 const MAX_BYTES: u64 = 1 << 30;
 /// Steps that took at least this long are kept even when they are not the last one.
@@ -51,7 +51,7 @@ pub fn keys(items: &[Item]) -> Vec<u128> {
 fn path(key: u128) -> Option<PathBuf> { dir().map(|d| d.join(format!("{key:032x}.step-cache"))) }
 
 /// The stored solid of the step with `key`, and its names, if there is one that reads back.
-pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>)> {
+pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>, Vec<(usize, crate::model::Feature)>)> {
     let p = path(key)?;
     let raw = std::fs::read(&p).ok()?;
     let got = (|| {
@@ -61,7 +61,7 @@ pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>)> {
         let meta: Meta = serde_json::from_slice(data.get(4..4 + n)?).ok()?;
         let body = solidcraft_kernel::decode_native_body(data.get(4 + n..)?).ok()?;
         if let Some(v) = meta.volume { crate::mass::remember(&body, v); }
-        Some((body, meta.names))
+        Some((body, meta.names, meta.updates))
     })();
     if got.is_none() { let _ = std::fs::remove_file(&p); }
     else { let _ = std::fs::File::options().append(true).open(&p).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
@@ -71,14 +71,14 @@ pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>)> {
 static PENDING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 
 /// Keep the solid of the step with `key` (written in the background).
-pub fn store(key: u128, body: &Body, names: Option<&[String]>) {
+pub fn store(key: u128, body: &Body, names: Option<&[String]>, updates: Vec<(usize, crate::model::Feature)>) {
     let Some(p) = path(key) else { return };
     if p.exists() { return; }
     let (body, names) = (body.clone(), names.map(|n| n.to_vec()));
     let h = std::thread::spawn(move || {
         let Ok(bytes) = solidcraft_kernel::encode_native_body(&body) else { return };
         // The volume already measured goes with it: the same solid always reports the same number.
-        let nj = serde_json::to_vec(&Meta { names, volume: crate::mass::known(&body) }).unwrap_or_default();
+        let nj = serde_json::to_vec(&Meta { names, volume: crate::mass::known(&body), updates }).unwrap_or_default();
         let mut data = (nj.len() as u32).to_le_bytes().to_vec();
         data.extend_from_slice(&nj);
         data.extend_from_slice(&bytes);
@@ -114,4 +114,90 @@ fn prune(d: &std::path::Path) {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Meta { names: Option<Vec<String>>, volume: Option<f64> }
+struct Meta { names: Option<Vec<String>>, volume: Option<f64>, #[serde(default)] updates: Vec<(usize, crate::model::Feature)> }
+
+/// A step that failed: its error, kept like a result (the same inputs fail the same way).
+pub fn load_fail(key: u128) -> Option<String> {
+    let p = path(key)?.with_extension("step-fail");
+    let raw = std::fs::read(&p).ok()?;
+    if raw.len() < 24 || &raw[..8] != MAGIC || raw[8..24] != key.to_le_bytes() { let _ = std::fs::remove_file(&p); return None; }
+    String::from_utf8(raw[24..].to_vec()).ok()
+}
+
+pub fn store_fail(key: u128, error: &str) {
+    let Some(p) = path(key).map(|p| p.with_extension("step-fail")) else { return };
+    let Some(d) = p.parent() else { return };
+    if std::fs::create_dir_all(d).is_err() { return; }
+    let mut out = MAGIC.to_vec();
+    out.extend_from_slice(&key.to_le_bytes());
+    out.extend_from_slice(error.as_bytes());
+    let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, &p).is_err() { let _ = std::fs::remove_file(&tmp); }
+}
+
+/// What the window shows of a solid (its mesh, edge lines, face points) and its volume: the same
+/// for the same solid, so kept with its step and never worked out twice.
+#[derive(Default)]
+pub struct View {
+    pub pos: Vec<[f32; 3]>,
+    pub tris: Vec<[u32; 3]>,
+    pub tri_face: Vec<u32>,
+    pub edges: Vec<Vec<[f32; 3]>>,
+    pub edge_mids: Vec<[f64; 3]>,
+    pub face_pts: Vec<[f64; 3]>,
+    pub volume: f64,
+}
+const VIEW_MAGIC: &[u8; 8] = b"CUBAVEW1";
+
+pub fn load_view(key: u128) -> Option<View> {
+    let p = path(key)?.with_extension("step-view");
+    let raw = std::fs::read(&p).ok()?;
+    let v = (|| {
+        if raw.len() < 24 || &raw[..8] != VIEW_MAGIC || raw[8..24] != key.to_le_bytes() { return None; }
+        let d = miniz_oxide::inflate::decompress_to_vec(&raw[24..]).ok()?;
+        let mut r = Reader { d: &d, at: 0 };
+        let mut v = View::default();
+        let n = r.u32()? as usize; v.pos = (0..n).map(|_| Some([r.f32()?, r.f32()?, r.f32()?])).collect::<Option<_>>()?;
+        let n = r.u32()? as usize; v.tris = (0..n).map(|_| Some([r.u32()?, r.u32()?, r.u32()?])).collect::<Option<_>>()?;
+        let n = r.u32()? as usize; v.tri_face = (0..n).map(|_| r.u32()).collect::<Option<_>>()?;
+        let n = r.u32()? as usize; v.edges = (0..n).map(|_| { let m = r.u32()? as usize; (0..m).map(|_| Some([r.f32()?, r.f32()?, r.f32()?])).collect::<Option<Vec<_>>>() }).collect::<Option<_>>()?;
+        let n = r.u32()? as usize; v.edge_mids = (0..n).map(|_| Some([r.f64()?, r.f64()?, r.f64()?])).collect::<Option<_>>()?;
+        let n = r.u32()? as usize; v.face_pts = (0..n).map(|_| Some([r.f64()?, r.f64()?, r.f64()?])).collect::<Option<_>>()?;
+        v.volume = r.f64()?;
+        (r.at == d.len() && v.tris.iter().flatten().all(|&i| (i as usize) < v.pos.len())).then_some(v)
+    })();
+    if v.is_none() { let _ = std::fs::remove_file(&p); }
+    v
+}
+
+pub fn store_view(key: u128, v: &View) {
+    let Some(p) = path(key).map(|p| p.with_extension("step-view")) else { return };
+    if p.exists() { return; }
+    let mut d = Vec::with_capacity(v.pos.len() * 12 + v.tris.len() * 16 + 64);
+    let u = |d: &mut Vec<u8>, x: u32| d.extend_from_slice(&x.to_le_bytes());
+    u(&mut d, v.pos.len() as u32); for q in &v.pos { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
+    u(&mut d, v.tris.len() as u32); for t in &v.tris { for x in t { u(&mut d, *x); } }
+    u(&mut d, v.tri_face.len() as u32); for x in &v.tri_face { u(&mut d, *x); }
+    u(&mut d, v.edges.len() as u32); for e in &v.edges { u(&mut d, e.len() as u32); for q in e { for x in q { d.extend_from_slice(&x.to_le_bytes()); } } }
+    u(&mut d, v.edge_mids.len() as u32); for q in &v.edge_mids { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
+    u(&mut d, v.face_pts.len() as u32); for q in &v.face_pts { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
+    d.extend_from_slice(&v.volume.to_le_bytes());
+    let h = std::thread::spawn(move || {
+        let mut out = VIEW_MAGIC.to_vec();
+        out.extend_from_slice(&key.to_le_bytes());
+        out.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&d, 1));
+        let Some(dir) = p.parent() else { return };
+        if std::fs::create_dir_all(dir).is_err() { return; }
+        let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+        if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, &p).is_err() { let _ = std::fs::remove_file(&tmp); }
+    });
+    if let Ok(mut q) = PENDING.lock() { q.retain(|h| !h.is_finished()); q.push(h); }
+}
+
+struct Reader<'a> { d: &'a [u8], at: usize }
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> { let b = self.d.get(self.at..self.at + N)?.try_into().ok()?; self.at += N; Some(b) }
+    fn u32(&mut self) -> Option<u32> { self.take::<4>().map(u32::from_le_bytes) }
+    fn f32(&mut self) -> Option<f32> { self.take::<4>().map(f32::from_le_bytes).filter(|x| x.is_finite()) }
+    fn f64(&mut self) -> Option<f64> { self.take::<8>().map(f64::from_le_bytes).filter(|x| x.is_finite()) }
+}
