@@ -80,7 +80,9 @@ pub enum Feature {
     Shell { thickness: f64, #[serde(default)] open: Vec<[f64; 3]>, #[serde(default, skip_serializing_if = "Vec::is_empty")] names: Vec<String> },
     /// `features`: the earlier steps to repeat (each copy applied with that step's own Join/Cut);
     /// empty = copy the whole part so far (files from 1.0).
-    Pattern { count: u32, step: [f64; 3], #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
+    /// `count2`/`step2`: a second direction, for a grid (count × count2 copies in all).
+    Pattern { count: u32, step: [f64; 3], #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize>,
+        #[serde(default = "one_u", skip_serializing_if = "is_one")] count2: u32, #[serde(default, skip_serializing_if = "zero3")] step2: [f64; 3] },
     CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
     Mirror { plane: PlaneSel, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
@@ -125,11 +127,10 @@ fn ninety() -> f64 { 90.0 }
 /// ISO metric coarse thread: (name, tap drill mm).
 pub const THREADS: [(&str, f64); 12] = [("M2", 1.6), ("M2.5", 2.05), ("M3", 2.5), ("M4", 3.3), ("M5", 4.2), ("M6", 5.0), ("M8", 6.8), ("M10", 8.5), ("M12", 10.2), ("M16", 14.0), ("M20", 17.5), ("M24", 21.0)];
 
-/// ISO metric coarse pitches for THREADS.
-pub const PITCH: [f64; 12] = [0.4, 0.45, 0.5, 0.7, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
-const NOMINAL: [f64; 12] = [2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0];
 
 fn full() -> f64 { 360.0 }
+fn one_u() -> u32 { 1 }
+fn is_one(n: &u32) -> bool { *n == 1 }
 fn one() -> f64 { 1.0 }
 fn is_false(b: &bool) -> bool { !*b }
 fn is_zero(x: &f64) -> bool { *x == 0.0 }
@@ -566,7 +567,7 @@ fn hole_tool(f: &Feature) -> Result<Body, String> {
         Some(d) => { let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(); if l < 1e-12 { return Err("hole dir is zero".into()); } Vec3::new(d[0] / l, d[1] / l, d[2] / l) }
         None => axis_v(*axis),
     };
-    let d = if thread.is_empty() { *diameter } else { THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)).map(|t| t.1).ok_or(format!("unknown thread {thread} (M2..M24)"))? };
+    let d = if thread.is_empty() { *diameter } else { tap_drill(thread)? };
     let along = |t: f64| Vec3::new(at[0] - a.x * t, at[1] - a.y * t, at[2] - a.z * t);
     let mut cutters = vec![solidcraft_kernel::cylinder(along(*depth), a, d / 2.0, *depth + 1e-3).map_err(ke)?];
     match kind {
@@ -648,38 +649,51 @@ fn across(a: Vec3) -> Vec3 {
     Vec3::new(c.x / l, c.y / l, c.z / l)
 }
 
-/// The helical groove of an ISO thread, ready to cut.
+/// The thread a Thread feature names, as the thread catalogue spells it: a standard designation
+/// of any series ("M10", "M8x1", "1/4-20 UNC", "G 1/2", "Tr20x4", "M16xPh3P1.5"), or a custom
+/// 60° V from `diameter` and `pitch`.
+fn thread_designation(thread: &str, diameter: f64, pitch: f64) -> Result<String, String> {
+    if !thread.trim().is_empty() { return Ok(thread.trim().to_string()); }
+    if !(diameter > 0.0 && pitch > 0.0) { return Err("give a thread (M10, 1/4-20 UNC, G 1/2, Tr20x4…) or a diameter and pitch".into()); }
+    if pitch > diameter / 4.0 { return Err(format!("pitch {pitch} mm is too coarse for {diameter} mm")); }
+    Ok(format!("Custom {diameter}x{pitch}x60"))
+}
+
+/// The tap drill for a tapped hole of any catalogue thread, mm.
+pub fn tap_drill(thread: &str) -> Result<f64, String> {
+    if let Some(t) = THREADS.iter().find(|t| t.0.eq_ignore_ascii_case(thread)) { return Ok(t.1); }
+    solidcraft_kernel::threads::default_tap_drill(thread).map_err(|e| format!("thread {thread}: {e:?}"))
+}
+
+/// The helical groove of a modelled thread, ready to cut: the catalogue's groove for the
+/// thread's series and side, swept along the screw once per start.
 fn thread_tool(f: &Feature) -> Result<Body, String> {
+    use solidcraft_kernel::threads as th;
     let Feature::Thread { at, dir, thread, diameter, pitch, length, internal } = f else { return Err("not a thread".into()) };
-    let (d, p) = if thread.is_empty() { (*diameter, *pitch) } else {
-        let k = THREADS.iter().position(|t| t.0.eq_ignore_ascii_case(thread)).ok_or(format!("unknown thread {thread} (M2..M24)"))?;
-        (NOMINAL[k], PITCH[k])
-    };
-    if !(d > 0.0 && p > 0.0) { return Err("give a thread (M2..M24) or a diameter and pitch".into()); }
-    if p > d / 4.0 { return Err(format!("pitch {p} mm is too coarse for {d} mm")); }
+    let des = thread_designation(thread, *diameter, *pitch)?;
+    let cat = th::find(&des).map_err(|e| format!("thread {des}: {e:?}"))?;
+    if cat.left_hand { return Err("left-hand threads are not supported yet".into()); }
+    let side = if *internal { th::ThreadSide::Internal } else { th::ThreadSide::External };
+    let g = th::modelled_groove(&des, side, None).map_err(|e| format!("thread {des}: {e:?}"))?;
+    if g.taper.is_some() { return Err(format!("{des} is a taper thread: not supported yet (parallel threads only)")); }
     if *length <= 0.0 { return Err("thread length must be more than 0".into()); }
+    let p = cat.dimensions_mm.pitch;
+    let starts = cat.starts.max(1);
+    let lead = p * starts as f64;
+    let (pts, _) = th::groove_section(&g, g.crest_r);
+    if pts.len() < 3 { return Err(format!("thread {des}: no groove section")); }
     let a = unit3(*dir, "thread")?;
     let x = across(a);
-    let t30 = (30f64).to_radians().tan();
-    let (r, e) = (d / 2.0, 0.15 * p);
-    // Groove cross-section in the plane through the axis (X = radius, Y = along the axis).
-    // External: 7P/8 wide at the major diameter, P/4 flat root 5H/8 deep. Internal: P/8 root at the
-    // major diameter, 3P/4 wide where it opens into the hole at the minor diameter.
-    let (x_in, x_out, hw_in, hw_out) = if *internal {
-        let x_in = r - 0.5413 * p - e;
-        (x_in, r, 0.0625 * p + (r - x_in) * t30, 0.0625 * p)
-    } else {
-        let x_in = r - 0.5413 * p;
-        (x_in, r + e, 0.125 * p, 0.125 * p + (r + e - x_in) * t30)
-    };
-    if x_in <= 0.0 { return Err("thread too deep for its diameter".into()); }
-    let v = |u: f64, w: f64| Vec2::new(u, w);
-    let profile = Region2 { outer: Loop2::polygon(&[v(x_in, -hw_in), v(x_out, -hw_out), v(x_out, hw_out), v(x_in, hw_in)]), holes: vec![] };
-    // Start one pitch before the face so the groove runs out cleanly; end exactly at `length`.
-    let o = Vec3::new(at[0] - a.x * p, at[1] - a.y * p, at[2] - a.z * p);
-    let pl = plane_xy(o, x, a);
-    let turns = (length + p) / p;
-    solidcraft_kernel::sweep_helix(&pl, &profile, o, a, p, turns).map_err(|e| format!("thread: {}", ke(e)))
+    let profile = Region2 { outer: Loop2::polygon(&pts.iter().map(|q| Vec2::new(q[0], q[1])).collect::<Vec<_>>()), holes: vec![] };
+    // Start a lead before the face so the groove runs out cleanly; end at `length`.
+    let turns = (length + lead) / lead;
+    let mut grooves = Vec::new();
+    for k in 0..starts {
+        let back = lead - p * k as f64;
+        let o = Vec3::new(at[0] - a.x * back, at[1] - a.y * back, at[2] - a.z * back);
+        grooves.push(solidcraft_kernel::sweep_helix(&plane_xy(o, x, a), &profile, o, a, lead, turns).map_err(|e| format!("thread: {}", ke(e)))?);
+    }
+    join_all(grooves)
 }
 
 /// A plastic screw boss with its hole, draft and gussets: (post and gussets to join, hole to cut).
@@ -763,7 +777,9 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         Some(b) if b.is_mesh() && !matches!(items[i].f, Feature::Sketch { .. } | Feature::Move { .. }) => Some(crate::meshio::solidify(&b).ok_or(MESH_ONLY)?),
         b => b,
     };
+    let t0 = std::time::Instant::now();
     let out = apply_feature(items, i, body)?;
+    if prof() { eprintln!("[prof]   build #{i:<3} {:<16} {:>8.1} ms", items[i].f.name(), t0.elapsed().as_secs_f64() * 1e3); }
     // Edits that rebuild faces in place can come back as a shell that is no longer a solid
     // (where faces only touch along a line, say): refuse it rather than show a broken part.
     if matches!(items[i].f, Feature::Fillet { .. } | Feature::Chamfer { .. } | Feature::VariableFillet { .. } | Feature::SurfaceLoft { .. } | Feature::Shell { .. } | Feature::PushPull { .. } | Feature::Draft { .. } | Feature::DeleteFace { .. }) {
@@ -898,10 +914,13 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let o: Vec<Vec3> = open.iter().map(|p| v3(*p)).collect();
             Some(solidcraft_kernel::shell(need(&body)?, &o, *thickness).map_err(ke)?)
         }
-        Feature::Pattern { count, step, features } => {
+        Feature::Pattern { count, step, features, count2, step2 } => {
             if !(1..=100).contains(count) { return Err(format!("pattern count {count} must be 1..100")); }
-            let copies = |b: &Body| (1..*count).map(|k| {
-                let t = Vec3::new(step[0] * k as f64, step[1] * k as f64, step[2] * k as f64);
+            if !(1..=100).contains(count2) { return Err(format!("pattern count2 {count2} must be 1..100")); }
+            let (n1, n2) = (*count, *count2);
+            let copies = |b: &Body| (1..n1 * n2).map(|q| {
+                let (k, j) = ((q % n1) as f64, (q / n1) as f64);
+                let t = Vec3::new(step[0] * k + step2[0] * j, step[1] * k + step2[1] * j, step[2] * k + step2[2] * j);
                 solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)
             }).collect::<Result<Vec<_>, _>>();
             repeat(items, i, features, body, &copies)?
@@ -913,7 +932,15 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
             repeat(items, i, features, body, &copies)?
         }
-        Feature::Thread { .. } => combine(body, thread_tool(&items[i].f)?, Op::Cut)?,
+        Feature::Thread { .. } => {
+            let before = need(&body)?.volume_at(1e-3);
+            let out = combine(body, thread_tool(&items[i].f)?, Op::Cut)?;
+            // A groove that cuts nothing is a thread in the wrong place or the wrong size: say so.
+            if let (Some(v0), Some(v1)) = (before, out.as_ref().and_then(|b| b.volume_at(1e-3))) {
+                if (v0 - v1).abs() < 1e-6 * v0.max(1.0) { return Err("the thread's groove misses the part: check its start point, direction and size (an external thread needs a shaft of its major diameter, an internal one a hole of its tap size)".into()); }
+            }
+            out
+        }
         Feature::Dome { face, height, spherical, .. } => {
             let b = need(&body)?;
             let fi = b.face_at(v3(*face), 0.5).ok_or("no face at the dome point")?;
@@ -1569,10 +1596,13 @@ impl Doc {
             lap("start", &mut t);
             // Volume, mesh, edges and faces are independent queries on the same solid: run them side by side.
             let (vol, mesh, edges, faces) = std::thread::scope(|s| {
-                let vol = s.spawn(|| b.volume_at(0.01).unwrap_or(0.0));
-                let edges = s.spawn(|| b.edges(0.05).ok());
-                let faces = s.spawn(|| b.faces(0.05).ok());
+                let timed = &|what: &'static str, t: std::time::Instant| if prof() { eprintln!("[prof] derive   {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); };
+                let vol = s.spawn(move || { let t = std::time::Instant::now(); let v = b.volume_at(0.01).unwrap_or(0.0); timed("volume", t); v });
+                let edges = s.spawn(move || { let t = std::time::Instant::now(); let v = b.edges(0.05).ok(); timed("edges", t); v });
+                let faces = s.spawn(move || { let t = std::time::Instant::now(); let v = b.faces(0.05).ok(); timed("faces", t); v });
+                let tm = std::time::Instant::now();
                 let mesh = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }).ok();
+                timed("mesh", tm);
                 (vol.join().unwrap_or(0.0), mesh, edges.join().ok().flatten(), faces.join().ok().flatten())
             });
             if let Some(m) = mesh {

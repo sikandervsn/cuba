@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [60, 60, 2], "op": "Join"}}, {"cmd": "add", "feature": {"type": "Boss", "at": [30, 30, 22], "axis": "Z", "height": 20, "outer_d": 8, "hole_d": 2.5, "draft_deg": 1, "ribs": 4}}, {"cmd": "info"}]

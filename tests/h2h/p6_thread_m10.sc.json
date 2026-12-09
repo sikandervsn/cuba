@@ -1,0 +1,1 @@
+{"commands": [{"command": "solid.cylinder", "params": {"radius": 5, "height": 30}}, {"command": "solid.thread", "params": {"face": [5, 0, 15], "modeled": true, "designation": "M10", "from": [5, 0, 30], "length": 20}}]}

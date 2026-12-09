@@ -1,0 +1,79 @@
+part                      cuba_ms      sc_ms    ratio
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p1_plate_400_holes           8509      28807         
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p2_fillet_mixed               238        246         
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p3_spring                    1292        753         
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p4_enclosure                 4216       3447         
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p5_loft_shell                5125       1853         
+[eval]:1
+console.log((/d/Cuba/related/solidcraft-0.59.0/app/solidcraft-0.59.0-windows-x64-portable/solidcraft-cli.exe//d/Cuba/cuba-pro/studio/target/release/cuba.exe).toFixed(2)+'x')
+             ^
+Expected ',', got 'numeric literal'
+
+SyntaxError: Invalid regular expression flags
+    at makeContextifyScript (node:internal/vm:194:14)
+    at compileScript (node:internal/process/execution:388:10)
+    at evalTypeScript (node:internal/process/execution:260:22)
+    at node:internal/main/eval_string:71:3
+
+Node.js v24.18.0
+p6_thread_m10                3665       1779         

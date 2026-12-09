@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Cylinder", "base": [0, 0, 0], "axis": "Z", "radius": 20, "height": 10, "op": "Join"}}, {"cmd": "add", "feature": {"type": "Dome", "face": [0, 0, 10], "height": 8}}, {"cmd": "info"}]

@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Sketch", "plane": "XZ", "offset": 0, "constraints": [], "shapes": [{"shape": "Circle", "cx": 10, "cy": 0, "r": 1}]}}, {"cmd": "add", "feature": {"type": "Coil", "sketch": 0, "origin": [0, 0, 0], "axis": "Z", "pitch": 5, "turns": 10, "op": "Join"}}, {"cmd": "info"}]

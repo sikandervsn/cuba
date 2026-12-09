@@ -448,7 +448,10 @@ fn thread_ui(ui: &mut egui::Ui, t: &mut String) -> bool {
     egui::ComboBox::from_id_salt(ui.next_auto_id()).selected_text(if t.is_empty() { "Plain hole".to_string() } else { format!("Tapped {t}") }).show_ui(ui, |ui| {
         ui.selectable_value(t, String::new(), "Plain hole");
         for (n, d) in crate::model::THREADS { ui.selectable_value(t, n.to_string(), format!("{n} (drill {d})")); }
+        for n in ["M8x1", "M10x1.25", "#10-32 UNF", "1/4-20 UNC", "5/16-18 UNC", "3/8-16 UNC", "1/2-13 UNC", "G 1/8", "G 1/4", "G 1/2", "Tr12x3", "Tr20x4"] { ui.selectable_value(t, n.to_string(), n); }
     });
+    ui.add(egui::TextEdit::singleline(t).hint_text("or type any thread: 1/4-20 UNC, G 3/4, Tr20x4").desired_width(150.0))
+        .on_hover_text("Any thread the catalogue knows: ISO metric (M8, M8x1), UNC/UNF, BSP (G), trapezoidal (Tr), ACME, Whitworth, multi-start (M16xPh3P1.5)");
     *t != before
 }
 
@@ -620,7 +623,12 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::DeleteFace { faces, .. } => { ui.label(format!("{} faces removed", faces.len())); false }
         Feature::Split { plane, offset, flip } => plane_ui(ui, plane) | num(ui, "Offset", offset) | ui.checkbox(flip, "Keep the other side").changed(),
         Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
-        Feature::Pattern { count, step, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | vec3(ui, "Step", step); *count = k.clamp(1.0, 100.0) as u32; c }
+        Feature::Pattern { count, step, features, count2, step2 } => {
+            let (mut k, mut k2) = (*count as f64, *count2 as f64);
+            let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | vec3(ui, "Step", step) | num(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
+            *count = k.clamp(1.0, 100.0) as u32; *count2 = k2.clamp(1.0, 100.0) as u32;
+            c
+        }
         Feature::CircularPattern { count, axis, angle_deg, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
         Feature::Mirror { plane, features } => repeat_ui(ui, features) | plane_ui(ui, plane),
     }
@@ -1479,7 +1487,7 @@ impl App {
         });
         group(ui, "PATTERN", |ui| {
             let features = crate::model::last_repeatable(&self.doc.items);
-            if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone() }); }
+            if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone(), count2: 1, step2: [0.0; 3] }); }
             if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone() }); }
             if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") { self.add(Feature::Mirror { plane: PlaneSel::YZ, features }); }
             if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0, 0.0, 45.0] }); }

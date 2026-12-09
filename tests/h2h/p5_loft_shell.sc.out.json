@@ -1,0 +1,185 @@
+{
+  "results": [
+    {
+      "attachment": "fixed",
+      "created": {
+        "constraints": [],
+        "curves": [],
+        "dimensions": [],
+        "points": []
+      },
+      "name": "S1",
+      "projected": null,
+      "sketch": 1,
+      "sketching_view": 1
+    },
+    {
+      "constraints": [
+        "k1",
+        "k2",
+        "k3",
+        "k4"
+      ],
+      "corners": {
+        "bottom_left": "p1",
+        "bottom_right": "p2",
+        "top_left": "p4",
+        "top_right": "p3"
+      },
+      "created": {
+        "constraints": [
+          "k1",
+          "k2",
+          "k3",
+          "k4"
+        ],
+        "curves": [
+          "l1",
+          "l2",
+          "l3",
+          "l4"
+        ],
+        "dimensions": [],
+        "points": [
+          "p1",
+          "p2",
+          "p3",
+          "p4"
+        ]
+      },
+      "curves": [
+        "l1",
+        "l2",
+        "l3",
+        "l4"
+      ],
+      "sides": {
+        "bottom": "l1",
+        "left": "l4",
+        "right": "l2",
+        "top": "l3"
+      },
+      "sketch": {
+        "dof": 4,
+        "solved": true
+      }
+    },
+    {
+      "profiles": 1,
+      "sketch": 1
+    },
+    {
+      "attachment": "fixed",
+      "created": {
+        "constraints": [],
+        "curves": [],
+        "dimensions": [],
+        "points": []
+      },
+      "frame": "world",
+      "name": "S2",
+      "projected": null,
+      "sketch": 2,
+      "sketching_view": 1
+    },
+    {
+      "constraints": [
+        "k1"
+      ],
+      "created": {
+        "constraints": [
+          "k1"
+        ],
+        "curves": [
+          "c1"
+        ],
+        "dimensions": [],
+        "points": [
+          "c1.center"
+        ]
+      },
+      "curves": [
+        "c1"
+      ],
+      "sketch": {
+        "dof": 1,
+        "solved": true
+      }
+    },
+    {
+      "profiles": 1,
+      "sketch": 2
+    },
+    {
+      "bodies": [
+        "Body1"
+      ],
+      "changed_bodies": [],
+      "created_bodies": [
+        "Body1"
+      ],
+      "feature": 3,
+      "ms": 12.1998,
+      "name": "Loft1",
+      "removed_bodies": [],
+      "warning": null
+    },
+    {
+      "bodies": [
+        "Body1"
+      ],
+      "changed_bodies": [
+        "Body1"
+      ],
+      "created_bodies": [],
+      "feature": 4,
+      "ms": 1666.2276,
+      "name": "Shell1",
+      "removed_bodies": [],
+      "warning": null
+    }
+  ],
+  "timings": [
+    {
+      "command": "sketch.create",
+      "index": 0,
+      "ms": 2.062
+    },
+    {
+      "command": "sketch.rectangle.two_point",
+      "index": 1,
+      "ms": 0.866
+    },
+    {
+      "command": "sketch.finish",
+      "index": 2,
+      "ms": 0.047
+    },
+    {
+      "command": "sketch.create",
+      "index": 3,
+      "ms": 0.13
+    },
+    {
+      "command": "sketch.circle.center",
+      "index": 4,
+      "ms": 0.377
+    },
+    {
+      "command": "sketch.finish",
+      "index": 5,
+      "ms": 0.01
+    },
+    {
+      "command": "solid.loft",
+      "index": 6,
+      "ms": 23.709
+    },
+    {
+      "command": "solid.shell",
+      "index": 7,
+      "ms": 1667.715
+    }
+  ],
+  "total_ms": 1694.96
+}

@@ -1,0 +1,1 @@
+[{"cmd": "add", "feature": {"type": "Cylinder", "base": [0, 0, 0], "axis": "Z", "radius": 3.175, "height": 20, "op": "Join"}}, {"cmd": "add", "feature": {"type": "Thread", "at": [0, 0, 20], "dir": [0, 0, -1], "thread": "1/4-20 UNC", "length": 12}}, {"cmd": "info"}]

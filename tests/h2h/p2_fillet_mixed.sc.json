@@ -1,0 +1,1 @@
+{"commands": [{"command": "solid.box", "params": {"length": 60, "width": 40, "height": 20, "corner": [0, 0, 0]}}, {"command": "solid.cylinder", "params": {"radius": 10, "height": 15, "base": [30, 20, 20], "operation": "join"}}, {"command": "solid.fillet", "params": {"edges": [[30, 0, 20], [30, 40, 20], [0, 20, 20], [60, 20, 20], [40, 20, 35], [40, 20, 20]], "radius": 2}}]}
