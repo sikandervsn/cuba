@@ -8,38 +8,71 @@ Cuba Pro is the release build of branch `pro`, now on the same engine version as
 
 | | Cuba Pro | SolidCraft 0.59 | Cuba |
 |---|---|---|---|
-| Download | 54.5 MB exe | 174 MB zip / 132 MB installer | **3.2× smaller** |
-| On disk | **54.5 MB**, one file | **495 MB** (517 MB main exe) | **9× smaller** |
+| Download | 54.7 MB exe | 174 MB zip / 132 MB installer | **3.2× smaller** |
+| On disk | **54.7 MB**, one file | **495 MB** (517 MB main exe) | **9× smaller** |
 | Memory with the window open | **77–132 MB** (1 process) | **362–474 MB** (2 processes) | **about 4–5× less** |
 | Window open, first launch | **0.56 s** | 1.17 s | **2× faster** |
 | Window open, next launches | **0.27–0.29 s** | 0.53–0.55 s | **2× faster** |
 
-## Modelling speed (best of 3 runs, repeated twice, whole command-line run including start-up)
+## Modelling speed (whole command-line run including start-up, release builds, `tests/h2h/bench_final.sh`)
 
-| Part | Cuba | SolidCraft | Winner | Same result? |
+Cuba keeps every finished step on disk, keyed by a fingerprint of all the steps up to it, together
+with what the window shows of it (mesh, edges, volume). So the first time a part is built and every
+time after are two different numbers. SolidCraft's command line keeps nothing between runs, so it
+has one number (best of 3). Two full passes gave the same picture; the second is below.
+
+| Part | Cuba, first build | Cuba, opened again | SolidCraft | Same result? |
 |---|---|---|---|---|
-| Plate with 400 holes | **7.8 s** | 29.1–29.5 s | **Cuba, 3.7× faster** | yes, 143 451.332 mm³ in both |
-| Box + boss, 6 fillets | 0.24–0.27 s | **0.19–0.21 s** | SolidCraft (0.05 s) | yes, 52 548.594 mm³ |
-| Spring, 10 turns | 1.35 s | **0.90 s** | SolidCraft 1.5× | yes, 1 973.921 mm³ |
-| Product enclosure (fillet, shell, 4 screw bosses with gussets, 60-hole vent grid) | 3.5 s | **3.3 s** | about even (SolidCraft 6%) | 0.5% apart (each app shapes its gussets its own way) |
-| Loft rectangle → circle, shelled | 3.4 s | **1.8 s** | SolidCraft 1.9× | yes, 14 481.992 mm³ |
-| Modelled M10 thread | 2.9 s | **1.8 s** | SolidCraft 1.6× | yes, 2 088.229 mm³ in both |
+| Plate with 400 holes | **5.4 s** | **0.18 s** | 30.0 s | yes, 143 451.332 mm³ in both |
+| Box + boss, 6 fillets | 0.29 s | **0.11 s** | 0.24 s | yes, 52 548.594 mm³ |
+| Spring, 10 turns | **0.36 s** | **0.12 s** | 0.95 s | yes, 1 973.921 mm³ |
+| Product enclosure (fillet, shell, 4 screw bosses with gussets, 60-hole vent grid) | **3.2 s** | **0.11 s** | 3.4 s | 0.5% apart (each app shapes its gussets its own way) |
+| Loft rectangle → circle, shelled | 3.8 s | **0.12 s** | **2.0 s** | yes, 14 481.992 mm³ |
+| Modelled M10 thread | 3.1 s | **0.12 s** | **1.9 s** | yes, 2 088.229 mm³ in both |
 
-Moving Cuba to SolidCraft 0.59's engine (this round) made the shelled loft 5.1 → 3.4 s, the thread
-3.7 → 2.9 s and the enclosure 4.2 → 3.5 s, with every test part and all 13 examples giving the same
-volumes as before.
+- **First build:** Cuba is faster on 3 of 6 (plate 5.6×, spring 2.6×, enclosure 6%), SolidCraft on 3
+  (fillets by 0.05 s, shelled loft 1.9×, thread 1.6×).
+- **Opened again** (the next day, after a restart, on another run of a script): Cuba **0.11–0.18 s on
+  every part**, 2× to 166× faster than SolidCraft building it again. The output is byte-for-byte the
+  same as the first build (checked on all 63 stress parts, the 13 examples and these 6).
+- **Editing the last step:** only that step is rebuilt. Changing the enclosure's vent grid from 10×6
+  to 10×5 holes took **0.76 s** instead of 3.2 s. Changing a step that is itself the slow one (the
+  shell's thickness) saves nothing: 3.9 s either way.
+- In the window, edits now build on a background thread: the part stays on screen and can be turned
+  while the new one is built.
 
-Where the rest of the time goes (profiled in both):
-- **Shell:** the engine's shell call takes 3.1 s in Cuba and 2.0 s in SolidCraft, same engine version; not yet explained.
-- **Spring:** exact volume takes about 0.9 s in Cuba; SolidCraft spends similar time on its validation step, so its total work is close, and Cuba's extra time is building display data (mesh, edge lines) that a script run doesn't show.
-- **Thread:** the helical sweep and cut.
+Fair-play notes: SolidCraft's own window may also keep steps in memory while a design is open; the
+comparison above is its command line, run fresh each time, as it ships. Cuba's step cache is in
+`%LOCALAPPDATA%\Cuba\steps`, at most 1 GB (oldest dropped first); all six parts take 3.2 MB.
+
+### What changed since the first comparison
+| Part | Before (same engine) | Now | How |
+|---|---|---|---|
+| Plate with 400 holes | 7.8 s | 5.4 s | holes cut as one tool, built on all cores |
+| Spring | 1.35 s | 0.36 s | Cuba's own exact volume (below) |
+| Enclosure | 3.5 s | 3.2 s | own volume |
+| Any part opened again | full rebuild | 0.11–0.18 s | step cache with the window's data |
+| A step that fails | fails again, slowly (up to 29 s) | 0.19 s, same message | failures remembered too |
+
+### Exact volume, worked out by Cuba itself
+Cuba now measures a solid from the exact description of its faces (planes, cylinders, cones, spheres,
+tori and NURBS, trimmed by their edges) with adaptive Gauss–Kronrod rules, instead of asking the
+engine's general-purpose mass-properties routine.
+
+| Part | Cuba's own | Engine routine | Agreement |
+|---|---|---|---|
+| Plate with 400 holes | 80–121 ms | 2.6–3.1 s | 2.6e-15 relative |
+| Spring | 61–75 ms | 0.8–1.0 s | 2e-16 relative |
+| Enclosure | 29 ms | 475 ms | 5e-9 relative |
+
+On test solids with a hand-worked exact volume (filleted box, shelled filleted box, frustums), both
+match to 12 or more digits. Faces it can't handle go back to the engine routine.
 
 ## Where Cuba lags (the gap map)
 
 ### A. Speed
-1. **Done:** engine updated to SolidCraft 0.59's (shell, thread, enclosure all faster).
-2. Shell still 1.7× slower than SolidCraft with the same engine: find what SolidCraft's evaluation does differently.
-3. Script runs (`cuba run`) build display data no one sees: skip the face list (and edge lines unless a drawing is exported).
+1. **Done:** engine updated to SolidCraft 0.59's; own exact volume; step cache; background builds.
+2. A first build of a shell or a sweep is still 1.6–1.9× slower than SolidCraft with the same engine.
 
 ### B. Features SolidCraft has and Cuba doesn't (about 1,000 commands vs Cuba's 32 feature types)
 | Area | SolidCraft | Cuba Pro today | Priority |
@@ -66,7 +99,14 @@ Where the rest of the time goes (profiled in both):
 - Cuba's run now prints per-step build times and the four parts of its after-build step (`CUBA_PROFILE=1`), like SolidCraft's `--timings`.
 
 ## Where Cuba wins (for the post)
-- **9× smaller** on disk (54.5 MB vs 495 MB) and **4–5× less memory** (77–132 MB vs 362–474 MB).
-- **3.7× faster** on a plate with 400 holes (7.8 s vs 29.1 s), with identical geometry.
+- **Opens any part it has built before in 0.11–0.18 s**, byte-for-byte the same result; SolidCraft
+  rebuilds from scratch each time (0.24–30 s on the same parts).
+- **5.6× faster** first build of a plate with 400 holes (5.4 s vs 30.0 s), **2.6× faster** on a spring,
+  identical geometry.
+- **9× smaller** on disk (54.7 MB vs 495 MB) and **4–5× less memory** (77–132 MB vs 362–474 MB).
 - **Opens 2× faster** (0.27 s vs 0.53 s; first launch 0.56 s vs 1.17 s).
-- Same answers: on 5 of 6 test parts the volume matches SolidCraft's to the thousandth of a mm³.
+- **Same answers:** 5 of 6 test parts match SolidCraft's volume to the thousandth of a mm³.
+- Edits never freeze the window.
+
+Where SolidCraft still wins: first builds of shells and sweeps (1.6–1.9×), and breadth: about
+1,000 commands against Cuba's 32 feature types (section B).

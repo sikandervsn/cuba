@@ -1,0 +1,2 @@
+[{"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":0,"constraints":[],"shapes":[{"shape":"Rect","x0":0,"y0":0,"x1":20,"y1":10},{"shape":"Circle","cx":10,"cy":5,"r":2}]}},
+ {"cmd":"add","feature":{"type":"Extrude","sketch":0,"distance":4,"op":"Join"}},{"cmd":"info"}]
