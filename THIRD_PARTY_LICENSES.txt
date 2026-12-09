@@ -16,6 +16,10 @@ which the Cuba License does not change. Their licence and notice texts follow.
   bytemuck 1.25.2 [Zlib OR Apache-2.0 OR MIT]
   bytemuck_derive 1.12.1 [Zlib OR Apache-2.0 OR MIT]
   byteorder-lite 0.1.0 [Unlicense OR MIT]
+  cad-geom 0.1.0 [Apache-2.0]
+  cad-mesh 0.1.0 [Apache-2.0]
+  cad-nurbs 0.1.0 [Apache-2.0]
+  cad-refusals 0.1.0 [Apache-2.0]
   cad-values 0.1.0 [Apache-2.0]
   cfg-if 1.0.5 [MIT OR Apache-2.0]
   clipboard-win 5.5.0 [BSL-1.0]
@@ -110,7 +114,7 @@ which the Cuba License does not change. Their licence and notice texts follow.
   serde 1.0.229 [MIT OR Apache-2.0]
   serde_core 1.0.229 [MIT OR Apache-2.0]
   serde_derive 1.0.229 [MIT OR Apache-2.0]
-  serde_json 1.0.154 [MIT OR Apache-2.0]
+  serde_json 1.0.157 [MIT OR Apache-2.0]
   sha2 0.10.9 [MIT OR Apache-2.0]
   simd-adler32 0.3.10 [MIT]
   skrifa 0.44.0 [MIT OR Apache-2.0]
@@ -119,20 +123,25 @@ which the Cuba License does not change. Their licence and notice texts follow.
   solidcore 1.0.1 [Apache-2.0]
   solidcore-blend 1.0.1 [Apache-2.0]
   solidcore-convert 0.1.0 [Apache-2.0]
+  solidcore-deform 1.0.1 [Apache-2.0]
+  solidcore-failure 0.1.0 [Apache-2.0]
+  solidcore-forms 1.0.1 [Apache-2.0]
   solidcore-kernel 1.0.1 [Apache-2.0]
+  solidcore-numerics 0.1.0 [Apache-2.0]
   solidcore-offset 1.0.1 [Apache-2.0]
   solidcore-ops 0.1.0 [Apache-2.0]
   solidcore-record 0.1.0 [Apache-2.0]
   solidcore-step 0.1.0 [Apache-2.0]
   solidcore-sweep 1.0.1 [Apache-2.0]
   solidcore-tess 0.1.0 [Apache-2.0]
-  solidcraft-geom 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-kernel 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-kernel-api 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-kernel-services 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-math 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-profile 0.56.0 [MIT OR Apache-2.0]
-  solidcraft-smlib 0.56.0 [MIT OR Apache-2.0]
+  solidcraft-geom 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-kernel 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-kernel-api 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-kernel-services 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-kernel-solidcore 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-math 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-profile 0.59.0 [MIT OR Apache-2.0]
+  solidcraft-smlib 0.59.0 [MIT OR Apache-2.0]
   spade 2.15.1 [MIT OR Apache-2.0]
   static_assertions 1.1.0 [MIT OR Apache-2.0]
   syn 2.0.119 [MIT OR Apache-2.0]
@@ -435,7 +444,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-LICENSE-MIT, used by: adler2 2.0.1, allocator-api2 0.2.22, glow 0.17.0, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustc-hash 2.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23
+LICENSE-MIT, used by: adler2 2.0.1, allocator-api2 0.2.22, glow 0.17.0, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustc-hash 2.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23
 ==============================================================================
 
 Permission is hereby granted, free of charge, to any
@@ -699,7 +708,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-LICENSE-APACHE, used by: allocator-api2 0.2.22, glifo 0.3.0, itoa 1.0.19, libc 0.2.191, litrs 1.1.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27
+LICENSE-APACHE, used by: allocator-api2 0.2.22, glifo 0.3.0, itoa 1.0.19, libc 0.2.191, litrs 1.1.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27
 ==============================================================================
 
 Apache License
@@ -880,7 +889,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ==============================================================================
-LICENSE-APACHE.txt, used by: arboard 3.7.0, color 0.3.3, fdeflate 0.3.7, fearless_simd 0.4.1, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 30.0.2, naga-types 30.0.2, pin-project-lite 0.2.19, raw-window-handle 0.6.2, solidcraft-geom 0.56.0, solidcraft-kernel 0.56.0, solidcraft-kernel-api 0.56.0, solidcraft-kernel-services 0.56.0, solidcraft-math 0.56.0, solidcraft-profile 0.56.0, solidcraft-smlib 0.56.0, vello_common 0.2.0, vello_cpu 0.2.0, wgpu 30.0.2, wgpu-core 30.0.2, wgpu-core-deps-windows-linux-android 30.0.2, wgpu-hal 30.0.2, wgpu-naga-bridge 30.0.2, wgpu-types 30.0.2
+LICENSE-APACHE.txt, used by: arboard 3.7.0, color 0.3.3, fdeflate 0.3.7, fearless_simd 0.4.1, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 30.0.2, naga-types 30.0.2, pin-project-lite 0.2.19, raw-window-handle 0.6.2, solidcraft-geom 0.59.0, solidcraft-kernel 0.59.0, solidcraft-kernel-api 0.59.0, solidcraft-kernel-services 0.59.0, solidcraft-kernel-solidcore 0.59.0, solidcraft-math 0.59.0, solidcraft-profile 0.59.0, solidcraft-smlib 0.59.0, vello_common 0.2.0, vello_cpu 0.2.0, wgpu 30.0.2, wgpu-core 30.0.2, wgpu-core-deps-windows-linux-android 30.0.2, wgpu-hal 30.0.2, wgpu-naga-bridge 30.0.2, wgpu-types 30.0.2
 ==============================================================================
 
 Apache License
@@ -1800,7 +1809,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 ==============================================================================
-LICENSE, used by: cad-values 0.1.0, solidcore-blend 1.0.1, solidcore-convert 0.1.0, solidcore-kernel 1.0.1, solidcore-offset 1.0.1, solidcore-ops 0.1.0, solidcore-record 0.1.0, solidcore-step 0.1.0, solidcore-sweep 1.0.1, solidcore-tess 0.1.0
+LICENSE, used by: cad-geom 0.1.0, cad-mesh 0.1.0, cad-nurbs 0.1.0, cad-refusals 0.1.0, cad-values 0.1.0, solidcore-blend 1.0.1, solidcore-convert 0.1.0, solidcore-deform 1.0.1, solidcore-failure 0.1.0, solidcore-forms 1.0.1, solidcore-kernel 1.0.1, solidcore-numerics 0.1.0, solidcore-offset 1.0.1, solidcore-ops 0.1.0, solidcore-record 0.1.0, solidcore-step 0.1.0, solidcore-sweep 1.0.1, solidcore-tess 0.1.0
 ==============================================================================
 
 Copyright (c) 2020-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
@@ -2008,7 +2017,7 @@ Copyright (c) 2020-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    limitations under the License.
 
 ==============================================================================
-NOTICE, used by: cad-values 0.1.0, solidcore-blend 1.0.1, solidcore-convert 0.1.0, solidcore-kernel 1.0.1, solidcore-offset 1.0.1, solidcore-ops 0.1.0, solidcore-record 0.1.0, solidcore-step 0.1.0, solidcore-sweep 1.0.1, solidcore-tess 0.1.0
+NOTICE, used by: cad-geom 0.1.0, cad-mesh 0.1.0, cad-nurbs 0.1.0, cad-refusals 0.1.0, cad-values 0.1.0, solidcore-blend 1.0.1, solidcore-convert 0.1.0, solidcore-deform 1.0.1, solidcore-failure 0.1.0, solidcore-forms 1.0.1, solidcore-kernel 1.0.1, solidcore-numerics 0.1.0, solidcore-offset 1.0.1, solidcore-ops 0.1.0, solidcore-record 0.1.0, solidcore-step 0.1.0, solidcore-sweep 1.0.1, solidcore-tess 0.1.0
 ==============================================================================
 
 solidcore
@@ -5951,7 +5960,7 @@ NOTICE, used by: solidcore 1.0.1
 ../../NOTICE
 
 ==============================================================================
-LICENSE-BRAND, used by: solidcraft-geom 0.56.0, solidcraft-kernel 0.56.0, solidcraft-kernel-api 0.56.0, solidcraft-kernel-services 0.56.0, solidcraft-math 0.56.0, solidcraft-profile 0.56.0, solidcraft-smlib 0.56.0
+LICENSE-BRAND, used by: solidcraft-geom 0.59.0, solidcraft-kernel 0.59.0, solidcraft-kernel-api 0.59.0, solidcraft-kernel-services 0.59.0, solidcraft-kernel-solidcore 0.59.0, solidcraft-math 0.59.0, solidcraft-profile 0.59.0, solidcraft-smlib 0.59.0
 ==============================================================================
 
 SolidCraft Brand Licence
@@ -6019,7 +6028,7 @@ LicenseRef-SolidCraft-Brand.
    claim, damages or other liability arising from the Brand Material or its use.
 
 ==============================================================================
-LICENSE-MIT, used by: solidcraft-geom 0.56.0, solidcraft-kernel 0.56.0, solidcraft-kernel-api 0.56.0, solidcraft-kernel-services 0.56.0, solidcraft-math 0.56.0, solidcraft-profile 0.56.0, solidcraft-smlib 0.56.0
+LICENSE-MIT, used by: solidcraft-geom 0.59.0, solidcraft-kernel 0.59.0, solidcraft-kernel-api 0.59.0, solidcraft-kernel-services 0.59.0, solidcraft-kernel-solidcore 0.59.0, solidcraft-math 0.59.0, solidcraft-profile 0.59.0, solidcraft-smlib 0.59.0
 ==============================================================================
 
 MIT License
@@ -6045,7 +6054,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-NOTICE, used by: solidcraft-geom 0.56.0, solidcraft-kernel 0.56.0, solidcraft-kernel-api 0.56.0, solidcraft-kernel-services 0.56.0, solidcraft-math 0.56.0, solidcraft-profile 0.56.0, solidcraft-smlib 0.56.0
+NOTICE, used by: solidcraft-geom 0.59.0, solidcraft-kernel 0.59.0, solidcraft-kernel-api 0.59.0, solidcraft-kernel-services 0.59.0, solidcraft-kernel-solidcore 0.59.0, solidcraft-math 0.59.0, solidcraft-profile 0.59.0, solidcraft-smlib 0.59.0
 ==============================================================================
 
 SolidCraft

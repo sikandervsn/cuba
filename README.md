@@ -10,7 +10,7 @@ One 26 MB installer, one command, one MCP server. Runs on integrated graphics.
 
 Simulation has moved out of Cuba into its own upcoming product, **Cuba Sim** (3D and 2D real-world physics). The prototype solver lives at the repo root (`src/`, binary `cuba-sim`).
 
-**[Download Cuba 1.0 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
+**[Download Cuba 1.2 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
 
 Fusion is an 8.5 GB download and asks for 8 GB of RAM; SolidWorks asks for 16 GB of RAM and a certified graphics card; the FreeCAD installer is 428 MB (published requirements, December 2026).
 Cuba: **26 MB installer, 50 MB installed, about 230 MB of RAM** with the six-part robot arm open, integrated graphics, no account, works offline.
