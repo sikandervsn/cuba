@@ -36,7 +36,7 @@ miniz_oxide = "0.8"
 rfd = { version = "0.17", optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
-winreg = { version = "0.55", optional = true }
+winreg = { version = "0.56", optional = true }
 
 [dependencies.eframe]
 version = "0.37"
