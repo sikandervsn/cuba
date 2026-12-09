@@ -224,6 +224,7 @@ pre { margin: 0; background: var(--deep); border: 1px solid var(--rule); border-
 /* proof */
 .proof { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
 .proof img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--rule); background: #1e2129; }
+.proof video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--rule); background: #1e2129; }
 .proof .links-row { margin-top: 22px; font-size: 15.5px; }
 .intro code { font: 400 0.88em var(--mono); color: #ffd29a; }
 .proof figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; }
@@ -412,13 +413,14 @@ footer { padding-block: 0 40px; }
         <p class="intro">The modelling tools you know from the big packages, in one small program that runs on integrated graphics.</p>
       </div>
       <dl class="caps">
-        <div><dt>Sketcher</dt><dd>Lines with tangent arcs, rectangles, circles, polygons, slots and splines. Trim, offset and round corners, on any main plane or on a part face.</dd></div>
+        <div><dt>Sketcher</dt><dd>Lines with tangent arcs, rectangles, circles, polygons, slots and splines, and construction lines as guides. Trim, offset and round corners, on a main plane, a part face or any plane you set.</dd></div>
         <div><dt>Constraints</dt><dd>Horizontal, parallel, tangent, equal, coincident and more, with lengths, radii and angles. Fully defined sketches turn green.</dd></div>
-        <div><dt>Solids</dt><dd>Extrude, revolve, sweep with twist, loft and coil, plus boxes, cylinders, spheres and tori.</dd></div>
-        <div><dt>Modify</dt><dd>Fillet, chamfer, shell, draft, push and pull faces, delete face, split, patterns and mirror.</dd></div>
-        <div><dt>Hole wizard</dt><dd>Plain or tapped M2 to M24 with the right drill size, counterbore and countersink.</dd></div>
+        <div><dt>Solids</dt><dd>Extrude with taper, through all or a thin wall, revolve, sweep with twist, loft, surface loft and coil, plus boxes, cylinders, spheres and tori.</dd></div>
+        <div><dt>Modify</dt><dd>Fillet, variable fillet, chamfer with two distances, shell, draft, push and pull faces, delete face, split, scale, mirror, and linear, grid, circular and path patterns.</dd></div>
+        <div><dt>Holes and threads</dt><dd>Holes at any angle, counterbore and countersink. Real modelled threads from the catalogue: metric, UNC, BSP and trapezoidal, inside or out, multi-start.</dd></div>
+        <div><dt>Plastic parts</dt><dd>Screw bosses with draft and gussets, ribs, and domes.</dd></div>
         <div><dt>Assemblies</dt><dd>Many parts, each with its own history and material, planar and concentric mates, an interference check and total mass.</dd></div>
-        <div><dt>History</dt><dd>Edit, suppress, delete or reorder any step, and undo everything. Edits replay only from the step you changed.</dd></div>
+        <div><dt>History</dt><dd>Edit, suppress, delete or reorder any step, and undo everything. Edits build in the background, so the window never waits, and every finished step is remembered: a design you opened before reopens in about a tenth of a second.</dd></div>
         <div><dt>Files</dt><dd>Open STL, 3MF (including Bambu and Prusa projects), STEP and IGES. Save STEP, STL, 3MF and A4 drawings with dimensions.</dd></div>
         <div><dt>Inspect</dt><dd>Measure distances and face areas, section views, and mass properties with centre of mass.</dd></div>
       </dl>
@@ -476,6 +478,26 @@ footer { padding-block: 0 40px; }
           <div><dt>79</dt><dd>JSON commands for the whole design, the same ones the window uses.</dd></div>
         </dl>
         <p class="links-row"><a href="https://github.com/sikandervsn/cuba/blob/main/studio/examples/robot_arm.json">robot_arm.json on GitHub</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="v-h">
+    <div class="proof">
+      <figure>
+        <video controls playsinline muted preload="none" poster="/assets/v16.jpg" width="1280" height="720">
+          <source src="/assets/v16.mp4" type="video/mp4">
+        </video>
+        <figcaption>Recorded in real time on an i7-12700H laptop, nothing sped up: each part appears as soon as it is built.</figcaption>
+      </figure>
+      <div>
+        <h2 id="v-h">A V16 engine in six and a half seconds.</h2>
+        <p class="intro">A 16-part engine: block, crankshaft, two heads, covers and coil packs, exhausts, twin turbos, intake, front drive and a flywheel with a 132-tooth ring gear. One script builds it from an empty file, and every part stays an editable timeline.</p>
+        <dl class="facts">
+          <div><dt>6.5 s</dt><dd>From an empty file to all 16 parts, on screen as they finish.</dd></div>
+          <div><dt>344</dt><dd>Commands, the same ones the window and AI agents use.</dd></div>
+          <div><dt>about 18 s</dt><dd>The same engine from the same script in SolidCraft 0.59, recorded the same way.</dd></div>
+        </dl>
       </div>
     </div>
   </section>
