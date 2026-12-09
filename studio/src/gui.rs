@@ -190,6 +190,8 @@ struct App {
     offset_d: f64,
     meas: Vec<[f64; 3]>,
     loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, std::time::Instant)>,
+    /// The build running on another thread, and when it started.
+    build: Option<(std::sync::mpsc::Receiver<Doc>, std::time::Instant)>,
     rib: Rib,
     path: Option<String>,
     face_op: u8,
@@ -671,12 +673,33 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
     }
 
     fn exec(&mut self, c: Command) {
+        // Edits return at once; the model is built on another thread (build_poll) while the window
+        // keeps showing the last one. Reads (exports, measures) still see it up to date.
+        self.doc.defer = c.is_modelling();
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
+        self.doc.defer = false;
+    }
+
+    /// Start a build when the model is out of date and none is running; take a finished one back.
+    fn build_poll(&mut self, ctx: &egui::Context) {
+        if let Some((rx, _)) = &self.build {
+            match rx.try_recv() {
+                Ok(b) => { self.doc.adopt(b); self.build = None; }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(_) => { self.build = None; }
+            }
+        }
+        if self.loading.is_some() || !self.doc.is_stale() { return; }
+        let mut b = self.doc.fork_build();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let c = ctx.clone();
+        std::thread::spawn(move || { b.refresh(); let _ = tx.send(b); c.request_repaint(); });
+        self.build = Some((rx, std::time::Instant::now()));
     }
 
     fn design_hash(&mut self) -> u64 {
@@ -2257,6 +2280,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.load_poll(&ui.ctx().clone());
+        self.build_poll(&ui.ctx().clone());
         self.autosave_tick(ui.ctx());
         self.recovery_dialog(ui.ctx());
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
@@ -2309,7 +2333,10 @@ impl eframe::App for App {
             if self.tab == Tab::Design { self.timeline_strip(ui); ui.separator(); }
             ui.horizontal(|ui| {
                 let [lo, hi] = self.doc.bbox;
-                ui.label(&self.doc.status);
+                match &self.build {
+                    Some((_, t)) if t.elapsed().as_millis() > 150 => { ui.spinner(); ui.label(format!("Building… {:.1} s (you can keep working)", t.elapsed().as_secs_f32())); }
+                    _ => { ui.label(&self.doc.status); }
+                }
                 ui.separator();
                 ui.label(format!("Size {:.1} × {:.1} × {:.1} mm", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
                 if !self.error.is_empty() { ui.separator(); ui.colored_label(Color32::from_rgb(240, 90, 70), &self.error); }

@@ -207,7 +207,7 @@ pub struct TriMesh {
 }
 
 /// A part other than the one being edited, built once from its features.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct PartCache {
     pub key: Option<(Vec<Item>, String)>,
     pub body: Option<Body>,
@@ -255,6 +255,9 @@ pub struct Doc {
     /// Batched booleans allowed (switched off for a replay after a failure, so results never get worse).
     no_batch: bool,
     stale: bool,
+    /// Counts the edits that made the model out of date: a build started at one count is current
+    /// only if no edit came after it.
+    gen: u64,
 }
 
 pub fn density(material: &str) -> f64 {
@@ -1056,6 +1059,15 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
     })
 }
 
+impl Command {
+    /// Changes the features or parts (and nothing else): the model can be built afterwards,
+    /// in one go, on another thread. Everything else reads the model and needs it built first.
+    pub fn is_modelling(&self) -> bool {
+        matches!(self, Command::Add { .. } | Command::Edit { .. } | Command::Delete { .. } | Command::Suppress { .. } | Command::Reorder { .. } | Command::Material { .. }
+            | Command::AddPart { .. } | Command::SelectPart { .. } | Command::SetPart { .. } | Command::CopyPart { .. } | Command::DeletePart { .. } | Command::Undo | Command::Redo | Command::New)
+    }
+}
+
 impl Doc {
     pub fn new() -> Doc { Doc { material: "steel".into(), parts: vec![first_part()], ..Default::default() } }
 
@@ -1159,6 +1171,8 @@ impl Doc {
     }
 
     pub fn run(&mut self, cmd: Command) -> Result<Value, String> {
+        // A command that reads the model never sees one out of date.
+        if !cmd.is_modelling() && !matches!(cmd, Command::Save { .. } | Command::Load { .. }) && self.stale && !self.defer { self.refresh(); }
         let cmd = match cmd {
             Command::Add { mut feature } => { solve_feature(&mut feature)?; Command::Add { feature } }
             Command::Edit { index, mut feature } => { solve_feature(&mut feature)?; Command::Edit { index, feature } }
@@ -1416,8 +1430,41 @@ impl Doc {
     /// Rebuild the edited part, any other part whose features changed, then re-solve the mates.
     pub fn rebuild(&mut self) {
         self.stale = true;
+        self.gen += 1;
         if self.defer { self.status = format!("{} features", self.items.len()); return; }
         self.refresh();
+    }
+
+    /// The model needs building (an edit since the last build).
+    pub fn is_stale(&self) -> bool { self.stale }
+
+    /// What a build on another thread needs, and nothing else (no undo history): the parts, the
+    /// mates and every cache, cheap to copy (solids are shared, not copied).
+    pub fn fork_build(&self) -> Doc {
+        Doc {
+            parts: self.parts.clone(), active: self.active, mates: self.mates.clone(), cache: self.cache.clone(),
+            items: self.items.clone(), material: self.material.clone(), body: self.body.clone(),
+            steps: self.steps.clone(), body_key: self.body_key, step_names: self.step_names.clone(), step_warn: self.step_warn.clone(),
+            stale: true, gen: self.gen, ..Default::default()
+        }
+    }
+
+    /// Take back a build made from [`Doc::fork_build`]. Its caches are kept whatever happened
+    /// since (each is keyed by the steps it came from, so it can only be reused where it fits);
+    /// its model replaces this one only if no edit came after the build started.
+    pub fn adopt(&mut self, b: Doc) {
+        let current = b.gen == self.gen;
+        self.steps = b.steps;
+        self.step_names = b.step_names;
+        self.step_warn = b.step_warn;
+        if b.cache.len() == self.cache.len() || current { self.cache = b.cache; }
+        if !current { return; }
+        self.parts = b.parts; self.items = b.items; self.material = b.material;
+        self.asm = b.asm; self.asm_err = b.asm_err;
+        self.body = b.body; self.body_key = b.body_key; self.mesh = b.mesh; self.edges = b.edges;
+        self.edge_mids = b.edge_mids; self.face_pts = b.face_pts; self.volume = b.volume; self.bbox = b.bbox;
+        self.fail = b.fail; self.status = b.status;
+        self.stale = false;
     }
 
     /// Bring everything up to date: the edited part, every other part whose features changed

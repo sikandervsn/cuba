@@ -53,8 +53,7 @@ pub(crate) fn run_all(doc: &mut Doc, cmds: Value) -> Result<Value, String> {
     // Modelling commands run in batch mode (no meshing between them); anything that reads
     // the model (info, export, measure...) first brings the mesh up to date.
     for c in list {
-        let modelling = matches!(c, Command::Add { .. } | Command::Edit { .. } | Command::Delete { .. } | Command::Suppress { .. } | Command::Material { .. }
-            | Command::AddPart { .. } | Command::SelectPart { .. } | Command::SetPart { .. } | Command::CopyPart { .. } | Command::DeletePart { .. } | Command::Undo | Command::Redo | Command::New);
+        let modelling = c.is_modelling();
         doc.defer = modelling;
         if !modelling { doc.refresh(); }
         let r = doc.run(c);
