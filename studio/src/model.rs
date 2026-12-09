@@ -1466,6 +1466,27 @@ impl Doc {
         let mut updates: Vec<(usize, Feature)> = Vec::new();
         let n = self.items.len();
         let mut i = keep;
+        // Steps this machine built before (any run, any design): resume from the deepest one.
+        let disk = crate::stepcache::enabled();
+        let keys0 = if disk { crate::stepcache::keys(&self.items) } else { Vec::new() };
+        let mut resumed = 0;
+        if disk && keep < n {
+            for k in (keep..n).rev() {
+                let t = std::time::Instant::now();
+                let Some((b, nm)) = crate::stepcache::load(keys0[k]) else { continue };
+                if prof() { eprintln!("[prof] resumed at #{k} from the step cache in {:.1} ms", t.elapsed().as_secs_f64() * 1e3); }
+                for j in keep..k { self.steps.push((hs[j], None, false)); self.step_names.push(None); self.step_warn.push(None); }
+                names = nm.map(std::sync::Arc::new);
+                self.steps.push((hs[k], Some(b.clone()), true));
+                self.step_names.push(names.clone());
+                self.step_warn.push(None);
+                body = Some(b);
+                i = k + 1;
+                resumed = i;
+                break;
+            }
+        }
+        let mut took: Vec<(usize, f64)> = Vec::new();
         while i < n {
             let t0 = std::time::Instant::now();
             // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
@@ -1473,6 +1494,7 @@ impl Doc {
             let before = body.clone();
             if let Some(end) = body.as_ref().and_then(|b| self.group(i, b)).map(|(end, b)| { body = Some(b); end }) {
                 if prof() { eprintln!("[prof] group #{i}..#{} {:>8.1} ms", end - 1, t0.elapsed().as_secs_f64() * 1e3); }
+                took.push((end - 1, t0.elapsed().as_secs_f64() * 1e3));
                 let n = match (&before, &names, &body) {
                     (Some(pb), Some(pn), Some(nb)) => crate::names::step_names(i, &self.items[i].f, Some((pb, pn.as_slice())), nb).map(std::sync::Arc::new),
                     _ => None,
@@ -1530,9 +1552,24 @@ impl Doc {
             self.steps.push((hs[i], body.clone(), true));
             self.step_names.push(names.clone());
             self.step_warn.push(warn);
+            took.push((i, t0.elapsed().as_secs_f64() * 1e3));
             i += 1;
         }
         self.body = body;
+        // Keep the result, and every step that was slow to build, for next time: under the keys
+        // this run started from (a script run again) and the ones after picks were renamed (the design saved).
+        if disk && self.fail.is_none() {
+            let last = self.steps.iter().rposition(|st| st.2 && st.1.is_some());
+            let mut items_after = self.items.clone();
+            for (k, f) in &updates { items_after[*k].f = f.clone(); }
+            let keys1 = crate::stepcache::keys(&items_after);
+            for (k, ms) in took.iter().copied().chain(last.map(|l| (l, f64::INFINITY))) {
+                if k < resumed || ms < crate::stepcache::KEEP_MS { continue; }
+                let (Some((_, Some(b), true)), Some(nm)) = (self.steps.get(k), self.step_names.get(k)) else { continue };
+                crate::stepcache::store(keys0[k], b, nm.as_deref().map(|v| v.as_slice()));
+                if keys1[k] != keys0[k] { crate::stepcache::store(keys1[k], b, nm.as_deref().map(|v| v.as_slice())); }
+            }
+        }
         // Store what the picks were found as (moved points, names), keeping the cached steps valid.
         if !updates.is_empty() {
             for (k, f) in updates { self.items[k].f = f; }

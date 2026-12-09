@@ -429,6 +429,9 @@ pub fn remember(b: &Body, v: f64) {
     }
 }
 
+/// The volume already measured for `b`, if any (nothing is measured here).
+pub fn known(b: &Body) -> Option<f64> { if b.is_mesh() { None } else { recalled(b) } }
+
 fn recalled(b: &Body) -> Option<f64> {
     let rec = b.shared_record();
     KNOWN.lock().ok()?.iter().find(|(r, _)| std::sync::Arc::ptr_eq(r, &rec)).map(|(_, v)| *v)
