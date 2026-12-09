@@ -12,7 +12,10 @@ pub struct Geometry { pub gen: u64, pub tris: Vec<f32>, pub lines: Vec<f32> }
 /// Camera for one frame (same model as the CPU `View`).
 #[derive(Clone, Copy)]
 pub struct Cam3 { pub eye: [f32; 3], pub r: [f32; 3], pub u: [f32; 3], pub f: [f32; 3], pub sx: f32, pub sy: f32, pub near: f32, pub far: f32, /// section: keep points with dot(p, n) <= w
-    pub clip: [f32; 4], pub ortho: bool }
+    pub clip: [f32; 4], pub ortho: bool,
+    /// Surface analysis: [mode, x, y, z] (0 shaded, 1 zebra, 2 draft vs pull direction xyz, 3 curvature)
+    /// and its setting (draft: smallest angle in degrees; curvature: radius in mm shown red).
+    pub ana: [f32; 4], pub ana_k: f32 }
 
 struct Gpu { prog: glow::Program, vao: glow::VertexArray, vbo: glow::Buffer, lvao: glow::VertexArray, lvbo: glow::Buffer, gen: u64, ntri: i32, nline: i32 }
 
@@ -35,7 +38,7 @@ void main() {
 }"#;
 
 const FS: &str = r#"
-uniform float u_lit; uniform vec3 u_light; uniform vec4 u_clip;
+uniform float u_lit; uniform vec3 u_light; uniform vec4 u_clip; uniform vec4 u_ana; uniform float u_ana_k; uniform vec3 u_up;
 in vec3 v_nrm; in vec3 v_col; in vec3 v_view; in vec3 v_pos;
 out vec4 o_col;
 void main() {
@@ -45,6 +48,33 @@ void main() {
     if (!gl_FrontFacing && u_clip.w < 1e29) base = vec3(0.80, 0.30, 0.26); // inside of a cut part
     vec3 n = normalize(v_nrm); vec3 vd = normalize(v_view);
     if (dot(n, vd) < 0.0) n = -n;
+    int mode = int(u_ana.x + 0.5);
+    if (mode == 1) {
+        // Zebra: stripes reflected off the surface; smooth stripes = tangent (G1), stripes that
+        // line up and bend smoothly across a seam = curvature-continuous (G2).
+        vec3 r = reflect(-vd, n);
+        float a = asin(clamp(dot(r, u_up), -1.0, 1.0));
+        float sv = sin(a * 24.0); // 12 black and 12 white stripes over 180°
+        float w = max(fwidth(sv), 1e-4);
+        float t = smoothstep(-w, w, sv);
+        vec3 zc = mix(vec3(0.05), vec3(0.97), clamp(t, 0.0, 1.0));
+        o_col = vec4(zc * (0.75 + 0.25 * max(dot(n, vd), 0.0)), 1.0); return;
+    }
+    if (mode == 2) {
+        // Draft: green = releases from the mould along the pull, red = against it,
+        // yellow = steeper than the smallest draft angle (would drag).
+        vec3 on = normalize(v_nrm);
+        float d = dot(on, normalize(u_ana.yzw));
+        float lim = sin(radians(u_ana_k));
+        vec3 dc = d >= lim ? vec3(0.18, 0.72, 0.30) : (d <= -lim ? vec3(0.86, 0.22, 0.20) : vec3(0.95, 0.80, 0.15));
+        base = dc;
+    }
+    if (mode == 3) {
+        // Curvature map from how fast the normal turns per mm on screen: blue flat, red tight.
+        float k = length(fwidth(n)) / max(length(fwidth(v_pos)), 1e-6);
+        float t = clamp(k * u_ana_k, 0.0, 1.0);
+        base = t < 0.5 ? mix(vec3(0.15, 0.35, 0.85), vec3(0.20, 0.80, 0.35), t * 2.0) : mix(vec3(0.20, 0.80, 0.35), vec3(0.90, 0.20, 0.15), t * 2.0 - 1.0);
+    }
     float key = max(dot(n, u_light), 0.0);
     float head = max(dot(n, vd), 0.0);
     float spec = pow(max(dot(n, normalize(u_light + vd)), 0.0), 48.0);
@@ -120,6 +150,9 @@ impl Renderer {
                 gl.uniform_1_f32(u("u_ortho").as_ref(), if cam.ortho { 1.0 } else { 0.0 });
                 gl.uniform_3_f32_slice(u("u_light").as_ref(), &light);
                 gl.uniform_4_f32_slice(u("u_clip").as_ref(), &cam.clip);
+                gl.uniform_4_f32_slice(u("u_ana").as_ref(), &cam.ana);
+                gl.uniform_1_f32(u("u_ana_k").as_ref(), cam.ana_k);
+                gl.uniform_3_f32_slice(u("u_up").as_ref(), &cam.u);
                 gl.enable(glow::DEPTH_TEST);
                 gl.depth_func(glow::LEQUAL);
                 gl.depth_mask(true);

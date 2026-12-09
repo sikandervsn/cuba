@@ -82,7 +82,7 @@ fn ficon(f: &Feature) -> &'static str {
     match f {
         Feature::Sketch { .. } => "✏", Feature::Extrude { .. } => "⬆", Feature::Revolve { .. } => "⟳", Feature::Sweep { .. } => "〰", Feature::Loft { .. } => "⏢",
         Feature::Coil { .. } => "➰", Feature::Box { .. } => "▣", Feature::Cylinder { .. } => "⛁", Feature::Sphere { .. } => "●", Feature::Torus { .. } => "◎",
-        Feature::Hole { .. } => "⊙", Feature::Fillet { .. } => "◜", Feature::Chamfer { .. } => "◸", Feature::VariableFillet { .. } => "◝", Feature::SurfaceLoft { .. } => "⌒", Feature::Shell { .. } => "☐", Feature::Pattern { .. } => "⋯",
+        Feature::Hole { .. } => "⊙", Feature::Fillet { .. } => "◜", Feature::Chamfer { .. } => "◸", Feature::VariableFillet { .. } => "◝", Feature::SurfaceLoft { .. } => "⌒", Feature::Thread { .. } => "⩘", Feature::Dome { .. } => "◠", Feature::PathPattern { .. } => "⋰", Feature::Scale { .. } => "⤢", Feature::Boss { .. } => "⊚", Feature::Rib { .. } => "▥", Feature::Shell { .. } => "☐", Feature::Pattern { .. } => "⋯",
         Feature::CircularPattern { .. } => "✲", Feature::Mirror { .. } => "⇋", Feature::SheetMetal { .. } => "⌐", Feature::Import { .. } => "⇪",
         Feature::PushPull { .. } => "⇕", Feature::Draft { .. } => "⟋", Feature::DeleteFace { .. } => "⌫", Feature::Split { .. } => "✂", Feature::Move { .. } => "✥",
     }
@@ -194,6 +194,8 @@ struct App {
     path: Option<String>,
     face_op: u8,
     section: Option<(usize, f32, bool)>,
+    /// Surface analysis shown on the part: 0 none, 1 zebra, 2 draft, 3 curvature; pull axis; setting.
+    analysis: (u8, usize, f32),
     hole_kind: HoleKind,
     hole_thread: String,
     /// Last autosave (time, hash of the design) and a crash-recovery file found at start.
@@ -563,6 +565,38 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             if ui.small_button("+ Add point").clicked() { radii.push([0.5, 2.0]); radii.sort_by(|a, b| a[0].total_cmp(&b[0])); c = true; }
             c | ui.checkbox(smooth, "Smooth").changed()
         }
+        Feature::Thread { at, dir, thread, diameter, pitch, length, internal } => {
+            let mut c = vec3(ui, "Start (centre of the end)", at) | vec3(ui, "Direction into the part", dir) | thread_ui(ui, thread);
+            if thread.is_empty() { c |= num(ui, "Diameter", diameter) | num(ui, "Pitch", pitch); }
+            c | num(ui, "Length", length) | ui.checkbox(internal, "Inside a hole (nut thread)").changed()
+        }
+        Feature::Dome { face, height, spherical, .. } => vec3(ui, "Face point", face) | num(ui, "Height (− = dish)", height) | ui.checkbox(spherical, "Spherical (else elliptical)").changed(),
+        Feature::PathPattern { path, count, align, features } => {
+            let mut n = *count as f64;
+            let mut c = num(ui, "Count", &mut n);
+            *count = (n.max(2.0) as u32).min(200);
+            ui.label("Path points");
+            let mut del = None;
+            for (i, p) in path.iter_mut().enumerate() { ui.horizontal(|ui| { c |= vec3(ui, &format!("{}", i + 1), p); if ui.small_button("✖").clicked() { del = Some(i); } }); }
+            if let Some(i) = del { if path.len() > 2 { path.remove(i); c = true; } }
+            if ui.small_button("+ Add point").clicked() { let l = path[path.len() - 1]; path.push([l[0] + 20.0, l[1], l[2]]); c = true; }
+            c | ui.checkbox(align, "Turn copies with the path").changed() | repeat_ui(ui, features)
+        }
+        Feature::Scale { factor, center } => vec3(ui, "Factor X Y Z", factor) | vec3(ui, "About point", center),
+        Feature::Boss { at, axis, dir, height, outer_d, hole_d, hole_depth, draft_deg, ribs, rib_thickness } => {
+            let mut c = vec3(ui, "Top centre", at) | (if let Some(d) = dir { vec3(ui, "Direction", d) } else { axis_ui(ui, axis) })
+                | num(ui, "Height", height) | num(ui, "Outer Ø", outer_d) | num(ui, "Screw hole Ø", hole_d) | num(ui, "Hole depth (0 = full)", hole_depth) | num(ui, "Draft °", draft_deg);
+            let mut n = *ribs as f64;
+            c |= num(ui, "Gussets", &mut n);
+            *ribs = (n.max(0.0) as u32).min(12);
+            c | num(ui, "Gusset thickness (0 = auto)", rib_thickness)
+        }
+        Feature::Rib { sketch, thickness, flip } => {
+            let mut k = *sketch as f64 + 1.0;
+            let c = num(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | ui.checkbox(flip, "Other side").changed();
+            *sketch = (k.max(1.0) as usize) - 1;
+            c
+        }
         Feature::SurfaceLoft { sketches, thickness, symmetric, op } => {
             ui.label("Sketches, in order (first shape of each)");
             let mut c = false;
@@ -629,7 +663,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
     }
 
@@ -1470,6 +1504,24 @@ impl App {
             if tbtn(ui, self.show_mass, true, "⚖", "Mass", "Volume, area, mass and centre of mass") { self.show_mass = !self.show_mass; }
         });
         group(ui, "SECTION", |ui| self.section_ui(ui));
+        group(ui, "SURFACE QUALITY", |ui| {
+            let a = &mut self.analysis;
+            for (m, ic, n, h) in [(1u8, "≋", "Zebra", "Reflected stripes: kinks show where surfaces only touch, smooth bends where they flow (G1/G2)"),
+                (2, "◭", "Draft", "Can it come out of a mould? Green pulls free, red is undercut, yellow is too steep"),
+                (3, "◍", "Curvature", "Colour by how tightly the surface bends: blue flat, red tight")] {
+                if tbtn(ui, a.0 == m, true, ic, n, h) {
+                    if a.0 == m { a.0 = 0 } else { a.0 = m; a.2 = if m == 2 { 1.0 } else { 0.2 }; }
+                }
+            }
+            match a.0 {
+                2 => { ui.vertical(|ui| {
+                    egui::ComboBox::from_id_salt("pull").width(60.0).selected_text(["Pull X", "Pull Y", "Pull Z"][a.1]).show_ui(ui, |ui| { for (i, n) in ["Pull X", "Pull Y", "Pull Z"].iter().enumerate() { ui.selectable_value(&mut a.1, i, *n); } });
+                    ui.add(egui::Slider::new(&mut a.2, 0.0..=10.0).suffix("° min"));
+                }); }
+                3 => { let mut r = 1.0 / a.2.max(0.01); if ui.add(egui::Slider::new(&mut r, 0.5..=100.0).logarithmic(true).text("red at R mm")).changed() { a.2 = 1.0 / r; } }
+                _ => {}
+            }
+        });
         group(ui, "VIEW", |ui| {
             for (n, ic, yaw, pitch) in [("Home", "⌂", -0.9, 0.55), ("Top", "⬒", -std::f32::consts::FRAC_PI_2, 1.5499), ("Front", "◫", -std::f32::consts::FRAC_PI_2, 0.0), ("Right", "◨", 0.0, 0.0)] {
                 if tbtn(ui, false, true, ic, n, "Look from here") { self.cam.yaw = yaw; self.cam.pitch = pitch; self.fit(); }
@@ -1744,10 +1796,16 @@ impl App {
         }
         if rebuild { self.geo = std::sync::Arc::new(crate::gl3d::Geometry { gen: key, tris: gt, lines: gl_lines }); }
         let clip = match sec { Some((k, o, flip)) => { let s = if flip { -1.0 } else { 1.0 }; let mut n = [0.0f32; 4]; n[k] = s; n[3] = s * o; n } None => [0.0, 0.0, 0.0, 1e30] };
+        let (ana, ana_k) = {
+            let (m, ax, k) = self.analysis;
+            let mut a = [m as f32, 0.0, 0.0, 0.0];
+            a[1 + ax.min(2)] = 1.0;
+            (a, if m == 3 { k.max(0.01) } else { k })
+        };
         let cam3 = if v.ortho > 0.0 {
-            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.ortho / (rect.width() / 2.0), sy: v.ortho / (rect.height() / 2.0), near: 1.0, far: self.cam.dist * 40.0 + 42000.0, clip, ortho: true }
+            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.ortho / (rect.width() / 2.0), sy: v.ortho / (rect.height() / 2.0), near: 1.0, far: self.cam.dist * 40.0 + 42000.0, clip, ortho: true, ana, ana_k }
         } else {
-            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip, ortho: false }
+            crate::gl3d::Cam3 { eye: v.eye, r: v.r, u: v.u, f: v.f, sx: v.focal / (rect.width() / 2.0), sy: v.focal / (rect.height() / 2.0), near: (self.cam.dist * 0.004).max(0.01), far: self.cam.dist * 40.0 + 2000.0, clip, ortho: false, ana, ana_k }
         };
         p.add(Shape::Callback(self.r3d.callback(rect, self.geo.clone(), cam3, light)));
         if assy { self.asm_view(&p, &v, &zb, &owner, &resp, hover, rect); }
@@ -1817,7 +1875,7 @@ impl App {
                                     None => {
                                         // An angled face: sketch on its own plane, through the picked point.
                                         self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_constr.clear(); self.sk_info = None;
-                                        self.sk_frame = Some(crate::model::Frame { origin: [a[0] as f64, a[1] as f64, a[2] as f64], normal: [n[0] as f64, n[1] as f64, n[2] as f64], x: None });
+                                        self.sk_frame = Some(crate::model::Frame { origin: [a[0] as f64, a[1] as f64, a[2] as f64], normal: [n[0] as f64, n[1] as f64, n[2] as f64], x: None, through: None });
                                         self.sk_off = 0.0;
                                         self.look_at_plane();
                                         self.error.clear();
