@@ -1,0 +1,3 @@
+[{"cmd":"add","feature":{"type":"Box","corner":[-20,-20,0],"size":[40,40,20],"op":"Join"}},
+ {"cmd":"add","feature":{"type":"Fillet","radius":5,"edges":[[20,20,10],[-20,20,10],[-20,-20,10],[20,-20,10]]}},
+ {"cmd":"add","feature":{"type":"Shell","thickness":2,"open":[[0,0,20]]}},{"cmd":"info"}]

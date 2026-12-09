@@ -11,6 +11,7 @@
 mod asm;
 mod drawing;
 mod geom2;
+mod mass;
 mod gl3d;
 mod meshio;
 mod model;

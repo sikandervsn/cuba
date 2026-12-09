@@ -786,6 +786,8 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         if let Some(b) = &out {
             let bad = b.validity();
             if !bad.is_empty() { return Err(format!("{} made a broken solid ({}): check for faces that only touch along a line or a point", items[i].f.name(), bad.join("; "))); }
+            // The check just measured the volume: keep it, so nothing measures this solid again.
+            if let Some(v) = b.volume_at(0.01) { crate::mass::remember(b, v); }
         }
     }
     Ok(out)
@@ -939,10 +941,10 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             repeat(items, i, features, body, &copies)?
         }
         Feature::Thread { .. } => {
-            let before = need(&body)?.volume_at(1e-3);
+            let before = crate::mass::volume(need(&body)?);
             let out = combine(body, thread_tool(&items[i].f)?, Op::Cut)?;
             // A groove that cuts nothing is a thread in the wrong place or the wrong size: say so.
-            if let (Some(v0), Some(v1)) = (before, out.as_ref().and_then(|b| b.volume_at(1e-3))) {
+            if let (Some(v0), Some(v1)) = (before, out.as_ref().and_then(crate::mass::volume)) {
                 if (v0 - v1).abs() < 1e-6 * v0.max(1.0) { return Err("the thread's groove misses the part: check its start point, direction and size (an external thread needs a shaft of its major diameter, an internal one a hole of its tap size)".into()); }
             }
             out
@@ -1397,7 +1399,7 @@ impl Doc {
         for x in 0..placed.len() {
             for y in x + 1..placed.len() {
                 let vol = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
-                    Ok(Some(b)) => b.volume_at(0.01).unwrap_or(0.0),
+                    Ok(Some(b)) => crate::mass::volume(&b).unwrap_or(0.0),
                     _ => 0.0,
                 };
                 if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": (vol * 1000.0).round() / 1000.0})); }
@@ -1603,7 +1605,7 @@ impl Doc {
             // Volume, mesh, edges and faces are independent queries on the same solid: run them side by side.
             let (vol, mesh, edges, faces) = std::thread::scope(|s| {
                 let timed = &|what: &'static str, t: std::time::Instant| if prof() { eprintln!("[prof] derive   {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); };
-                let vol = s.spawn(move || { let t = std::time::Instant::now(); let v = b.volume_at(0.01).unwrap_or(0.0); timed("volume", t); v });
+                let vol = s.spawn(move || { let t = std::time::Instant::now(); let v = crate::mass::volume(b).unwrap_or(0.0); timed("volume", t); v });
                 let edges = s.spawn(move || { let t = std::time::Instant::now(); let v = b.edges(0.05).ok(); timed("edges", t); v });
                 let faces = s.spawn(move || { let t = std::time::Instant::now(); let v = b.faces(0.05).ok(); timed("faces", t); v });
                 let tm = std::time::Instant::now();
