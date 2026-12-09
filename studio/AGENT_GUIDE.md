@@ -55,7 +55,7 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 
 | Feature | Fields |
 |---|---|
-| `Sketch` | `plane` XY/XZ/YZ, `offset`, `shapes`, `constraints` (may be `[]`); optional `frame {origin, normal, x?}` puts it on any plane in space (overrides `plane`); optional `construction [i…]` = shape indices that are guides only (not part of the profile). Note: on XZ, sketch Y runs along −Z |
+| `Sketch` | `plane` XY/XZ/YZ, `offset`, `shapes`, `constraints` (may be `[]`); optional `frame {origin, normal, x?}` puts it on any plane in space (overrides `plane`); optional `frame.through [[p1],[p2],[p3]]` = plane through 3 points; optional `construction [i…]` = shape indices that are guides only (not part of the profile). Note: on XZ, sketch Y runs along −Z |
 | shapes | `Rect{x0,y0,x1,y1}` `Circle{cx,cy,r}` `Polygon{cx,cy,r,n}` `Slot{x0,y0,x1,y1,r}` `Spline{pts,closed}` `Poly{pts,bulge,closed}` (bulge per side = tan(arc sweep/4), 0 = line) |
 | `Extrude` | `sketch, distance, symmetric, op` (op: Join, Cut, Intersect); optional `taper_deg` (+ narrows, − widens; not with symmetric), `through_all: true` (goes right through the part; sign of `distance` picks the side), `thin` (wall thickness along the sketch lines; open polylines work) |
 | `Revolve` | `sketch, axis_x, angle_deg, op` |
@@ -69,8 +69,14 @@ Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offse
 | `Fillet` / `Chamfer` | `radius` / `distance`, `edges` = points on the edges (`[]` = all sharp edges); Chamfer `distance2` = unequal setback on the second face |
 | `VariableFillet` | `edge` (point on one straight edge), `start` (the end where position 0 is), `radii [[pos 0..1, r], …]` (at least the two ends; one may be 0), `smooth` |
 | `SurfaceLoft` | `sketches [i, j, …]` (first shape of each; open curves allowed), `thickness`, `symmetric`, `op`: a thin skin through the curves (canopies, hulls). Closed sections of different shapes may not thicken: use Loft + Shell for those ducts |
+| `Thread` | `at` (centre of the end where it starts), `dir` (into the part), `thread` (any catalogue thread: `M10`, `M8x1`, `1/4-20 UNC`, `G 1/2`, `Tr20x4`, `M16xPh3P1.5`) or `diameter`+`pitch`, `length`, `internal`: a real modelled thread; external on a shaft of the major diameter, internal in a hole drilled at the tap size (Hole with the same `thread`). Taper and left-hand threads are refused |
+| `Boss` | screw boss for plastic parts: `at` (top centre), `axis`/`dir`, `height` (down to the floor), `outer_d`, `hole_d`, `hole_depth` (0 = full), `draft_deg`, `ribs` (gussets, 0–12), `rib_thickness` (0 = auto) |
+| `Rib` | `sketch` (an open line), `thickness`, `flip`: a wall from the sketch plane into the part, clipped to the part's outer box |
+| `Dome` | `face` (point on it), `height`, `spherical` |
+| `PathPattern` | `path [[x,y,z]…]`, `count`, `align`, `features`: copies evenly along the path |
+| `Scale` | `factor [x,y,z]`, `center` |
 | `Shell` | `thickness, open` = points on faces to remove |
-| `Pattern` / `CircularPattern` / `Mirror` | `count, step` / `count, axis, angle_deg` / `plane`; optional `features` (steps to repeat) |
+| `Pattern` / `CircularPattern` / `Mirror` | `count, step` / `count, axis, angle_deg` / `plane`; optional `features` (steps to repeat); Pattern also takes `count2, step2` for a grid (rows × columns) |
 | `Move` | `at, rot` (whole part so far: rotate about the origin, then shift) |
 | `PushPull` · `Draft` · `DeleteFace` · `Split` | face edits (points on faces) |
 | `Import` | `path` (.step .stp .igs .iges .stl .3mf), `op` |
