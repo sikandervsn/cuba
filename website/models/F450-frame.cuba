@@ -1,0 +1,2070 @@
+{
+  "cuba": 3,
+  "mates": [],
+  "parts": [
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  60.0,
+                  -70.0
+                ],
+                [
+                  70.0,
+                  -60.0
+                ],
+                [
+                  70.0,
+                  60.0
+                ],
+                [
+                  60.0,
+                  70.0
+                ],
+                [
+                  -60.0,
+                  70.0
+                ],
+                [
+                  -70.0,
+                  60.0
+                ],
+                [
+                  -70.0,
+                  -60.0
+                ],
+                [
+                  -60.0,
+                  -70.0
+                ]
+              ],
+              "shape": "Poly"
+            },
+            {
+              "cx": 45.9619,
+              "cy": 31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 31.8198,
+              "cy": 45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 63.6396,
+              "cy": 49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 49.4975,
+              "cy": 63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -31.8198,
+              "cy": 45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -45.9619,
+              "cy": 31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -49.4975,
+              "cy": 63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -63.6396,
+              "cy": 49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -45.9619,
+              "cy": -31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -31.8198,
+              "cy": -45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -63.6396,
+              "cy": -49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -49.4975,
+              "cy": -63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 31.8198,
+              "cy": -45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 45.9619,
+              "cy": -31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 49.4975,
+              "cy": -63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 63.6396,
+              "cy": -49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "r": 1.75,
+              "shape": "Slot",
+              "x0": -30.0,
+              "x1": -30.0,
+              "y0": -14.0,
+              "y1": 14.0
+            },
+            {
+              "r": 1.75,
+              "shape": "Slot",
+              "x0": 30.0,
+              "x1": 30.0,
+              "y0": -14.0,
+              "y1": 14.0
+            },
+            {
+              "cx": 0.0,
+              "cy": 0.0,
+              "r": 9.0,
+              "shape": "Circle"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 1.6,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "edges": [
+            [
+              60.0,
+              -70.0,
+              0.8
+            ],
+            [
+              70.0,
+              -60.0,
+              0.8
+            ],
+            [
+              70.0,
+              60.0,
+              0.8
+            ],
+            [
+              60.0,
+              70.0,
+              0.8
+            ],
+            [
+              -60.0,
+              70.0,
+              0.8
+            ],
+            [
+              -70.0,
+              60.0,
+              0.8
+            ],
+            [
+              -70.0,
+              -60.0,
+              0.8
+            ],
+            [
+              -60.0,
+              -70.0,
+              0.8
+            ]
+          ],
+          "off": false,
+          "radius": 3.0,
+          "type": "Fillet"
+        }
+      ],
+      "fixed": true,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Bottom Plate",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 23.6,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  52.0,
+                  -70.0
+                ],
+                [
+                  70.0,
+                  -52.0
+                ],
+                [
+                  70.0,
+                  52.0
+                ],
+                [
+                  52.0,
+                  70.0
+                ],
+                [
+                  -52.0,
+                  70.0
+                ],
+                [
+                  -70.0,
+                  52.0
+                ],
+                [
+                  -70.0,
+                  -52.0
+                ],
+                [
+                  -52.0,
+                  -70.0
+                ]
+              ],
+              "shape": "Poly"
+            },
+            {
+              "cx": 45.9619,
+              "cy": 31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 31.8198,
+              "cy": 45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 63.6396,
+              "cy": 49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 49.4975,
+              "cy": 63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -31.8198,
+              "cy": 45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -45.9619,
+              "cy": 31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -49.4975,
+              "cy": 63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -63.6396,
+              "cy": 49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -45.9619,
+              "cy": -31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -31.8198,
+              "cy": -45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -63.6396,
+              "cy": -49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -49.4975,
+              "cy": -63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 31.8198,
+              "cy": -45.9619,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 45.9619,
+              "cy": -31.8198,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 49.4975,
+              "cy": -63.6396,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 63.6396,
+              "cy": -49.4975,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 15.25,
+              "cy": 15.25,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -15.25,
+              "cy": 15.25,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": -15.25,
+              "cy": -15.25,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "cx": 15.25,
+              "cy": -15.25,
+              "r": 1.6,
+              "shape": "Circle"
+            },
+            {
+              "r": 7.0,
+              "shape": "Slot",
+              "x0": 30.0,
+              "x1": 50.0,
+              "y0": 0.0,
+              "y1": 0.0
+            },
+            {
+              "r": 7.0,
+              "shape": "Slot",
+              "x0": 0.0,
+              "x1": 0.0,
+              "y0": 30.0,
+              "y1": 50.0
+            },
+            {
+              "r": 7.0,
+              "shape": "Slot",
+              "x0": -30.0,
+              "x1": -50.0,
+              "y0": 0.0,
+              "y1": 0.0
+            },
+            {
+              "r": 7.0,
+              "shape": "Slot",
+              "x0": 0.0,
+              "x1": 0.0,
+              "y0": -30.0,
+              "y1": -50.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 2.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "edges": [
+            [
+              52.0,
+              -70.0,
+              24.6
+            ],
+            [
+              70.0,
+              -52.0,
+              24.6
+            ],
+            [
+              70.0,
+              52.0,
+              24.6
+            ],
+            [
+              52.0,
+              70.0,
+              24.6
+            ],
+            [
+              -52.0,
+              70.0,
+              24.6
+            ],
+            [
+              -70.0,
+              52.0,
+              24.6
+            ],
+            [
+              -70.0,
+              -52.0,
+              24.6
+            ],
+            [
+              -52.0,
+              -70.0,
+              24.6
+            ]
+          ],
+          "off": false,
+          "radius": 3.0,
+          "type": "Fillet"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Top Plate",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 1.6,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  45.0,
+                  -20.0
+                ],
+                [
+                  215.0,
+                  -12.3226
+                ],
+                [
+                  215.0,
+                  12.3226
+                ],
+                [
+                  45.0,
+                  20.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 22.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            1.6
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 17.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": -5.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  50.0,
+                  -17.7742
+                ],
+                [
+                  196.0,
+                  -11.1806
+                ],
+                [
+                  196.0,
+                  11.1806
+                ],
+                [
+                  50.0,
+                  17.7742
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 26.6,
+          "off": false,
+          "op": "Cut",
+          "sketch": 3,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -5.0
+          ],
+          "height": 25.6,
+          "off": false,
+          "op": "Cut",
+          "radius": 13.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  100.0,
+                  -1.6
+                ],
+                [
+                  260.0,
+                  -16.1455
+                ],
+                [
+                  260.0,
+                  5.0
+                ],
+                [
+                  100.0,
+                  5.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 10,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 110.0,
+              "x1": 128.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 140.0,
+              "x1": 158.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 170.0,
+              "x1": 188.0,
+              "y0": -16.5,
+              "y1": -16.5
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 12,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 4.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            230.6569,
+            5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            218.2825,
+            6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            219.3431,
+            -5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            231.7175,
+            -6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            0.0,
+            45.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Arm 1",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 1.6,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  45.0,
+                  -20.0
+                ],
+                [
+                  215.0,
+                  -12.3226
+                ],
+                [
+                  215.0,
+                  12.3226
+                ],
+                [
+                  45.0,
+                  20.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 22.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            1.6
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 17.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": -5.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  50.0,
+                  -17.7742
+                ],
+                [
+                  196.0,
+                  -11.1806
+                ],
+                [
+                  196.0,
+                  11.1806
+                ],
+                [
+                  50.0,
+                  17.7742
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 26.6,
+          "off": false,
+          "op": "Cut",
+          "sketch": 3,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -5.0
+          ],
+          "height": 25.6,
+          "off": false,
+          "op": "Cut",
+          "radius": 13.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  100.0,
+                  -1.6
+                ],
+                [
+                  260.0,
+                  -16.1455
+                ],
+                [
+                  260.0,
+                  5.0
+                ],
+                [
+                  100.0,
+                  5.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 10,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 110.0,
+              "x1": 128.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 140.0,
+              "x1": 158.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 170.0,
+              "x1": 188.0,
+              "y0": -16.5,
+              "y1": -16.5
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 12,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 4.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            230.6569,
+            5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            218.2825,
+            6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            219.3431,
+            -5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            231.7175,
+            -6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            0.0,
+            135.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Arm 2",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 1.6,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  45.0,
+                  -20.0
+                ],
+                [
+                  215.0,
+                  -12.3226
+                ],
+                [
+                  215.0,
+                  12.3226
+                ],
+                [
+                  45.0,
+                  20.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 22.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            1.6
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 17.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": -5.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  50.0,
+                  -17.7742
+                ],
+                [
+                  196.0,
+                  -11.1806
+                ],
+                [
+                  196.0,
+                  11.1806
+                ],
+                [
+                  50.0,
+                  17.7742
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 26.6,
+          "off": false,
+          "op": "Cut",
+          "sketch": 3,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -5.0
+          ],
+          "height": 25.6,
+          "off": false,
+          "op": "Cut",
+          "radius": 13.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  100.0,
+                  -1.6
+                ],
+                [
+                  260.0,
+                  -16.1455
+                ],
+                [
+                  260.0,
+                  5.0
+                ],
+                [
+                  100.0,
+                  5.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 10,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 110.0,
+              "x1": 128.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 140.0,
+              "x1": 158.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 170.0,
+              "x1": 188.0,
+              "y0": -16.5,
+              "y1": -16.5
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 12,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 4.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            230.6569,
+            5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            218.2825,
+            6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            219.3431,
+            -5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            231.7175,
+            -6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            0.0,
+            225.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Arm 3",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 1.6,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  45.0,
+                  -20.0
+                ],
+                [
+                  215.0,
+                  -12.3226
+                ],
+                [
+                  215.0,
+                  12.3226
+                ],
+                [
+                  45.0,
+                  20.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 22.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            1.6
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 17.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": -5.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  50.0,
+                  -17.7742
+                ],
+                [
+                  196.0,
+                  -11.1806
+                ],
+                [
+                  196.0,
+                  11.1806
+                ],
+                [
+                  50.0,
+                  17.7742
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 26.6,
+          "off": false,
+          "op": "Cut",
+          "sketch": 3,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -5.0
+          ],
+          "height": 25.6,
+          "off": false,
+          "op": "Cut",
+          "radius": 13.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            1.6
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 4.5,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "bulge": [],
+              "closed": true,
+              "pts": [
+                [
+                  100.0,
+                  -1.6
+                ],
+                [
+                  260.0,
+                  -16.1455
+                ],
+                [
+                  260.0,
+                  5.0
+                ],
+                [
+                  100.0,
+                  5.0
+                ]
+              ],
+              "shape": "Poly"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 10,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 110.0,
+              "x1": 128.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 140.0,
+              "x1": 158.0,
+              "y0": -16.5,
+              "y1": -16.5
+            },
+            {
+              "r": 3.5,
+              "shape": "Slot",
+              "x0": 170.0,
+              "x1": 188.0,
+              "y0": -16.5,
+              "y1": -16.5
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 60.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 12,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            55.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            -10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            80.0,
+            10.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            225.0,
+            0.0,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 4.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            230.6569,
+            5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            218.2825,
+            6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            219.3431,
+            -5.6569,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            231.7175,
+            -6.7175,
+            -1.0
+          ],
+          "height": 26.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 1.6,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            0.0,
+            315.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "nylon",
+      "name": "Arm 4",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

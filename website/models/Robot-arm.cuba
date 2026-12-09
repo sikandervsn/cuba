@@ -1,0 +1,1087 @@
+{
+  "cuba": 3,
+  "mates": [],
+  "parts": [
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XY",
+          "shapes": [
+            {
+              "cx": 0.0,
+              "cy": 0.0,
+              "r": 115.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 81.406,
+              "cy": 47.0,
+              "r": 7.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 0.0,
+              "cy": 94.0,
+              "r": 7.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": -81.406,
+              "cy": 47.0,
+              "r": 7.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": -81.406,
+              "cy": -47.0,
+              "r": 7.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 0.0,
+              "cy": -94.0,
+              "r": 7.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 81.406,
+              "cy": -47.0,
+              "r": 7.0,
+              "shape": "Circle"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 18.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 0,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "distance": 3.0,
+          "edges": [
+            [
+              115.0,
+              0.0,
+              18.0
+            ]
+          ],
+          "names": [
+            "F1.c1|F1.s0"
+          ],
+          "off": false,
+          "type": "Chamfer"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            0.0,
+            0.0,
+            18.0
+          ],
+          "height": 62.0,
+          "off": false,
+          "op": "Join",
+          "radius": 78.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            76.0,
+            -5.0,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            42.33,
+            63.318,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "rot": [
+            0.0,
+            0.0,
+            60.0
+          ],
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            -33.67,
+            68.318,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "rot": [
+            0.0,
+            0.0,
+            120.0
+          ],
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            -76.0,
+            5.0,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "rot": [
+            0.0,
+            0.0,
+            180.0
+          ],
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            -42.33,
+            -63.318,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "rot": [
+            0.0,
+            0.0,
+            240.0
+          ],
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            33.67,
+            -68.318,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "rot": [
+            0.0,
+            0.0,
+            300.0
+          ],
+          "size": [
+            30.0,
+            10.0,
+            34.0
+          ],
+          "type": "Box"
+        },
+        {
+          "axis": "Z",
+          "base": [
+            0.0,
+            0.0,
+            80.0
+          ],
+          "height": 6.0,
+          "off": false,
+          "op": "Join",
+          "radius": 70.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            -112.0,
+            -16.0,
+            18.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            26.0,
+            32.0,
+            22.0
+          ],
+          "type": "Box"
+        },
+        {
+          "axis": "X",
+          "base": [
+            -112.0,
+            0.0,
+            29.0
+          ],
+          "height": 8.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 9.0,
+          "type": "Cylinder"
+        }
+      ],
+      "fixed": true,
+      "hidden": false,
+      "material": "steel",
+      "name": "Base",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "axis": "Z",
+          "base": [
+            0.0,
+            0.0,
+            86.0
+          ],
+          "height": 34.0,
+          "off": false,
+          "op": "Join",
+          "radius": 72.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            -50.0,
+            38.0,
+            120.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            100.0,
+            22.0,
+            80.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            -50.0,
+            -60.0,
+            120.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            100.0,
+            22.0,
+            80.0
+          ],
+          "type": "Box"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            38.0,
+            200.0
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 50.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -60.0,
+            200.0
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Join",
+          "radius": 50.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            60.0,
+            200.0
+          ],
+          "height": 42.0,
+          "off": false,
+          "op": "Join",
+          "radius": 34.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            102.0,
+            200.0
+          ],
+          "height": 8.0,
+          "off": false,
+          "op": "Join",
+          "radius": 24.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -60.0,
+            200.0
+          ],
+          "height": 22.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 14.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            -64.0,
+            -38.0,
+            120.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            24.0,
+            76.0,
+            40.0
+          ],
+          "type": "Box"
+        },
+        {
+          "edges": [
+            [
+              0.0,
+              72.0,
+              120.0
+            ]
+          ],
+          "off": false,
+          "radius": 4.0,
+          "type": "Fillet"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            0.0,
+            30.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "aluminum",
+      "name": "Turntable",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 30.0,
+          "plane": "YZ",
+          "shapes": [
+            {
+              "shape": "Rect",
+              "x0": -30.0,
+              "x1": 30.0,
+              "y0": -44.0,
+              "y1": 44.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 280.0,
+          "plane": "YZ",
+          "shapes": [
+            {
+              "shape": "Rect",
+              "x0": -24.0,
+              "x1": 24.0,
+              "y0": -30.0,
+              "y1": 30.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "off": false,
+          "op": "Join",
+          "sketches": [
+            0,
+            1
+          ],
+          "type": "Loft"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -36.0,
+            0.0
+          ],
+          "height": 72.0,
+          "off": false,
+          "op": "Join",
+          "radius": 52.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            300.0,
+            -30.0,
+            0.0
+          ],
+          "height": 60.0,
+          "off": false,
+          "op": "Join",
+          "radius": 38.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 0.0,
+          "plane": "XZ",
+          "shapes": [
+            {
+              "r": 17.0,
+              "shape": "Slot",
+              "x0": 95.0,
+              "x1": 215.0,
+              "y0": 0.0,
+              "y1": 0.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 120.0,
+          "off": false,
+          "op": "Cut",
+          "sketch": 5,
+          "symmetric": true,
+          "type": "Extrude"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -36.0,
+            0.0
+          ],
+          "height": 72.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 18.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            300.0,
+            -30.0,
+            0.0
+          ],
+          "height": 60.0,
+          "off": false,
+          "op": "Cut",
+          "radius": 12.0,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            0.0,
+            0.0,
+            200.0
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            -62.0,
+            30.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "aluminum",
+      "name": "Upper arm",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            31.0,
+            0.0
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 42.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -51.0,
+            0.0
+          ],
+          "height": 20.0,
+          "off": false,
+          "op": "Join",
+          "radius": 42.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            0.0,
+            31.0,
+            -40.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            60.0,
+            20.0,
+            80.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            0.0,
+            -51.0,
+            -40.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            60.0,
+            20.0,
+            80.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            -92.0,
+            -51.0,
+            -20.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            50.0,
+            102.0,
+            50.0
+          ],
+          "type": "Box"
+        },
+        {
+          "axis": "X",
+          "base": [
+            -160.0,
+            0.0,
+            0.0
+          ],
+          "height": 70.0,
+          "off": false,
+          "op": "Join",
+          "radius": 34.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "X",
+          "base": [
+            -172.0,
+            0.0,
+            0.0
+          ],
+          "height": 12.0,
+          "off": false,
+          "op": "Join",
+          "radius": 26.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 44.0,
+          "plane": "YZ",
+          "shapes": [
+            {
+              "shape": "Rect",
+              "x0": -51.0,
+              "x1": 51.0,
+              "y0": -36.0,
+              "y1": 36.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 270.0,
+          "plane": "YZ",
+          "shapes": [
+            {
+              "shape": "Rect",
+              "x0": -26.0,
+              "x1": 26.0,
+              "y0": -26.0,
+              "y1": 26.0
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "off": false,
+          "op": "Join",
+          "sketches": [
+            7,
+            8
+          ],
+          "type": "Loft"
+        },
+        {
+          "axis": "X",
+          "base": [
+            268.0,
+            0.0,
+            0.0
+          ],
+          "height": 12.0,
+          "off": false,
+          "op": "Join",
+          "radius": 30.0,
+          "type": "Cylinder"
+        },
+        {
+          "at": [
+            121.972,
+            70.421,
+            464.884
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            12.0,
+            30.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "aluminum",
+      "name": "Forearm",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "axis": "X",
+          "base": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "height": 45.0,
+          "off": false,
+          "op": "Join",
+          "radius": 26.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            40.0,
+            19.0,
+            -26.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            50.0,
+            12.0,
+            52.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            40.0,
+            -31.0,
+            -26.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            50.0,
+            12.0,
+            52.0
+          ],
+          "type": "Box"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            90.0,
+            19.0,
+            0.0
+          ],
+          "height": 12.0,
+          "off": false,
+          "op": "Join",
+          "radius": 26.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "Y",
+          "base": [
+            90.0,
+            -31.0,
+            0.0
+          ],
+          "height": 12.0,
+          "off": false,
+          "op": "Join",
+          "radius": 26.0,
+          "type": "Cylinder"
+        },
+        {
+          "corner": [
+            36.0,
+            -31.0,
+            -26.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            10.0,
+            62.0,
+            52.0
+          ],
+          "type": "Box"
+        },
+        {
+          "at": [
+            359.16,
+            207.361,
+            406.669
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            12.0,
+            30.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "aluminum",
+      "name": "Wrist",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "features": [
+        {
+          "axis": "Y",
+          "base": [
+            0.0,
+            -18.0,
+            0.0
+          ],
+          "height": 36.0,
+          "off": false,
+          "op": "Join",
+          "radius": 22.0,
+          "type": "Cylinder"
+        },
+        {
+          "axis": "X",
+          "base": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "height": 52.0,
+          "off": false,
+          "op": "Join",
+          "radius": 17.0,
+          "type": "Cylinder"
+        },
+        {
+          "constraints": [],
+          "off": false,
+          "offset": 52.0,
+          "plane": "YZ",
+          "shapes": [
+            {
+              "cx": 0.0,
+              "cy": 0.0,
+              "r": 36.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 26.0,
+              "cy": 0.0,
+              "r": 3.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 13.0,
+              "cy": 22.517,
+              "r": 3.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": -13.0,
+              "cy": 22.517,
+              "r": 3.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": -26.0,
+              "cy": 0.0,
+              "r": 3.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": -13.0,
+              "cy": -22.517,
+              "r": 3.0,
+              "shape": "Circle"
+            },
+            {
+              "cx": 13.0,
+              "cy": -22.517,
+              "r": 3.0,
+              "shape": "Circle"
+            }
+          ],
+          "type": "Sketch"
+        },
+        {
+          "distance": 10.0,
+          "off": false,
+          "op": "Join",
+          "sketch": 2,
+          "symmetric": false,
+          "type": "Extrude"
+        },
+        {
+          "corner": [
+            62.0,
+            -44.0,
+            -20.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            36.0,
+            88.0,
+            40.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            98.0,
+            18.0,
+            -13.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            58.0,
+            12.0,
+            26.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            98.0,
+            -30.0,
+            -13.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            58.0,
+            12.0,
+            26.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            142.0,
+            8.0,
+            -13.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            14.0,
+            10.0,
+            26.0
+          ],
+          "type": "Box"
+        },
+        {
+          "corner": [
+            142.0,
+            -18.0,
+            -13.0
+          ],
+          "off": false,
+          "op": "Join",
+          "size": [
+            14.0,
+            10.0,
+            26.0
+          ],
+          "type": "Box"
+        },
+        {
+          "distance": 2.0,
+          "edges": [
+            [
+              98.0,
+              -44.0,
+              0.0
+            ]
+          ],
+          "off": false,
+          "type": "Chamfer"
+        },
+        {
+          "at": [
+            435.4,
+            251.378,
+            387.957
+          ],
+          "off": false,
+          "rot": [
+            0.0,
+            70.0,
+            30.0
+          ],
+          "type": "Move"
+        }
+      ],
+      "fixed": false,
+      "hidden": false,
+      "material": "steel",
+      "name": "Gripper",
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}
