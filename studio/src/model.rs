@@ -900,7 +900,13 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 // "All edges" means all sharp edges: seams and tangent joins have nothing to round.
                 let all: Vec<Vec3> = b.edges(0.05).map_err(ke)?.iter().map(|e| e.mid).collect();
                 let smooth = solidcraft_kernel::smooth_picks(b, &all).map_err(ke)?;
-                let sharp: Vec<Vec3> = all.into_iter().zip(smooth).filter(|(_, s)| !s).map(|(p, _)| p).collect();
+                if std::env::var_os("CUBA_EDGES").is_some() { for (p, s) in all.iter().zip(&smooth) { eprintln!("[edge] ({:.3}, {:.3}, {:.3}) smooth={s}", p.x, p.y, p.z); } }
+                // A seam (one face on both sides, as a sphere or a cylinder closes on itself) has no
+                // corner either; some engine versions don't count it as smooth, so check it here too.
+                let idx = solidcraft_kernel::blend_edges(b, &all).map_err(ke)?;
+                let topo = b.topology();
+                let seam: Vec<bool> = idx.iter().map(|&e| { let f = topo.edge_faces(e); f.len() < 2 || f[0] == f[1] }).collect();
+                let sharp: Vec<Vec3> = all.into_iter().zip(smooth).zip(seam).filter(|((_, s), m)| !s && !m).map(|((p, _), _)| p).collect();
                 if sharp.is_empty() { return Err("the part has no sharp edges to round".into()); }
                 sharp
             } else { edges.iter().map(|p| v3(*p)).collect() };

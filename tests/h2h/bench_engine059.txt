@@ -1,0 +1,7 @@
+part                      cuba_ms      sc_ms    ratio
+p1_plate_400_holes           9437      52706    5.59x
+p2_fillet_mixed               260        246    0.95x
+p3_spring                    1192        708    0.59x
+p4_enclosure                 3042       3729    1.23x
+p5_loft_shell                2846       1845    0.65x
+p6_thread_m10                2863       1841    0.64x
