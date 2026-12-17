@@ -41,7 +41,10 @@ fn main() {
     let silent = args.iter().any(|a| a == "--silent" || a == "/s");
     let uninstall = args.iter().any(|a| a == "--uninstall");
     if silent {
-        let r = if uninstall { uninstall_all() } else { install(&Opts { dir: default_dir(), path: true, cuba_files: true, open_with: true, start_menu: true, desktop: false }, &|_| {}) };
+        // Silent (winget, scripts, Cuba's own updates): update an existing install where it is, and
+        // wait for a running Cuba to close instead of failing on its locked files.
+        WAIT.store(true, std::sync::atomic::Ordering::Relaxed);
+        let r = if uninstall { uninstall_all() } else { install(&Opts { dir: installed_dir().unwrap_or_else(default_dir), path: true, cuba_files: true, open_with: true, start_menu: true, desktop: false }, &|_| {}) };
         if let Err(e) = r { eprintln!("cuba setup: {e}"); std::process::exit(1); }
         return;
     }
@@ -163,8 +166,19 @@ impl eframe::App for Wizard {
 
 fn inflate(z: &[u8]) -> Result<Vec<u8>, String> { miniz_oxide::inflate::decompress_to_vec(z).map_err(|e| format!("corrupt installer payload: {e:?}")) }
 
+/// Silent mode: retry files that are in use (Cuba still closing) for up to two minutes.
+static WAIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn write(path: &Path, data: &[u8]) -> Result<(), String> {
-    std::fs::write(path, data).map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { format!("{} is in use: close Cuba and try again", path.display()) } else { format!("{}: {e}", path.display()) })
+    let busy = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    let mut tries = 0;
+    let r = loop {
+        match std::fs::write(path, data) {
+            Err(e) if busy(&e) && WAIT.load(std::sync::atomic::Ordering::Relaxed) && tries < 240 => { tries += 1; std::thread::sleep(std::time::Duration::from_millis(500)); }
+            r => break r,
+        }
+    };
+    r.map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { format!("{} is in use: close Cuba and try again", path.display()) } else { format!("{}: {e}", path.display()) })
 }
 
 fn install(o: &Opts, say: &dyn Fn(&str)) -> Result<(), String> {

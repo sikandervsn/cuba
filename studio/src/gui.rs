@@ -24,6 +24,7 @@ pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> 
         system_fonts(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
         let mut app = App::new();
+        app.upd_rx = crate::update::check(&cc.egui_ctx, false);
         if let Some(p) = open { app.open(p, &cc.egui_ctx); }
         if let Some(p) = play {
             if p.cmds.iter().any(|c| matches!(c, Command::AddPart { .. })) { app.set_rib(Rib::Assemble); }
@@ -209,6 +210,12 @@ struct App {
     edit_group: Option<(usize, egui::Id)>,
     /// A step just added that is taken back if its build fails (see `add`).
     pending_add: Option<usize>,
+    /// Automatic update: the background check, a checked installer waiting for Cuba to close, and a
+    /// line for the status bar (after an update, or the answer to "Check for updates now").
+    upd_rx: Option<std::sync::mpsc::Receiver<crate::update::Found>>,
+    upd_ready: Option<crate::update::Ready>,
+    upd_msg: Option<String>,
+    upd_forced: bool,
     /// A ribbon button pressed from the command palette (Ctrl+K), taken by that button when drawn.
     press: Option<String>,
     /// Fit the view once the part just switched to is built (its size is not known before).
@@ -767,7 +774,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, fit_after_build: false, later: None, title_gen: (u64::MAX, false), picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
@@ -1561,6 +1568,17 @@ impl App {
                     if ui.button("3MF (slicers, keeps parts)").clicked() { self.later = Some(("Export 3MF", 2)); ui.close(); }
                     if ui.button("Drawing (SVG, 4 views)").clicked() { self.later = Some(("Export drawing", 2)); ui.close(); }
                 });
+                if crate::update::managed() {
+                    ui.separator();
+                    ui.menu_button("⟳  Updates", |ui| {
+                        let mut on = crate::update::enabled();
+                        if ui.checkbox(&mut on, "Update automatically").on_hover_text("Once a day Cuba asks GitHub for a newer version, downloads it and installs it when you close Cuba. Nothing about you or your designs is sent.").changed() { crate::update::set_enabled(on); }
+                        if ui.add_enabled(self.upd_rx.is_none(), egui::Button::new("Check for updates now")).clicked() {
+                            self.upd_forced = true; self.upd_msg = Some("Checking for updates…".into());
+                            self.upd_rx = crate::update::check(ui.ctx(), true); ui.close();
+                        }
+                    });
+                }
             });
             ui.add_space(4.0);
             if ui.add(egui::Button::new(RichText::new("⟲").size(16.0)).frame(false)).on_hover_text("Undo (Ctrl+Z)").clicked() { self.exec(Command::Undo); }
@@ -2769,6 +2787,7 @@ impl App {
 
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(r) = &self.upd_ready { crate::update::apply(r); }
         if let Some(p) = autosave_path() { let _ = std::fs::remove_file(&p); let _ = std::fs::remove_file(p.with_extension("restore.cuba")); }
     }
 
@@ -2779,6 +2798,16 @@ impl eframe::App for App {
         self.play_banner(ui.ctx());
         self.autosave_tick(ui.ctx());
         self.title_tick(&ui.ctx().clone());
+        if let Some(f) = self.upd_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            use crate::update::Found;
+            self.upd_rx = None;
+            match f {
+                Found::Ready(r) => { self.upd_msg = None; self.upd_ready = Some(r); }
+                Found::UpToDate if self.upd_forced => self.upd_msg = Some(format!("Cuba {} is up to date", crate::update::VERSION)),
+                Found::Failed(e) if self.upd_forced => self.upd_msg = Some(format!("Update check: {e}")),
+                _ => {}
+            }
+        }
         // A menu command that opens a dialog: run once the menu has closed on screen.
         if let Some((n, k)) = self.later.take() {
             if k == 0 { self.act(n, &ui.ctx().clone()); } else { self.later = Some((n, k - 1)); ui.ctx().request_repaint(); }
@@ -2851,6 +2880,10 @@ impl eframe::App for App {
                 ui.separator();
                 ui.label(format!("Size {:.1} × {:.1} × {:.1} mm", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
                 if !self.error.is_empty() { ui.separator(); ui.colored_label(Color32::from_rgb(240, 90, 70), &self.error); }
+                if let Some(r) = &self.upd_ready {
+                    ui.separator();
+                    ui.colored_label(Color32::from_rgb(120, 200, 140), format!("⬇ Cuba {} is ready: it installs when you close Cuba", r.version)).on_hover_text("Downloaded and checked. Turn automatic updates off in File > Updates.");
+                } else if let Some(m) = &self.upd_msg { ui.separator(); ui.weak(m); }
             });
         });
         egui::Panel::left("side").default_size(250.0).show(ui, |ui| if self.tab == Tab::Assembly { self.asm_panel(ui) } else { self.browser(ui) });

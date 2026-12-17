@@ -1,5 +1,10 @@
 Cuba 1.2.1 fixes how assemblies, holes, patterns, sketches and file exchange behave, and smooths many small parts of the window.
 
+**Installing and updating**
+- Cuba and its installer now start on any Windows 10 or 11 PC, including one that never had the Visual C++ runtime installed.
+- Copies installed with this installer update themselves: once a day Cuba checks for a newer release, downloads it, checks its signature and installs it when you close Cuba. Turn it off in File › Updates. The Microsoft Store keeps updating its own copy.
+- A silent install (`--silent`) updates an existing install in its own folder and waits for Cuba to close.
+
 **Assemblies**
 - A mate remembers the face direction it was made on. If that face goes away, Cuba says so instead of moving the part onto another face.
 - STEP export writes each part under its own name inside an assembly named after the file.

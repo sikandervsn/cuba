@@ -21,6 +21,8 @@ mod sketch;
 mod stepcache;
 #[cfg(feature = "gui")]
 mod gui;
+#[cfg(feature = "gui")]
+mod update;
 
 use model::{Command, Doc};
 use serde_json::{json, Value};

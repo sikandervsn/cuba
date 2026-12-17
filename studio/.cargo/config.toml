@@ -1,0 +1,4 @@
+# The C++ runtime (VCRUNTIME140.dll) is built into the exe, so Cuba and its installer start on a
+# clean Windows that never had the Visual C++ Redistributable installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
