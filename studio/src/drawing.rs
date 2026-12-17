@@ -71,6 +71,43 @@ fn simplify(p: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
     v
 }
 
+/// Outline of curved faces seen along `f`: mesh edges inside one face whose two triangles face
+/// opposite ways (one towards the viewer, one away).
+/// Each comes with the face's normal there (pointing out of the part), to test it from just outside.
+fn silhouettes(m: &TriMesh, f: V) -> Vec<(Vec<[f64; 3]>, V)> {
+    use std::collections::HashMap;
+    let key = |i: u32| { let p = m.pos[i as usize]; [(p[0] * 1e3).round() as i64, (p[1] * 1e3).round() as i64, (p[2] * 1e3).round() as i64] };
+    let normal = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize].map(|x| x as f64));
+        let (u, w) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        let l = dot(n, n).sqrt().max(1e-12);
+        n.map(|x| x / l)
+    };
+    let facing = |t: &[u32; 3]| dot(normal(t), f);
+    let mut seen: HashMap<([i64; 3], [i64; 3]), (usize, u32, u32)> = HashMap::new();
+    let mut out = Vec::new();
+    for (ti, t) in m.tris.iter().enumerate() {
+        for (i, j) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (ka, kb) = (key(i), key(j));
+            let k = if ka < kb { (ka, kb) } else { (kb, ka) };
+            match seen.remove(&k) {
+                Some((other, a, b)) => {
+                    if m.tri_face.get(other) != m.tri_face.get(ti) { continue; }
+                    let (s0, s1) = (facing(&m.tris[other]), facing(t));
+                    // Strictly opposite, not two triangles both seen edge-on.
+                    if s0 * s1 < 0.0 && s0.abs().max(s1.abs()) > 1e-4 {
+                        let (n0, n1) = (normal(&m.tris[other]), normal(t));
+                        out.push((vec![m.pos[a as usize].map(|x| x as f64), m.pos[b as usize].map(|x| x as f64)], [n0[0] + n1[0], n0[1] + n1[1], n0[2] + n1[2]]));
+                    }
+                }
+                None => { seen.insert(k, (ti, i, j)); }
+            }
+        }
+    }
+    out
+}
+
 /// `parts`: placed meshes and edges (world coordinates). Returns the SVG text.
 pub fn svg(parts: &[(TriMesh, Vec<Vec<[f64; 3]>>)], title: &str, info: &str) -> Result<String, String> {
     if parts.iter().all(|p| p.0.tris.is_empty()) { return Err("nothing to draw".into()); }
@@ -96,8 +133,18 @@ pub fn svg(parts: &[(TriMesh, Vec<Vec<[f64; 3]>>)], title: &str, info: &str) -> 
         for (m, _) in parts { for t in &m.tris { let [x, y, z] = t.map(|i| pr(m.pos[i as usize].map(|c| c as f64))); zb.tri(x, y, z); } }
         let eps = diag * 4e-3;
         let (mut vis, mut hid): (Vec<Vec<[f64; 2]>>, Vec<Vec<[f64; 2]>>) = (vec![], vec![]);
-        for (_, edges) in parts {
-            for e in edges {
+        for (m, edges) in parts {
+            // Round faces have no edge along their outline: draw where they turn away from the viewer.
+            let sil = silhouettes(m, v.f);
+            let plain = edges.iter().map(|e| (e, None));
+            // An outline is tested two pixels outside it: right on it, the round face's own nearer
+            // surface would count as hiding it.
+            let outl = sil.iter().map(|(e, n)| {
+                let d = [dot(*n, v.r), dot(*n, v.u)];
+                let l = d[0].hypot(d[1]).max(1e-12);
+                (e, Some([d[0] / l * 2.0 / zb.s, d[1] / l * 2.0 / zb.s]))
+            });
+            for (e, shift) in plain.chain(outl) {
                 let mut cur: Option<(bool, Vec<[f64; 2]>)> = None;
                 for w in e.windows(2) {
                     let (p0, p1) = (pr(w[0]), pr(w[1]));
@@ -106,7 +153,7 @@ pub fn svg(parts: &[(TriMesh, Vec<Vec<[f64; 3]>>)], title: &str, info: &str) -> 
                         if i == 0 && cur.is_some() { continue; }
                         let t = i as f64 / n as f64;
                         let q = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t];
-                        let s = zb.seen(q, eps);
+                        let s = match shift { Some(d) => zb.seen([q[0] + d[0], q[1] + d[1], q[2]], eps), None => zb.seen(q, eps) };
                         match &mut cur {
                             Some((k, pts)) if *k == s => pts.push([q[0], q[1]]),
                             _ => {

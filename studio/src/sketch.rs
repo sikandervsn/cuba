@@ -31,6 +31,10 @@ pub enum Con {
     ArcRadius { l: LRef, r: f64 },
     /// The two sides meeting at a polyline vertex are tangent (smooth joint).
     Smooth { p: PRef },
+    /// The point's x (its distance from the sketch's Y axis, signed): dimensions to the origin.
+    FixX { p: PRef, x: f64 },
+    /// The point's y (its distance from the sketch's X axis, signed).
+    FixY { p: PRef, y: f64 },
 }
 
 impl Con {
@@ -42,7 +46,7 @@ impl Con {
             Con::HDistance { .. } => "Horizontal distance", Con::VDistance { .. } => "Vertical distance", Con::Radius { .. } => "Radius",
             Con::EqualRadius { .. } => "Equal radius", Con::Angle { .. } => "Angle", Con::PointOnLine { .. } => "Point on line",
             Con::Midpoint { .. } => "Midpoint", Con::Tangent { .. } => "Tangent", Con::ArcRadius { .. } => "Arc radius",
-            Con::Smooth { .. } => "Smooth joint",
+            Con::Smooth { .. } => "Smooth joint", Con::FixX { .. } => "X from origin", Con::FixY { .. } => "Y from origin",
         }
     }
     /// The dimension value, if this constraint has one.
@@ -51,6 +55,8 @@ impl Con {
             Con::Length { d, .. } | Con::Distance { d, .. } | Con::HDistance { d, .. } | Con::VDistance { d, .. } => Some(d),
             Con::Radius { r, .. } | Con::ArcRadius { r, .. } => Some(r),
             Con::Angle { deg, .. } => Some(deg),
+            Con::FixX { x, .. } => Some(x),
+            Con::FixY { y, .. } => Some(y),
             _ => None,
         }
     }
@@ -84,6 +90,8 @@ pub fn map_refs(c: &Con, fs: &dyn Fn(usize) -> Option<usize>, fp: &dyn Fn(PRef) 
         Con::Tangent { l, s } => Con::Tangent { l: fl(l)?, s: fs(s)? },
         Con::ArcRadius { l, r } => Con::ArcRadius { l: fl(l)?, r },
         Con::Smooth { p } => Con::Smooth { p: fp(p)? },
+        Con::FixX { p, x } => Con::FixX { p: fp(p)?, x },
+        Con::FixY { p, y } => Con::FixY { p: fp(p)?, y },
     })
 }
 
@@ -184,6 +192,8 @@ fn residuals(m: &Map, cons: &[Con], x: &[f64], out: &mut Vec<f64>) -> Result<(),
     for c in cons {
         match *c {
             Con::Fix { p, at } => { let q = pt(m.p(p)?); out.push(q[0] - at[0]); out.push(q[1] - at[1]); }
+            Con::FixX { p, x: v } => out.push(x[m.p(p)?] - v),
+            Con::FixY { p, y: v } => out.push(x[m.p(p)? + 1] - v),
             Con::Coincident { a, b } => { let (p, q) = (pt(m.p(a)?), pt(m.p(b)?)); out.push(p[0] - q[0]); out.push(p[1] - q[1]); }
             Con::Horizontal { l } => out.push(vec(m.l(l)?)[1]),
             Con::Vertical { l } => out.push(vec(m.l(l)?)[0]),

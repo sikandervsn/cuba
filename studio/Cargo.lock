@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "cuba"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "eframe",
  "miniz_oxide 0.8.9",

@@ -83,8 +83,11 @@ pub enum Feature {
     /// `count2`/`step2`: a second direction, for a grid (count × count2 copies in all).
     Pattern { count: u32, step: [f64; 3], #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize>,
         #[serde(default = "one_u", skip_serializing_if = "is_one")] count2: u32, #[serde(default, skip_serializing_if = "zero3")] step2: [f64; 3] },
-    CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
-    Mirror { plane: PlaneSel, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize> },
+    /// `center`: a point on the axis (a bolt circle round an off-centre bore); the origin by default.
+    CircularPattern { count: u32, #[serde(default)] axis: Axis, #[serde(default = "full")] angle_deg: f64, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize>,
+        #[serde(default, skip_serializing_if = "zero3")] center: [f64; 3] },
+    /// `offset`: the mirror plane moved along its normal (mirror across the part's middle, not the origin).
+    Mirror { plane: PlaneSel, #[serde(default, skip_serializing_if = "Vec::is_empty")] features: Vec<usize>, #[serde(default, skip_serializing_if = "is_zero")] offset: f64 },
     /// Sheet metal part from an open line in a sketch (the sheet's middle): thickness, inside bend radius,
     /// width (extruded from the sketch plane) and K-factor for the flat length.
     /// Move faces (points on them) along their normals; the neighbours stretch to follow.
@@ -96,7 +99,8 @@ pub enum Feature {
     /// Cut the solid with a plane (perpendicular to the chosen plane's normal at offset) and keep one side.
     Split { plane: PlaneSel, #[serde(default)] offset: f64, #[serde(default)] flip: bool },
     /// Solids from a STEP (.step/.stp) or IGES (.igs/.iges) file made in other CAD.
-    Import { path: String, #[serde(default)] op: Op },
+    /// `body`: only that solid of the file (0-based); none = every solid, joined.
+    Import { path: String, #[serde(default)] op: Op, #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<usize> },
     SheetMetal { sketch: usize, thickness: f64, #[serde(default)] bend_radius: f64, width: f64, #[serde(default = "kfac")] k_factor: f64, #[serde(default)] op: Op },
     /// A real modelled ISO metric thread (60° flanks, flat crest and root). `at`: centre of the
     /// cylinder's end where the thread starts; `dir`: along the cylinder into the part. External: cut
@@ -245,6 +249,10 @@ pub struct Doc {
     pub status: String,
     undo: Vec<Snap>,
     redo: Vec<Snap>,
+    /// Set by the window while one number field is typed in or dragged: an Edit of the same step as
+    /// the last command joins that command's undo step instead of making one per keystroke.
+    pub merge_edit: bool,
+    last_edit: Option<usize>,
     /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
     /// an edit replays only from the first changed feature.
     steps: Vec<(u64, Option<Body>, bool)>,
@@ -279,6 +287,12 @@ pub const MATERIALS: [&str; 9] = ["steel", "stainless", "aluminum", "titanium", 
 fn v3(a: [f64; 3]) -> Vec3 { Vec3::new(a[0], a[1], a[2]) }
 fn axis_v(a: Axis) -> Vec3 { match a { Axis::X => Vec3::X, Axis::Y => Vec3::Y, Axis::Z => Vec3::Z } }
 fn ke(e: impl std::fmt::Display) -> String { e.to_string() }
+
+const SWEEP_HELP: &str = "the sweep could not be made: the profile has open, crossing or overlapping curves, or the path bends tighter than the profile. Sweep one clean closed shape, or give the path a larger bend radius";
+/// A kernel message meant for its developers (internal names, stages) is replaced by `help`.
+fn plain(m: String, help: &str) -> String {
+    if ["SmApi", "solidcore", "manifold_boolean", "SMLib", ":p4:", "boolean:merge"].iter().any(|k| m.contains(k)) { help.to_string() } else { m }
+}
 
 /// A sketch plane anywhere: through `origin`, facing `normal`; its x axis along `x` (projected
 /// onto the plane), or level (horizontal) when not given.
@@ -867,7 +881,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             if path.len() < 2 { return Err("sweep path needs at least 2 points".into()); }
             let segs = if *smooth { smooth_path(path)? } else { bent_path(path, *bend)? };
             let ctl = solidcraft_kernel::SweepControl { twist: twist_deg.to_radians(), scale: *scale, ..Default::default() };
-            let bodies = rg.iter().map(|r| solidcraft_kernel::sweep_with(&pl, r, &segs, &ctl).map_err(ke)).collect::<Result<Vec<_>, _>>()?;
+            let bodies = rg.iter().map(|r| solidcraft_kernel::sweep_with(&pl, r, &segs, &ctl).map_err(|e| plain(ke(e), SWEEP_HELP))).collect::<Result<Vec<_>, _>>()?;
             combine(body, join_all(bodies)?, *op)?
         }
         Feature::Loft { sketches, op } => {
@@ -956,11 +970,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             }).collect::<Result<Vec<_>, _>>();
             repeat(items, i, features, body, &copies)?
         }
-        Feature::CircularPattern { count, axis, angle_deg, features } => {
+        Feature::CircularPattern { count, axis, angle_deg, features, center } => {
             if !(1..=360).contains(count) { return Err(format!("pattern count {count} must be 1..360")); }
             let n = *count;
             let step = if (angle_deg - 360.0).abs() < 1e-9 { TAU / n as f64 } else { angle_deg.to_radians() / (n.max(2) - 1) as f64 };
-            let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, Vec3::ZERO, axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
+            let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, v3(*center), axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
             repeat(items, i, features, body, &copies)?
         }
         Feature::Thread { .. } => {
@@ -1049,7 +1063,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let keep: Vec<Body> = parts.into_iter().filter(|b| (side(b) > 0.0) != *flip).collect();
             Some(join_all(keep).map_err(|_| "the plane does not cut the part (nothing on that side)".to_string())?)
         }
-        Feature::Import { path, op } => {
+        Feature::Import { path, op, body: pick } => {
             let low = path.to_ascii_lowercase();
             let bodies: Vec<Body> = if low.ends_with(".stl") || low.ends_with(".3mf") {
                 let m = crate::meshio::body(&crate::meshio::read_triangles(path)?)?;
@@ -1060,6 +1074,8 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             imp.bodies.into_iter().map(|b| b.body).collect()
             };
             if bodies.is_empty() { return Err(format!("no solids in {path}")); }
+            let n = bodies.len();
+            let bodies = match pick { Some(k) => vec![bodies.into_iter().nth(*k).ok_or(format!("{path} has {n} solids, not {}", k + 1))?], None => bodies };
             combine(body, join_all(bodies)?, *op)?
         }
         Feature::SheetMetal { width, op, .. } => {
@@ -1068,9 +1084,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let (s, e) = if *width > 0.0 { (0.0, *width) } else { (*width, 0.0) };
             combine(body, join_all(solidcraft_kernel::extrude(&pl, &regions(&[prof])?, s, e).map_err(ke)?)?, *op)?
         }
-        Feature::Mirror { plane, features } => {
+        Feature::Mirror { plane, features, offset } => {
             let d = match plane { PlaneSel::XY => [1.0, 1.0, -1.0], PlaneSel::XZ => [1.0, -1.0, 1.0], PlaneSel::YZ => [-1.0, 1.0, 1.0] };
-            let m = [[d[0], 0.0, 0.0, 0.0], [0.0, d[1], 0.0, 0.0], [0.0, 0.0, d[2], 0.0], [0.0, 0.0, 0.0, 1.0]];
+            // x' = d·x + t, with t = 2·offset on the mirrored axis (column-major for the kernel).
+            let t = d.map(|k| if k < 0.0 { 2.0 * offset } else { 0.0 });
+            let m = [[d[0], 0.0, 0.0, 0.0], [0.0, d[1], 0.0, 0.0], [0.0, 0.0, d[2], 0.0], [t[0], t[1], t[2], 1.0]];
             let copies = |b: &Body| Ok(vec![solidcraft_kernel::transform_matrix(b, m).map_err(ke)?]);
             repeat(items, i, features, body, &copies)?
         }
@@ -1105,6 +1123,7 @@ impl Doc {
         self.material = self.parts.get(self.active).map(|p| p.material.clone()).unwrap_or_else(|| "steel".into());
     }
     fn snapshot(&mut self) {
+        self.last_edit = None;
         let s = self.snap();
         self.undo.push(s);
         if self.undo.len() > 200 { self.undo.remove(0); }
@@ -1178,7 +1197,12 @@ impl Doc {
         self.snapshot();
         f(&mut self.mates);
         match self.solve_mates() {
-            Ok(r) if r.ok => { self.rebuild(); Ok(()) }
+            Ok(r) if r.ok => {
+                let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
+                asm::pin_dirs(&mut self.mates, &meshes);
+                self.rebuild();
+                Ok(())
+            }
             r => {
                 let s = self.undo.pop().ok_or("undo")?;
                 self.restore(s);
@@ -1189,6 +1213,7 @@ impl Doc {
     }
 
     pub fn run(&mut self, cmd: Command) -> Result<Value, String> {
+        if !matches!(cmd, Command::Edit { .. }) { self.last_edit = None; }
         // A command that reads the model never sees one out of date.
         if !cmd.is_modelling() && !matches!(cmd, Command::Save { .. } | Command::Load { .. }) && self.stale && !self.defer { self.refresh(); }
         let cmd = match cmd {
@@ -1200,7 +1225,13 @@ impl Doc {
             Command::Add { feature } => { self.snapshot(); self.items.push(Item { f: feature, off: false }); self.rebuild(); }
             Command::Edit { index, feature } => {
                 let it = self.items.get_mut(index).ok_or("no such feature")?;
-                if it.f != feature { self.snapshot(); self.items[index].f = feature; self.rebuild(); }
+                if it.f != feature {
+                    let merge = self.merge_edit && self.last_edit == Some(index) && !self.undo.is_empty();
+                    if merge { self.redo.clear(); } else { self.snapshot(); }
+                    self.last_edit = Some(index);
+                    self.items[index].f = feature;
+                    self.rebuild();
+                }
             }
             Command::Delete { index } => {
                 if index >= self.items.len() { return Err("no such feature".into()); }
@@ -1310,9 +1341,25 @@ impl Doc {
                 self.status = format!("Saved STL: {path}");
             }
             Command::ExportStep { path } => {
-                let placed = self.placed_bodies()?;
-                if placed.is_empty() { return Err("needs a solid first".into()); }
-                let s = solidcraft_kernel::step_export(&placed.iter().map(|x| &x.1).collect::<Vec<_>>(), "Cuba").map_err(ke)?;
+                // One product per part, named as in Cuba, placed in an assembly named after the file
+                // (a single part is written on its own); the header says Cuba wrote it.
+                let shown: Vec<usize> = (0..self.parts.len()).filter(|&i| !self.parts[i].hidden && self.part_body(i).is_some()).collect();
+                if shown.is_empty() { return Err("needs a solid first".into()); }
+                let file = std::path::Path::new(&path);
+                let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "design".into());
+                let mut products: Vec<solidcraft_kernel::ExportProduct> = shown.iter().map(|&i| {
+                    let b = self.part_body(i).expect("shown parts have a solid");
+                    solidcraft_kernel::ExportProduct { name: self.parts[i].name.clone(), bodies: vec![solidcraft_kernel::ExportBody { name: self.parts[i].name.clone(), body: b, color: b.color() }], children: vec![] }
+                }).collect();
+                let root = if shown.len() == 1 && self.parts[shown[0]].at == [0.0; 3] && self.parts[shown[0]].rot == [0.0; 3] { 0 } else {
+                    let children = shown.iter().enumerate().map(|(k, &i)| (k, asm::kernel(&self.parts[i].matrix()), self.parts[i].name.clone())).collect();
+                    products.push(solidcraft_kernel::ExportProduct { name: stem.clone(), bodies: vec![], children });
+                    products.len() - 1
+                };
+                let header = solidcraft_kernel::StepHeader { file_name: file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), organization: String::new(), description: format!("Cuba design {stem}"), ..Default::default() };
+                let s = solidcraft_kernel::step_export_products(&products, root, &header).map_err(ke)?;
+                // The kernel names its own program in the header: this file was written by Cuba.
+                let s = match s.find("ENDSEC;") { Some(e) => s[..e].replace("'SolidCraft'", concat!("'Cuba ", env!("CARGO_PKG_VERSION"), "'")) + &s[e..], None => s };
                 std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STEP: {path}");
             }
@@ -1471,6 +1518,10 @@ impl Doc {
 
     /// The model needs building (an edit since the last build).
     pub fn is_stale(&self) -> bool { self.stale }
+    /// Goes up with every change to the model (the window's unsaved mark is worked out again then).
+    pub fn edit_count(&self) -> u64 { self.gen }
+    /// Forget what Redo would bring back (a refused step must not come back with Ctrl+Y).
+    pub fn drop_redo(&mut self) { self.redo.clear(); }
 
     /// What a build on another thread needs, and nothing else (no undo history): the parts, the
     /// mates and every cache, cheap to copy (solids are shared, not copied).
@@ -1919,6 +1970,19 @@ pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock:
 fn prof() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var_os("CUBA_PROFILE").is_some()) }
 
 fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
+
+/// The names of the solids in a STEP file (the part each sits in), to import them as separate parts;
+/// empty when it is not a STEP file or cannot be read.
+pub fn step_solids(path: &str) -> Vec<String> {
+    let low = path.to_ascii_lowercase();
+    if !(low.ends_with(".step") || low.ends_with(".stp")) { return vec![]; }
+    let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
+    let Ok(imp) = solidcraft_kernel::step_import(&text) else { return vec![] };
+    imp.bodies.iter().enumerate().map(|(k, b)| {
+        let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or_else(|| b.name.clone());
+        if n.trim().is_empty() { format!("Body {}", k + 1) } else { n }
+    }).collect()
+}
 
 fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
 

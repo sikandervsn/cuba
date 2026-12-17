@@ -37,14 +37,21 @@ impl Part {
 pub enum Mate {
     /// Flat face of part `a` (point `fa` on it, in a's own coordinates) against a flat face of part `b`:
     /// they touch with gap `offset` and face each other; `flip` makes them face the same way (flush).
-    Planar { a: usize, fa: V, b: usize, fb: V, #[serde(default)] offset: f64, #[serde(default)] flip: bool },
+    /// `da`/`db`: the face normal (or axis) when the mate was made, in the part's own coordinates.
+    /// After an edit the mate keeps to a face pointing that way, and says so if there is none,
+    /// rather than jumping to whatever face is now nearest.
+    Planar { a: usize, fa: V, b: usize, fb: V, #[serde(default)] offset: f64, #[serde(default)] flip: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")] da: Option<V>, #[serde(default, skip_serializing_if = "Option::is_none")] db: Option<V> },
     /// Round faces share one axis (pin in hole, shaft in bearing).
-    Concentric { a: usize, fa: V, b: usize, fb: V },
+    Concentric { a: usize, fa: V, b: usize, fb: V,
+        #[serde(default, skip_serializing_if = "Option::is_none")] da: Option<V>, #[serde(default, skip_serializing_if = "Option::is_none")] db: Option<V> },
 }
 
 impl Mate {
     pub fn parts(&self) -> (usize, usize) { match *self { Mate::Planar { a, b, .. } | Mate::Concentric { a, b, .. } => (a, b) } }
     pub fn parts_mut(&mut self) -> (&mut usize, &mut usize) { match self { Mate::Planar { a, b, .. } | Mate::Concentric { a, b, .. } => (a, b) } }
+    pub fn picks(&self) -> (V, V, Option<V>, Option<V>) { match *self { Mate::Planar { fa, fb, da, db, .. } | Mate::Concentric { fa, fb, da, db, .. } => (fa, fb, da, db) } }
+    pub fn dirs_mut(&mut self) -> (&mut Option<V>, &mut Option<V>) { match self { Mate::Planar { da, db, .. } | Mate::Concentric { da, db, .. } => (da, db) } }
     pub fn name(&self) -> &'static str { match self { Mate::Planar { flip: false, .. } => "Planar", Mate::Planar { .. } => "Flush", Mate::Concentric { .. } => "Concentric" } }
 }
 
@@ -116,10 +123,36 @@ pub fn face_within(m: &TriMesh, q: V, tol: f64) -> Option<u32> {
 }
 
 /// The face of `m` nearest to `q` (part coordinates), as a plane or, if curved, its axis.
-pub fn face_geo(m: &TriMesh, q: V) -> Option<Geo> {
+pub fn face_geo(m: &TriMesh, q: V) -> Option<Geo> { geo_of(m, face_at(m, q)?) }
+
+/// The face a mate means: the nearest one of the right kind (flat or round) whose normal or axis
+/// is parallel to `dir` (when known). Only when the nearest face does not fit are the others looked
+/// at, so a mate whose face is still there costs no more than before.
+pub fn mate_geo(m: &TriMesh, q: V, plane: bool, dir: Option<V>) -> Result<Geo, &'static str> {
+    let fits = |g: &Geo| match (g, dir) {
+        (Geo::Plane { .. }, _) if !plane => false,
+        (Geo::Axis { .. }, _) if plane => false,
+        (Geo::Plane { n, .. }, Some(d)) => dot(*n, unit(d)) > 0.999,
+        (Geo::Axis { d: a, .. }, Some(d)) => dot(*a, unit(d)).abs() > 0.999,
+        _ => true,
+    };
+    let near = face_at(m, q).ok_or("face not found")?;
+    if let Some(g) = geo_of(m, near).filter(fits) { return Ok(g); }
+    // The other faces, nearest to the picked point first.
     let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
-    let (ti, _) = m.tris.iter().enumerate().map(|(i, t)| (i, tri_dist(q, p(t[0]), p(t[1]), p(t[2])))).min_by(|a, b| a.1.total_cmp(&b.1))?;
-    let face = *m.tri_face.get(ti)?;
+    let mut best: Vec<(f64, u32)> = Vec::new();
+    for (t, f) in m.tris.iter().zip(&m.tri_face) {
+        let d = tri_dist(q, p(t[0]), p(t[1]), p(t[2]));
+        match best.iter_mut().find(|b| b.1 == *f) { Some(b) => { if d < b.0 { b.0 = d; } } None => best.push((d, *f)) }
+    }
+    best.sort_by(|a, b| a.0.total_cmp(&b.0));
+    best.iter().filter(|b| b.1 != near).take(24).find_map(|b| geo_of(m, b.1).filter(fits))
+        .ok_or(if plane { "its flat face is gone (no face near it points the same way): delete the mate and pick the faces again" } else { "its round face is gone (no round face near it on the same axis): delete the mate and pick the faces again" })
+}
+
+/// Face `face` of `m` as a plane or, if curved, its axis.
+pub fn geo_of(m: &TriMesh, face: u32) -> Option<Geo> {
+    let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
     let mut ns = Vec::new();
     let mut verts = Vec::new();
     let (mut sum_n, mut cen, mut area) = ([0.0; 3], [0.0; 3], 0.0);
@@ -192,14 +225,19 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
     let mut geos = Vec::new();
     for (k, mt) in mates.iter().enumerate() {
         let (a, b) = mt.parts();
-        let (fa, fb) = match *mt { Mate::Planar { fa, fb, .. } | Mate::Concentric { fa, fb, .. } => (fa, fb) };
+        let (fa, fb, da, db) = mt.picks();
         if a >= parts.len() || b >= parts.len() || a == b { return Err(format!("mate {}: needs two different parts", k + 1)); }
-        let ga = meshes.get(a).and_then(|m| face_geo(m, fa)).ok_or(format!("mate {}: face not found on {}", k + 1, parts[a].name))?;
-        let gb = meshes.get(b).and_then(|m| face_geo(m, fb)).ok_or(format!("mate {}: face not found on {}", k + 1, parts[b].name))?;
         let want_plane = matches!(mt, Mate::Planar { .. });
-        let fine = |g: &Geo| matches!(g, Geo::Plane { .. }) == want_plane;
-        if !fine(&ga) || !fine(&gb) { return Err(format!("mate {}: {} needs {} faces", k + 1, mt.name(), if want_plane { "flat" } else { "round" })); }
-        geos.push((ga, gb));
+        let side = |i: usize, f: V, d: Option<V>| -> Result<Geo, String> {
+            let m = meshes.get(i).ok_or(format!("mate {}: face not found on {}", k + 1, parts[i].name))?;
+            match mate_geo(m, f, want_plane, d) {
+                Ok(g) => Ok(g),
+                // A new mate on the wrong kind of face: say what it needs.
+                Err(_) if d.is_none() => Err(format!("mate {}: {} needs {} faces", k + 1, mt.name(), if want_plane { "flat" } else { "round" })),
+                Err(e) => Err(format!("mate {} ({} on {}): {e}", k + 1, mt.name(), parts[i].name)),
+            }
+        };
+        geos.push((side(a, fa, da)?, side(b, fb, db)?));
     }
     let free: Vec<usize> = (0..parts.len()).filter(|&i| !parts[i].fixed && mates.iter().any(|m| { let (a, b) = m.parts(); a == i || b == i })).collect();
     if mates.is_empty() || free.is_empty() {
@@ -280,6 +318,19 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
         parts[i].rot = euler(&m).map(|a| { (a.to_degrees() * 1e6).round() / 1e6 });
     }
     Ok(Report { ok: c < 1e-10, dof: n.saturating_sub(rank) })
+}
+
+/// Remember which way each mate's faces point (once, when the mate is made), so later edits keep it on them.
+pub fn pin_dirs(mates: &mut [Mate], meshes: &[&TriMesh]) {
+    for mt in mates.iter_mut() {
+        let (a, b) = mt.parts();
+        let (fa, fb, _, _) = mt.picks();
+        let dir = |i: usize, f: V| meshes.get(i).and_then(|m| face_geo(m, f)).map(|g| match g { Geo::Plane { n, .. } => n, Geo::Axis { d, .. } => d });
+        let (na, nb) = (dir(a, fa), dir(b, fb));
+        let (da, db) = mt.dirs_mut();
+        if da.is_none() { *da = na; }
+        if db.is_none() { *db = nb; }
+    }
 }
 
 /// `m` rotated by `ang` about unit axis `k` (applied after m).

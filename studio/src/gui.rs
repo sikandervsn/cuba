@@ -42,7 +42,12 @@ const MATES: [(&str, &str); 3] = [("⊟ Planar", "Click a flat face on one part,
 
 /// A picked sketch entity: point, line or circle.
 #[derive(PartialEq, Clone, Copy, Debug)]
-enum Ent { P([usize; 2]), L([usize; 2]), C(usize) }
+/// O, AX, AY: the sketch's origin and its X / Y axes (to dimension to; never moved or deleted).
+enum Ent { P([usize; 2]), L([usize; 2]), C(usize), O, AX, AY }
+impl Ent {
+    /// The shape this entity belongs to (none for the origin and axes).
+    fn shape(&self) -> Option<usize> { match self { Ent::P(p) | Ent::L(p) => Some(p[0]), Ent::C(c) => Some(*c), _ => None } }
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab { Design, Assembly }
@@ -154,7 +159,9 @@ fn theme() -> egui::Visuals {
     v.widgets.inactive.weak_bg_fill = Color32::from_rgb(54, 59, 70);
     v.widgets.inactive.bg_fill = Color32::from_rgb(54, 59, 70);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(66, 72, 86);
-    v.widgets.active.weak_bg_fill = ACCENT;
+    // Pressed or keyboard-focused: an outline, so it never looks like a selected toggle (filled blue).
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(70, 78, 94);
+    v.widgets.active.bg_stroke = Stroke::new(1.5, Color32::from_rgb(120, 185, 255));
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] { w.corner_radius = 4.into(); }
     v.window_corner_radius = 6.into();
     v.menu_corner_radius = 6.into();
@@ -189,6 +196,27 @@ struct App {
     drag_pt: Option<[usize; 2]>,
     poly_n: u32,
     drag: Option<([f64; 2], [f64; 2])>,
+    /// Click-click drawing: the first click, the shape it would make with the pointer, and "the second click came".
+    click_a: Option<[f64; 2]>,
+    click_preview: Option<([f64; 2], [f64; 2])>,
+    drag_done: bool,
+    /// Sketch undo: earlier states of the sketch being edited (Ctrl+Z), the ones undone (Ctrl+Y), the last seen.
+    sk_undo: Vec<(Vec<Shape2>, Vec<Con>)>,
+    sk_redo: Vec<(Vec<Shape2>, Vec<Con>)>,
+    sk_seen: (Vec<Shape2>, Vec<Con>),
+    sk_on: bool,
+    /// Number-field edits merged into one undo step: the step and the field being typed in or dragged.
+    edit_group: Option<(usize, egui::Id)>,
+    /// A step just added that is taken back if its build fails (see `add`).
+    pending_add: Option<usize>,
+    /// A ribbon button pressed from the command palette (Ctrl+K), taken by that button when drawn.
+    press: Option<String>,
+    /// Fit the view once the part just switched to is built (its size is not known before).
+    fit_after_build: bool,
+    /// A menu command that opens a file dialog, run two frames later so the menu is gone first.
+    later: Option<(&'static str, u8)>,
+    /// Edit count the window title was last worked out at, and its unsaved mark.
+    title_gen: (u64, bool),
     picked: Vec<[f64; 3]>,
     selected: Option<usize>,
     hole_d: f64,
@@ -241,13 +269,15 @@ fn f3(a: [f64; 3]) -> V3 { [a[0] as f32, a[1] as f32, a[2] as f32] }
 struct View { eye: V3, r: V3, u: V3, f: V3, focal: f32, c: Pos2, ortho: f32 }
 
 impl View {
-    fn new(cam: &Cam, rect: Rect) -> View {
+    /// `href`: the height the scale is set from. It follows the window, not the 3D area, so a ribbon,
+    /// panel or message changing size never zooms the view (the next click lands where you aimed).
+    fn new(cam: &Cam, rect: Rect, href: f32) -> View {
         let (cp, sp) = (cam.pitch.cos(), cam.pitch.sin());
         let eye = [cam.target[0] + cam.dist * cp * cam.yaw.cos(), cam.target[1] + cam.dist * cp * cam.yaw.sin(), cam.target[2] + cam.dist * sp];
         let f = norm(sub(cam.target, eye));
         let up = if cp.abs() < 1e-3 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
         let r = norm(cross(f, up));
-        let focal = rect.height() / (2.0 * 0.4f32.tan());
+        let focal = href / (2.0 * 0.4f32.tan());
         if cam.ortho {
             // Same scale as perspective at the target, camera pulled far back so nothing is clipped.
             let back = cam.dist + 20000.0;
@@ -400,13 +430,18 @@ fn load_recent() -> Vec<String> {
 }
 
 /// Everything the command palette (Ctrl+K) can run: name, shortcut, what it does.
-const ACTIONS: [(&str, &str, &str); 36] = [
+const ACTIONS: &[(&str, &str, &str)] = &[
     ("New design", "", "Start an empty design"), ("Open…", "", "Open a design, script, STL, 3MF, STEP or IGES"), ("Save", "Ctrl+S", "Save the design"), ("Save as…", "", "Save under a new name"),
     ("Undo", "Ctrl+Z", "Undo the last change"), ("Redo", "Ctrl+Y", "Redo"),
     ("Line", "L", "Sketch lines and arcs"), ("Rectangle", "R", "Sketch a rectangle"), ("Circle", "C", "Sketch a circle"), ("Polygon", "P", "Sketch a regular polygon"),
-    ("Slot", "", "Sketch a slot"), ("Spline", "", "Sketch a smooth curve"), ("Trim", "T", "Trim sketch curves"), ("Constrain", "D", "Select sketch items to constrain"),
+    ("Slot", "S", "Sketch a slot"), ("Spline", "", "Sketch a smooth curve"), ("Trim", "T", "Trim sketch curves"), ("Constrain", "D", "Select sketch items to constrain"),
     ("Sketch on face", "", "Click a flat face to sketch on it"), ("Finish sketch", "Esc", "Close the sketch"),
     ("Extrude", "E", "Pull the last sketch into a solid"), ("Revolve", "", "Spin the last sketch into a solid"),
+    ("Sweep", "", "Sweep the last sketch along a path"), ("Loft", "", "Blend between the last two sketches"), ("Coil", "", "Sweep the last sketch along a helix: springs"),
+    ("Sheet metal", "", "Bend an open line into a sheet"), ("Shell", "", "Hollow the part: pick faces to leave open"), ("Draft", "", "Tilt side faces for moulding"),
+    ("Delete face", "", "Remove a feature by deleting its faces"), ("Split", "", "Cut the part with a plane, keep one side"),
+    ("Linear pattern", "", "Repeat the last step in a row or grid"), ("Circular pattern", "", "Repeat the last step around an axis"), ("Mirror", "", "Mirror the last step across a plane"),
+    ("Section", "", "Cut the view open to see inside"), ("Import STEP / IGES", "", "Bring in solids from other CAD"), ("Interference", "", "Find parts that overlap"),
     ("Box", "", "Add a box"), ("Cylinder", "", "Add a cylinder"), ("Hole", "H", "Click a face to drill a hole"),
     ("Fillet", "F", "Round edges"), ("Chamfer", "", "Bevel edges"), ("Push/pull", "Q", "Move faces in or out"),
     ("Measure", "M", "Distance between points, face area"), ("Mass properties", "", "Volume, area, mass, centre of mass"),
@@ -421,6 +456,10 @@ fn autosave_path() -> Option<std::path::PathBuf> {
 
 fn num(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
     ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(0.5).max_decimals(3)).changed() }).inner
+}
+/// A whole-number field (counts, step numbers): no decimals shown.
+fn int(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
+    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(0.1).max_decimals(0)).changed() }).inner
 }
 fn vec3(ui: &mut egui::Ui, label: &str, v: &mut [f64; 3]) -> bool {
     ui.horizontal(|ui| {
@@ -450,7 +489,7 @@ fn shape_ui(ui: &mut egui::Ui, s: &mut Shape2) -> bool {
     match s {
         Shape2::Rect { x0, y0, x1, y1 } => { let mut a = [*x0, *y0, 0.0]; let mut b = [*x1, *y1, 0.0]; let c = ui.label("Rectangle").clicked() | vec3(ui, "from", &mut a) | vec3(ui, "to", &mut b); *x0 = a[0]; *y0 = a[1]; *x1 = b[0]; *y1 = b[1]; c }
         Shape2::Circle { cx, cy, r } => { ui.label("Circle"); num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) }
-        Shape2::Polygon { cx, cy, r, n } => { ui.label("Polygon"); let mut k = *n as f64; let c = num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) | num(ui, "sides", &mut k); *n = k.clamp(3.0, 64.0) as u32; c }
+        Shape2::Polygon { cx, cy, r, n } => { ui.label("Polygon"); let mut k = *n as f64; let c = num(ui, "cx", cx) | num(ui, "cy", cy) | num(ui, "radius", r) | int(ui, "sides", &mut k); *n = k.clamp(3.0, 64.0) as u32; c }
         Shape2::Spline { pts, closed } => { ui.label(format!("{} spline, {} points (edit with ✎ Edit sketch)", if *closed { "Closed" } else { "Open" }, pts.len())); false }
         Shape2::Poly { pts, closed, .. } => { ui.label(format!("{} line,", if *closed { "Closed" } else { "Open" }) + &format!(" {} points (edit with ✎ Edit sketch)", pts.len())); false }
         Shape2::Slot { x0, y0, x1, y1, r } => { ui.label("Slot"); num(ui, "x0", x0) | num(ui, "y0", y0) | num(ui, "x1", x1) | num(ui, "y1", y1) | num(ui, "radius", r) }
@@ -464,18 +503,53 @@ fn thread_ui(ui: &mut egui::Ui, t: &mut String) -> bool {
         for (n, d) in crate::model::THREADS { ui.selectable_value(t, n.to_string(), format!("{n} (drill {d})")); }
         for n in ["M8x1", "M10x1.25", "#10-32 UNF", "1/4-20 UNC", "5/16-18 UNC", "3/8-16 UNC", "1/2-13 UNC", "G 1/8", "G 1/4", "G 1/2", "Tr12x3", "Tr20x4"] { ui.selectable_value(t, n.to_string(), n); }
     });
-    ui.add(egui::TextEdit::singleline(t).hint_text("or type any thread: 1/4-20 UNC, G 3/4, Tr20x4").desired_width(150.0))
-        .on_hover_text("Any thread the catalogue knows: ISO metric (M8, M8x1), UNC/UNF, BSP (G), trapezoidal (Tr), ACME, Whitworth, multi-start (M16xPh3P1.5)");
+    // Typed text is only used when you leave the box (or press Enter): half a name is never tried.
+    let id = ui.scope_id().with("thread_text");
+    let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| t.clone());
+    let r = ui.add(egui::TextEdit::singleline(&mut buf).hint_text("or type any thread: 1/4-20 UNC, G 3/4, Tr20x4").desired_width(150.0))
+        .on_hover_text("Any thread the catalogue knows: ISO metric (M8, M8x1), UNC/UNF, BSP (G), trapezoidal (Tr), ACME, Whitworth, multi-start (M16xPh3P1.5). Used when you press Enter or leave the box.");
+    if r.has_focus() { ui.data_mut(|d| d.insert_temp(id, buf)); }
+    else {
+        if r.lost_focus() { *t = buf.trim().to_string(); }
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
     *t != before
 }
 
-fn hole_kind_ui(ui: &mut egui::Ui, k: &mut HoleKind) -> bool {
+/// The size a hole's head is based on: a tapped hole's nominal size (M8 → 8), else its diameter.
+fn head_base(thread: &str, d: f64) -> f64 {
+    if thread.is_empty() { return d; }
+    let t = thread.trim().trim_start_matches(['M', 'm']);
+    let n: String = t.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    n.parse::<f64>().ok().filter(|x| *x > 0.5).or_else(|| crate::model::tap_drill(thread).ok()).unwrap_or(d)
+}
+
+/// Counterbore / countersink head sized for a hole of diameter `d` (about ISO 4762 / 10642 proportions).
+fn head_for(sel: usize, d: f64) -> HoleKind {
+    let r = |x: f64| (x * 2.0).round() / 2.0;
+    match sel {
+        1 => HoleKind::Counterbore { head_d: r(d * 1.65).max(d + 2.0), head_depth: r(d).max(1.0) },
+        2 => HoleKind::Countersink { head_d: r(d * 2.0).max(d + 2.0), angle_deg: 90.0 },
+        _ => HoleKind::Simple,
+    }
+}
+/// The ribbon's head choice, resized for the hole actually being drilled (the ribbon keeps the last values).
+fn sized_head(k: &HoleKind, d: f64) -> HoleKind {
+    match k {
+        HoleKind::Counterbore { head_d, .. } | HoleKind::Countersink { head_d, .. } if *head_d > d => k.clone(),
+        HoleKind::Counterbore { .. } => head_for(1, d),
+        HoleKind::Countersink { .. } => head_for(2, d),
+        HoleKind::Simple => HoleKind::Simple,
+    }
+}
+
+fn hole_kind_ui(ui: &mut egui::Ui, k: &mut HoleKind, d: f64) -> bool {
     let before = k.clone();
     let names = ["Simple", "Counterbore", "Countersink"];
     let cur = match k { HoleKind::Simple => 0, HoleKind::Counterbore { .. } => 1, HoleKind::Countersink { .. } => 2 };
     let mut sel = cur;
     egui::ComboBox::from_id_salt(ui.next_auto_id()).selected_text(names[cur]).show_ui(ui, |ui| { for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut sel, i, *n); } });
-    if sel != cur { *k = match sel { 1 => HoleKind::Counterbore { head_d: 11.0, head_depth: 6.0 }, 2 => HoleKind::Countersink { head_d: 12.0, angle_deg: 90.0 }, _ => HoleKind::Simple }; }
+    if sel != cur { *k = head_for(sel, d); }
     match k {
         HoleKind::Counterbore { head_d, head_depth } => { num(ui, "Head Ø", head_d); num(ui, "Head depth", head_depth); }
         HoleKind::Countersink { head_d, angle_deg } => { num(ui, "Head Ø", head_d); num(ui, "Angle °", angle_deg); }
@@ -499,7 +573,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         }
         Feature::Extrude { sketch, distance, symmetric, op, taper_deg, through_all, thin } => {
             let mut k = *sketch as f64 + 1.0;
-            let c = num(ui, "Sketch #", &mut k) | num(ui, "Distance", distance) | ui.checkbox(symmetric, "Symmetric").changed()
+            let c = int(ui, "Sketch #", &mut k) | num(ui, "Distance", distance) | ui.checkbox(symmetric, "Symmetric").changed()
                 | ui.checkbox(through_all, "Through all").on_hover_text("As far as the part goes (cuts right through)").changed()
                 | num(ui, "Taper °", taper_deg) | num(ui, "Thin wall mm (0 = solid)", thin) | op_ui(ui, op);
             *sketch = (k.max(1.0) as usize) - 1;
@@ -507,13 +581,13 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         }
         Feature::Revolve { sketch, axis_x, angle_deg, op } => {
             let mut k = *sketch as f64 + 1.0;
-            let c = num(ui, "Sketch #", &mut k) | ui.checkbox(axis_x, "Around sketch X axis (else Y)").changed() | num(ui, "Angle °", angle_deg) | op_ui(ui, op);
+            let c = int(ui, "Sketch #", &mut k) | ui.checkbox(axis_x, "Around sketch X axis (else Y)").changed() | num(ui, "Angle °", angle_deg) | op_ui(ui, op);
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
         Feature::Sweep { sketch, path, bend, twist_deg, scale, op, smooth } => {
             let mut k = *sketch as f64 + 1.0;
-            let mut c = num(ui, "Sketch #", &mut k);
+            let mut c = int(ui, "Sketch #", &mut k);
             c |= num(ui, "Bend radius mm (0 = sharp)", bend);
             *sketch = (k.max(1.0) as usize) - 1;
             ui.label("Path points (start on the profile)");
@@ -537,7 +611,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             for (i, s) in sketches.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     let mut k = *s as f64 + 1.0;
-                    c |= num(ui, "Sketch #", &mut k);
+                    c |= int(ui, "Sketch #", &mut k);
                     *s = (k.max(1.0) as usize) - 1;
                     if ui.small_button("✖").clicked() { del = Some(i); }
                 });
@@ -548,7 +622,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         }
         Feature::Coil { sketch, origin, axis, pitch, turns, op } => {
             let mut k = *sketch as f64 + 1.0;
-            let c = num(ui, "Sketch #", &mut k) | vec3(ui, "Axis origin", origin) | axis_ui(ui, axis) | num(ui, "Pitch", pitch) | num(ui, "Turns", turns) | op_ui(ui, op);
+            let c = int(ui, "Sketch #", &mut k) | vec3(ui, "Axis origin", origin) | axis_ui(ui, axis) | num(ui, "Pitch", pitch) | num(ui, "Turns", turns) | op_ui(ui, op);
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
@@ -558,9 +632,16 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Sphere { center, radius, op } => vec3(ui, "Center", center) | num(ui, "Radius", radius) | op_ui(ui, op),
         Feature::Torus { center, major, minor, op } => vec3(ui, "Center", center) | num(ui, "Major R", major) | num(ui, "Minor r", minor) | op_ui(ui, op),
         Feature::Hole { at, axis, diameter, depth, kind, thread, dir } => {
-            let mut c = vec3(ui, "Top point", at) | (if let Some(d) = dir { vec3(ui, "Direction", d) } else { axis_ui(ui, axis) }) | thread_ui(ui, thread);
+            let mut c = vec3(ui, "Top point", at) | (if let Some(d) = dir { vec3(ui, "Direction (out of the part)", d) } else { axis_ui(ui, axis) });
+            if ui.button("⇅ Flip direction").on_hover_text("Drill the other way from the top point").clicked() {
+                let a = match axis { Axis::X => [1.0, 0.0, 0.0], Axis::Y => [0.0, 1.0, 0.0], Axis::Z => [0.0, 0.0, 1.0] };
+                *dir = Some(dir.unwrap_or(a).map(|x| if x == 0.0 { 0.0 } else { -x }));
+                c = true;
+            }
+            c |= thread_ui(ui, thread);
             if thread.is_empty() { c |= num(ui, "Diameter", diameter); }
-            c | num(ui, "Depth", depth) | hole_kind_ui(ui, kind)
+            let d = head_base(thread, *diameter);
+            c | num(ui, "Depth", depth) | hole_kind_ui(ui, kind, d)
         }
         Feature::Fillet { radius, edges, .. } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
         Feature::Chamfer { distance, edges, distance2, .. } => {
@@ -590,7 +671,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Dome { face, height, spherical, .. } => vec3(ui, "Face point", face) | num(ui, "Height (− = dish)", height) | ui.checkbox(spherical, "Spherical (else elliptical)").changed(),
         Feature::PathPattern { path, count, align, features } => {
             let mut n = *count as f64;
-            let mut c = num(ui, "Count", &mut n);
+            let mut c = int(ui, "Count", &mut n);
             *count = (n.max(2.0) as u32).min(200);
             ui.label("Path points");
             let mut del = None;
@@ -604,13 +685,13 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             let mut c = vec3(ui, "Top centre", at) | (if let Some(d) = dir { vec3(ui, "Direction", d) } else { axis_ui(ui, axis) })
                 | num(ui, "Height", height) | num(ui, "Outer Ø", outer_d) | num(ui, "Screw hole Ø", hole_d) | num(ui, "Hole depth (0 = full)", hole_depth) | num(ui, "Draft °", draft_deg);
             let mut n = *ribs as f64;
-            c |= num(ui, "Gussets", &mut n);
+            c |= int(ui, "Gussets", &mut n);
             *ribs = (n.max(0.0) as u32).min(12);
             c | num(ui, "Gusset thickness (0 = auto)", rib_thickness)
         }
         Feature::Rib { sketch, thickness, flip } => {
             let mut k = *sketch as f64 + 1.0;
-            let c = num(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | ui.checkbox(flip, "Other side").changed();
+            let c = int(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | ui.checkbox(flip, "Other side").changed();
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
@@ -619,7 +700,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             let mut c = false;
             let mut del = None;
             for (i, s) in sketches.iter_mut().enumerate() {
-                ui.horizontal(|ui| { let mut k = *s as f64 + 1.0; c |= num(ui, "Sketch #", &mut k); *s = (k.max(1.0) as usize) - 1; if ui.small_button("✖").clicked() { del = Some(i); } });
+                ui.horizontal(|ui| { let mut k = *s as f64 + 1.0; c |= int(ui, "Sketch #", &mut k); *s = (k.max(1.0) as usize) - 1; if ui.small_button("✖").clicked() { del = Some(i); } });
             }
             if let Some(i) = del { if sketches.len() > 2 { sketches.remove(i); c = true; } }
             if ui.small_button("+ Add sketch").clicked() { let l = sketches[sketches.len() - 1]; sketches.push(l + 1); c = true; }
@@ -627,11 +708,11 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         }
         Feature::SheetMetal { sketch, thickness, bend_radius, width, k_factor, op } => {
             let mut k = *sketch as f64 + 1.0;
-            let c = num(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | num(ui, "Bend radius (inside)", bend_radius) | num(ui, "Width", width) | num(ui, "K-factor", k_factor) | op_ui(ui, op);
+            let c = int(ui, "Sketch #", &mut k) | num(ui, "Thickness", thickness) | num(ui, "Bend radius (inside)", bend_radius) | num(ui, "Width", width) | num(ui, "K-factor", k_factor) | op_ui(ui, op);
             *sketch = (k.max(1.0) as usize) - 1;
             c
         }
-        Feature::Import { path, op } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
+        Feature::Import { path, op, .. } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
         Feature::PushPull { faces, distance, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Distance (+ out, − in)", distance) }
         Feature::Draft { faces, angle_deg, pull, neutral, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
         Feature::DeleteFace { faces, .. } => { ui.label(format!("{} faces removed", faces.len())); false }
@@ -639,12 +720,12 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step, features, count2, step2 } => {
             let (mut k, mut k2) = (*count as f64, *count2 as f64);
-            let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | vec3(ui, "Step", step) | num(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
+            let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
             *count = k.clamp(1.0, 100.0) as u32; *count2 = k2.clamp(1.0, 100.0) as u32;
             c
         }
-        Feature::CircularPattern { count, axis, angle_deg, features } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | num(ui, "Count", &mut k) | axis_ui(ui, axis) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
-        Feature::Mirror { plane, features } => repeat_ui(ui, features) | plane_ui(ui, plane),
+        Feature::CircularPattern { count, axis, angle_deg, features, center } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | axis_ui(ui, axis) | vec3(ui, "Axis through", center) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
+        Feature::Mirror { plane, features, offset } => repeat_ui(ui, features) | plane_ui(ui, plane) | num(ui, "Plane offset", offset),
     }
 }
 
@@ -660,7 +741,7 @@ fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
         for (i, s) in features.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 let mut k = *s as f64 + 1.0;
-                c |= num(ui, "Step #", &mut k);
+                c |= int(ui, "Step #", &mut k);
                 *s = (k.max(1.0) as usize) - 1;
                 if ui.small_button("✖").on_hover_text("Stop repeating this step (none left = whole part)").clicked() { del = Some(i); }
             });
@@ -686,7 +767,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, fit_after_build: false, later: None, title_gen: (u64::MAX, false), picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(),
         }
@@ -695,7 +776,13 @@ impl App {
     fn exec(&mut self, c: Command) {
         // Edits return at once; the model is built on another thread (build_poll) while the window
         // keeps showing the last one. Reads (exports, measures) still see it up to date.
+        if matches!(c, Command::AddPart { .. } | Command::SelectPart { .. } | Command::CopyPart { .. }) && !self.sketching() {
+            self.sk_plane = PlaneSel::XY; self.sk_off = 0.0; self.sk_frame = None;
+            self.fit_after_build = true;
+        }
         self.doc.defer = c.is_modelling();
+        // An overlap found before a change may no longer be true: check again rather than show it.
+        if c.is_modelling() || matches!(c, Command::AddMate { .. } | Command::EditMate { .. } | Command::DeleteMate { .. } | Command::ImportPart { .. }) { self.interf = None; }
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
         self.doc.defer = false;
     }
@@ -775,7 +862,10 @@ impl App {
     fn build_poll(&mut self, ctx: &egui::Context) {
         if let Some((rx, _)) = &self.build {
             match rx.try_recv() {
-                Ok(b) => { self.doc.adopt(b); self.build = None; }
+                Ok(b) => {
+                    self.doc.adopt(b); self.build = None; self.check_added();
+                    if self.fit_after_build && !self.doc.is_stale() { self.fit_after_build = false; self.fit(); }
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(_) => { self.build = None; }
             }
@@ -799,7 +889,16 @@ impl App {
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
         self.design_hash() != self.saved
     }
-    fn mark_saved(&mut self) { self.saved = self.design_hash(); }
+    fn mark_saved(&mut self) { self.saved = self.design_hash(); self.title_gen.0 = u64::MAX; }
+    /// Window title: the design's name, with ● while it has unsaved changes. Worked out only after a change.
+    fn title_tick(&mut self, ctx: &egui::Context) {
+        let g = self.doc.edit_count() ^ self.path.as_ref().map_or(0, |p| p.len() as u64) << 48;
+        if g == self.title_gen.0 { return; }
+        let d = self.dirty();
+        self.title_gen = (g, d);
+        let name = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{}{name} – Cuba", if d { "● " } else { "" })));
+    }
     /// Close, New or Open: ask first if that would lose unsaved changes.
     fn request(&mut self, p: Pending, ctx: &egui::Context) {
         if self.dirty() { self.ask = Some(p); } else { self.go(p, ctx); }
@@ -830,9 +929,125 @@ impl App {
     }
 
     fn add(&mut self, f: Feature) {
+        // A step made from a sketch that cannot work (an open profile, a profile across the axis) is
+        // refused once its build says so, rather than left in the history as a red step.
+        let refuse = matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::SheetMetal { .. } | Feature::Loft { .. });
         self.exec(Command::Add { feature: f });
         self.selected = Some(self.doc.items.len().saturating_sub(1));
+        self.pending_add = (refuse && self.error.is_empty()).then(|| self.doc.items.len().saturating_sub(1));
     }
+    /// After the build: take back a refused step (see `add`) and say why.
+    fn check_added(&mut self) {
+        let Some(i) = self.pending_add else { return };
+        if self.build.is_some() || self.doc.is_stale() { return; }
+        self.pending_add = None;
+        if let Some((k, e)) = self.doc.fail.clone() {
+            if k == i && self.doc.items.len() == i + 1 {
+                let name = self.doc.items[i].f.name();
+                self.exec(Command::Undo);
+                self.doc.drop_redo();
+                self.selected = None;
+                self.error = format!("{name} not added: {e}");
+            }
+        }
+    }
+
+    /// Middle of the part's box, to 0.1 mm: where a mirror plane or pattern axis usually goes.
+    /// Keep the sketch's undo history: a state is recorded once it settles (not during a drag).
+    fn sk_track(&mut self) {
+        if !self.sketching() {
+            if !self.sk_undo.is_empty() || !self.sk_redo.is_empty() { self.sk_undo.clear(); self.sk_redo.clear(); }
+            self.sk_seen = (vec![], vec![]);
+            self.sk_on = false;
+            return;
+        }
+        if !self.sk_on { self.sk_on = true; self.sk_seen = (self.sk_shapes.clone(), self.sk_cons.clone()); return; }
+        if self.drag_pt.is_some() || self.drag.is_some() { return; }
+        if self.sk_shapes != self.sk_seen.0 || self.sk_cons != self.sk_seen.1 {
+            let old = std::mem::replace(&mut self.sk_seen, (self.sk_shapes.clone(), self.sk_cons.clone()));
+            self.sk_undo.push(old);
+            if self.sk_undo.len() > 100 { self.sk_undo.remove(0); }
+            self.sk_redo.clear();
+        }
+    }
+    /// Ctrl+Z / Ctrl+Y in a sketch: a point being drawn first, then the sketch's own history.
+    fn sk_step(&mut self, back: bool) {
+        if back && !self.poly_pts.is_empty() { self.poly_pts.pop(); self.poly_bulge.truncate(self.poly_pts.len().saturating_sub(1)); return; }
+        if back && self.click_a.take().is_some() { return; }
+        let Some(st) = (if back { self.sk_undo.pop() } else { self.sk_redo.pop() }) else { return };
+        let cur = (std::mem::replace(&mut self.sk_shapes, st.0.clone()), std::mem::replace(&mut self.sk_cons, st.1.clone()));
+        if back { self.sk_redo.push(cur); } else { self.sk_undo.push(cur); }
+        self.sk_seen = st;
+        let n = self.sk_shapes.len();
+        self.sk_constr.retain(|&c| c < n);
+        self.sel.clear();
+        self.sk_solve();
+    }
+
+    /// Import STEP / IGES: a file with one solid goes into the part being edited; one with several
+    /// solids becomes one part per solid (an assembly stays an assembly), named as in the file.
+    fn import_file(&mut self, p: String) {
+        let names = crate::model::step_solids(&p);
+        if names.len() <= 1 {
+            self.add(Feature::Import { path: p, op: Op::Join, body: None });
+            self.fit();
+            return;
+        }
+        let into_this = self.doc.items.is_empty();
+        for (k, n) in names.into_iter().enumerate() {
+            if k == 0 && into_this {
+                self.exec(Command::SetPart { index: self.doc.active, name: Some(n), at: None, rot: None, fixed: None, hidden: None });
+            } else {
+                self.exec(Command::AddPart { name: Some(n) });
+            }
+            self.exec(Command::Add { feature: Feature::Import { path: p.clone(), op: Op::Join, body: Some(k) } });
+        }
+        self.selected = None;
+        self.set_rib(Rib::Assemble);
+        self.fit();
+    }
+
+    /// Pick a sketch tool; a new, empty sketch first turns the view to face its plane.
+    fn sk_tool(&mut self, t: Tool) {
+        if !self.sketching() && self.sk_shapes.is_empty() && self.editing.is_none() && t != Tool::SketchFace { self.look_at_plane(); }
+        self.tool = t;
+    }
+
+    /// The ribbon button `n` was chosen in the command palette.
+    fn pressed(&mut self, n: &str) -> bool { if self.press.as_deref() == Some(n) { self.press = None; true } else { false } }
+
+    /// Revolve the last sketch about the sketch axis its profile touches or lies beside (X before Y),
+    /// so a half-profile drawn on the X axis spins about X without a failed step first.
+    fn revolve(&mut self) {
+        self.finish_sketch();
+        let Some(k) = self.last_sketch() else { return };
+        let mut axis_x = false;
+        if let Some(Feature::Sketch { shapes, construction, .. }) = self.doc.items.get(k).map(|it| &it.f) {
+            let pts: Vec<[f64; 2]> = shapes.iter().enumerate().filter(|(i, _)| !construction.contains(i)).flat_map(|(_, s)| s.points()).collect();
+            if !pts.is_empty() {
+                let lo = |i: usize| pts.iter().map(|p| p[i]).fold(f64::MAX, f64::min);
+                let hi = |i: usize| pts.iter().map(|p| p[i]).fold(f64::MIN, f64::max);
+                let side = |i: usize| lo(i) >= -1e-6 || hi(i) <= 1e-6;
+                let touch = |i: usize| lo(i).abs() < 1e-6 || hi(i).abs() < 1e-6;
+                axis_x = if side(1) && touch(1) { true } else if side(0) && touch(0) { false } else { side(1) && !side(0) };
+            }
+        }
+        self.add(Feature::Revolve { sketch: k, axis_x, angle_deg: 360.0, op: Op::Join });
+    }
+
+    /// A sweep path from an open line or spline of sketch `k` (the profile is a different sketch).
+    fn path_from_sketch(&self, k: usize) -> Option<(Vec<[f64; 3]>, bool)> {
+        let Some(Feature::Sketch { plane, offset, shapes, frame, .. }) = self.doc.items.get(k).map(|it| &it.f) else { return None };
+        let pl = crate::model::sketch_plane(*plane, *offset, frame.as_ref());
+        let at = |q: [f64; 2]| { let p = to3(&pl, q); [p[0] as f64, p[1] as f64, p[2] as f64].map(|x| (x * 1e4).round() / 1e4) };
+        shapes.iter().find_map(|s| match s {
+            Shape2::Poly { pts, bulge, closed: false } if bulge.iter().all(|b| b.abs() < 1e-9) => Some((pts.iter().map(|q| at(*q)).collect(), false)),
+            Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. } => Some((s.points().into_iter().map(at).collect(), true)),
+            _ => None,
+        })
+    }
+
+    fn mid(&self) -> [f64; 3] { let [lo, hi] = self.doc.bbox; [0, 1, 2].map(|k| (((lo[k] + hi[k]) / 2.0) * 10.0).round() / 10.0) }
 
     fn last_sketch(&self) -> Option<usize> { self.doc.items.iter().rposition(|it| matches!(it.f, Feature::Sketch { .. })) }
 
@@ -1002,7 +1217,43 @@ impl App {
                 if d < 7.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::C(si), d)); }
             }
         }
-        best.map(|b| b.0)
+        if best.is_some() { return best.map(|b| b.0); }
+        // Nothing of the sketch there: the origin, then the axes.
+        if pr([0.0, 0.0]).is_some_and(|c| (c - h).length() < 9.0) { return Some(Ent::O); }
+        let near_line = |a: [f64; 2], b: [f64; 2]| -> f32 {
+            let (Some(a), Some(b)) = (pr(a), pr(b)) else { return f32::MAX };
+            let ab = b - a;
+            let t = (h - a).dot(ab) / ab.length_sq().max(1e-6);
+            (a + ab * t - h).length()
+        };
+        let e = 1e4;
+        let (dx, dy) = (near_line([-e, 0.0], [e, 0.0]), near_line([0.0, -e], [0.0, e]));
+        if dx < 6.0 && dx <= dy { return Some(Ent::AX); }
+        if dy < 6.0 { return Some(Ent::AY); }
+        None
+    }
+
+    /// Where a dragged sketch point lands: on another point, the origin or an axis when within a few
+    /// pixels (marked on screen), else on the 0.1 mm grid.
+    fn snap_drag(&self, v: &View, h: Pos2, q: [f64; 2], p: &egui::Painter) -> [f64; 2] {
+        let pr = |q: [f64; 2]| v.project(to3(&self.sk_pl(), q)).map(|x| x.0);
+        let mark = |q: [f64; 2]| { if let Some(s) = pr(q) { p.circle_stroke(s, 7.0, Stroke::new(2.0, Color32::from_rgb(120, 230, 255))); } };
+        let me = self.drag_pt;
+        let mut best: Option<([f64; 2], f32)> = pr([0.0, 0.0]).map(|c| ([0.0, 0.0], (c - h).length())).filter(|b| b.1 < 10.0);
+        for (si, s) in self.sk_shapes.iter().enumerate() {
+            for (i, o) in sk::ref_points(s).into_iter().enumerate() {
+                if Some([si, i]) == me { continue; }
+                if let Some(c) = pr(o) { let d = (c - h).length(); if d < 10.0 && best.is_none_or(|b| d < b.1) { best = Some((o, d)); } }
+            }
+        }
+        if let Some((o, _)) = best { mark(o); return o; }
+        let r = |x: f64| (x * 10.0).round() / 10.0;
+        let mut out = [r(q[0]), r(q[1])];
+        // Onto an axis: the pixel distance from it, measured along the screen.
+        let off = |a: [f64; 2]| pr(a).map_or(f32::MAX, |c| (c - h).length());
+        if off([q[0], 0.0]) < 8.0 { out[1] = 0.0; mark([out[0], 0.0]); }
+        if off([0.0, q[1]]) < 8.0 { out[0] = 0.0; mark([0.0, out[1]]); }
+        out
     }
 
     /// Points along a referable side: the arc for a bent polyline side, else the straight chord.
@@ -1026,6 +1277,12 @@ impl App {
                 let ring: Vec<Pos2> = (0..=48).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 48.0; self.spos(v, [cc[0] + r * a.cos(), cc[1] + r * a.sin()]) }).collect();
                 p.add(Shape::line(ring, Stroke::new(3.5, c)));
             }
+            Ent::O => { if let Some(s) = self.spos(v, [0.0, 0.0]) { p.circle_stroke(s, 6.0, Stroke::new(3.0, c)); } }
+            Ent::AX | Ent::AY => {
+                let far = 1e4;
+                let (a, b) = if e == Ent::AX { ([-far, 0.0], [far, 0.0]) } else { ([0.0, -far], [0.0, far]) };
+                if let (Some(a), Some(b)) = (self.spos(v, a), self.spos(v, b)) { p.line_segment([a, b], Stroke::new(3.0, c)); }
+            }
         }
     }
 
@@ -1037,12 +1294,22 @@ impl App {
         let font = egui::FontId::proportional(13.0);
         let (sym, dim) = (Color32::from_rgb(200, 160, 255), Color32::from_rgb(120, 200, 255));
         let mid = |l: [usize; 2]| { let s = self.side_samples(l); s[s.len() / 2] };
-        let tag = |q: [f64; 2], t: String, c: Color32, k: &mut std::collections::HashMap<(i64, i64), f32>| {
+        // Symbols (H, V, ∥ …) stack above the spot, dimensions below it on a dark plate, so the two
+        // never sit on each other and a value stays readable over a light face.
+        let tag = |q: [f64; 2], t: String, c: Color32, k: &mut std::collections::HashMap<(i64, i64, bool), f32>| {
             if let Some(x) = self.spos(v, q) {
-                let key = ((x.x / 8.0) as i64, (x.y / 8.0) as i64);
+                let is_dim = c == dim;
+                let key = ((x.x / 8.0) as i64, (x.y / 8.0) as i64, is_dim);
                 let n = k.entry(key).or_insert(0.0);
-                p.text(x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
-                *n += 14.0;
+                if is_dim {
+                    let g = p.layout_no_wrap(t, font.clone(), Color32::from_rgb(150, 215, 255));
+                    let at = x + Vec2::new(8.0, 6.0 + *n);
+                    p.rect_filled(Rect::from_min_size(at - Vec2::new(3.0, 1.0), g.size() + Vec2::new(6.0, 2.0)), 3.0, Color32::from_black_alpha(190));
+                    p.galley(at, g, Color32::WHITE);
+                } else {
+                    p.text(x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
+                }
+                *n += 15.0;
             }
         };
         let mut stack = std::collections::HashMap::new();
@@ -1058,6 +1325,8 @@ impl App {
                 Con::Angle { a, deg, .. } => tag(mid(a), format!("{deg:.1}°"), dim, &mut stack),
                 Con::Fix { p: q, .. } => tag(self.pt(q), "⚓".into(), sym, &mut stack),
                 Con::Smooth { p: q } => tag(self.pt(q), "S".into(), sym, &mut stack),
+                Con::FixX { p: q, x } => tag(self.pt(q), format!("x {x:.2}"), dim, &mut stack),
+                Con::FixY { p: q, y } => tag(self.pt(q), format!("y {y:.2}"), dim, &mut stack),
                 Con::ArcRadius { l, r } => tag(mid(l), format!("R{r:.2}"), dim, &mut stack),
                 Con::Radius { s, r } => { let cc = sk::ref_points(&self.sk_shapes[s])[0]; tag([cc[0] + r * 0.7, cc[1] + r * 0.7], format!("R{r:.2}"), dim, &mut stack); }
                 Con::Distance { a, b, d } | Con::HDistance { a, b, d } | Con::VDistance { a, b, d } => {
@@ -1084,9 +1353,43 @@ impl App {
         let ls: Vec<[usize; 2]> = self.sel.iter().filter_map(|e| if let Ent::L(l) = e { Some(*l) } else { None }).collect();
         let cs: Vec<usize> = self.sel.iter().filter_map(|e| if let Ent::C(c) = e { Some(*c) } else { None }).collect();
         let (np, nl, nc) = (ps.len(), ls.len(), cs.len());
-        let only = |p: usize, l: usize, c: usize| np == p && nl == l && nc == c;
-        ui.label(format!("Selected: {np} points, {nl} lines, {nc} circles"));
+        let refs: Vec<Ent> = self.sel.iter().filter(|e| e.shape().is_none()).copied().collect();
+        let only = |p: usize, l: usize, c: usize| np == p && nl == l && nc == c && refs.is_empty();
+        let rname = |e: &Ent| match e { Ent::O => "origin", Ent::AX => "X axis", _ => "Y axis" };
+        ui.label(format!("Selected: {np} points, {nl} lines, {nc} circles{}", refs.iter().map(|e| format!(", {}", rname(e))).collect::<String>()));
         let mut add: Option<Con> = None;
+        let mut adds: Vec<Con> = Vec::new();
+        // To the sketch's origin or axes (click them with ⌖ Constrain).
+        if refs.len() == 1 {
+            let r = refs[0];
+            ui.horizontal_wrapped(|ui| {
+                let mut b = |ui: &mut egui::Ui, on: bool, label: &str, tip: &str, c: &dyn Fn() -> Con| { if ui.add_enabled(on, egui::Button::new(label)).on_hover_text(tip).clicked() { add = Some(c()); } };
+                let p1 = np == 1 && nl == 0 && nc == 0;
+                let cur = |i: usize| ((self.pt(ps[0])[i]) * 100.0).round() / 100.0;
+                match r {
+                    Ent::O => {
+                        b(ui, p1, "● On origin", "point + origin", &|| Con::Fix { p: ps[0], at: [0.0, 0.0] });
+                        b(ui, p1, "⇿ X from origin", "point + origin: horizontal dimension", &|| Con::FixX { p: ps[0], x: cur(0) });
+                        b(ui, p1, "⇳ Y from origin", "point + origin: vertical dimension", &|| Con::FixY { p: ps[0], y: cur(1) });
+                        b(ui, nc == 1 && np == 0 && nl == 0, "◎ Centre on origin", "circle + origin", &|| Con::Fix { p: [cs[0], 0], at: [0.0, 0.0] });
+                    }
+                    Ent::AX => {
+                        b(ui, p1, "⋯ On X axis", "point + X axis", &|| Con::FixY { p: ps[0], y: 0.0 });
+                        b(ui, p1, "⇳ Distance", "point + X axis: dimension", &|| Con::FixY { p: ps[0], y: cur(1) });
+                        b(ui, nl == 1 && np == 0 && nc == 0, "∥ Parallel", "line + X axis", &|| Con::Horizontal { l: ls[0] });
+                        b(ui, nl == 1 && np == 0 && nc == 0, "⊥ Perpendicular", "line + X axis", &|| Con::Vertical { l: ls[0] });
+                        b(ui, nc == 1 && np == 0 && nl == 0, "◎ Centre on axis", "circle + X axis", &|| Con::FixY { p: [cs[0], 0], y: 0.0 });
+                    }
+                    _ => {
+                        b(ui, p1, "⋯ On Y axis", "point + Y axis", &|| Con::FixX { p: ps[0], x: 0.0 });
+                        b(ui, p1, "⇿ Distance", "point + Y axis: dimension", &|| Con::FixX { p: ps[0], x: cur(0) });
+                        b(ui, nl == 1 && np == 0 && nc == 0, "∥ Parallel", "line + Y axis", &|| Con::Vertical { l: ls[0] });
+                        b(ui, nl == 1 && np == 0 && nc == 0, "⊥ Perpendicular", "line + Y axis", &|| Con::Horizontal { l: ls[0] });
+                        b(ui, nc == 1 && np == 0 && nl == 0, "◎ Centre on axis", "circle + Y axis", &|| Con::FixX { p: [cs[0], 0], x: 0.0 });
+                    }
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             let mut b = |ui: &mut egui::Ui, on: bool, label: &str, tip: &str, c: &dyn Fn() -> Con| { if ui.add_enabled(on, egui::Button::new(label)).on_hover_text(tip).clicked() { add = Some(c()); } };
             let dist = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
@@ -1109,7 +1412,9 @@ impl App {
             b(ui, only(1, 1, 0), "⋯ On line", "point + line", &|| Con::PointOnLine { p: ps[0], l: ls[0] });
             b(ui, only(1, 1, 0), "⊹ Midpoint", "point + line", &|| Con::Midpoint { p: ps[0], l: ls[0] });
             b(ui, only(0, 0, 1), "R Radius", "1 circle: dimension", &|| Con::Radius { s: cs[0], r: (self.radius(cs[0]) * 100.0).round() / 100.0 });
-            b(ui, only(0, 0, 2), "= Equal radius", "2 circles", &|| Con::EqualRadius { a: cs[0], b: cs[1] });
+            if ui.add_enabled(nc >= 2 && np == 0 && nl == 0 && refs.is_empty(), egui::Button::new("= Equal radius")).on_hover_text("2 or more circles: all the size of the first").clicked() {
+                adds = cs[1..].iter().map(|&c| Con::EqualRadius { a: cs[0], b: c }).collect();
+            }
             b(ui, only(0, 0, 2), "◎ Concentric", "2 circles", &|| Con::Coincident { a: [cs[0], 0], b: [cs[1], 0] });
             b(ui, only(0, 1, 1), "◡ Tangent", "line + circle", &|| Con::Tangent { l: ls[0], s: cs[0] });
             let is_arc = |l: [usize; 2]| matches!(&self.sk_shapes[l[0]], Shape2::Poly { bulge, .. } if bulge.get(l[1]).is_some_and(|k| k.abs() > 1e-9));
@@ -1123,6 +1428,12 @@ impl App {
             b(ui, only(1, 0, 0) && is_poly(ps[0][0]), "∿ Smooth", "1 line vertex: the two sides meet tangentially", &|| Con::Smooth { p: ps[0] });
         });
         if let Some(c) = add { self.add_con(c); }
+        if !adds.is_empty() {
+            let mut v = self.sk_cons.clone();
+            v.extend(adds);
+            self.try_cons(v, "Equal radius");
+            self.sel.clear();
+        }
         ui.horizontal(|ui| {
             let corner = only(1, 0, 0) && matches!(self.sk_shapes[ps[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(corner, egui::Button::new("◜ Round corner")).on_hover_text("1 vertex between two straight sides").clicked() { self.round_corner(ps[0]); }
@@ -1137,7 +1448,7 @@ impl App {
                 self.try_cons(cons, "Bending that side");
             }
         });
-        let shapes_sel: Vec<usize> = { let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect(); v.sort(); v.dedup(); v };
+        let shapes_sel: Vec<usize> = { let mut v: Vec<usize> = self.sel.iter().filter_map(Ent::shape).collect(); v.sort(); v.dedup(); v };
         ui.horizontal(|ui| {
             if ui.add_enabled(shapes_sel.len() == 1, egui::Button::new("⧈ Offset")).on_hover_text("Copy the selected shape at a distance (+ outward, − inward)").clicked() {
                 match geom2::offset(&self.sk_shapes[shapes_sel[0]], self.offset_d) { Ok(s) => { self.sk_shapes.push(s); self.sk_solve(); } Err(e) => self.error = e }
@@ -1191,7 +1502,9 @@ impl App {
 
     fn file_dialog(&mut self, save: bool, ext: &str, desc: &str) -> Option<String> {
         let d = rfd::FileDialog::new().add_filter(desc, &[ext]);
-        let p = if save { d.set_file_name(format!("part.{ext}")).save_file() } else { d.pick_file() };
+        let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.doc.parts.first().map_or("part".into(), |p| p.name.clone()));
+        let p = if save { d.set_file_name(format!("{stem}.{ext}")).save_file() } else { d.pick_file() };
         p.map(|p| p.to_string_lossy().into_owned())
     }
 
@@ -1203,7 +1516,8 @@ impl App {
             self.tool = Tool::Select; self.mate_a = None; self.picked.clear();
         }
         if tab != self.tab { self.tab = tab; self.fit(); }
-        if r == Rib::Sketch && !self.sketching() { self.look_at_plane(); }
+        // The view turns to the sketch plane when you start drawing, not when the tab opens, so a side
+        // face can still be clicked for "On face".
     }
 
     /// Turn the view to face the sketch plane, as other CAD tools do when a sketch starts.
@@ -1227,7 +1541,7 @@ impl App {
             ui.add_space(8.0);
             ui.menu_button(RichText::new("File").size(13.5), |ui| {
                 if ui.button("🗋  New").clicked() { self.request(Pending::New, ui.ctx()); ui.close(); }
-                if ui.button("📂  Open…").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).add_filter("Cuba design or script", &["cuba", "json"]).add_filter("Mesh (STL, 3MF)", &["stl", "3mf"]).add_filter("CAD (STEP, IGES)", &["step", "stp", "igs", "iges"]).pick_file().map(|p| p.to_string_lossy().into_owned()) { self.request(Pending::Open(p), ui.ctx()); } ui.close(); }
+                if ui.button("📂  Open…").clicked() { self.later = Some(("Open…", 2)); ui.close(); }
                 if !self.recent.is_empty() {
                     ui.menu_button("🕘  Open recent", |ui| {
                         for p in self.recent.clone() {
@@ -1237,18 +1551,15 @@ impl App {
                     });
                 }
                 if ui.button("⌘  Command palette").on_hover_text("Ctrl+K").clicked() { self.palette = Some((String::new(), 0)); ui.close(); }
-                if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.save(false); ui.close(); }
-                if ui.button("💾  Save as…").clicked() { self.save(true); ui.close(); }
+                if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.later = Some(("Save", 2)); ui.close(); }
+                if ui.button("💾  Save as…").clicked() { self.later = Some(("Save as…", 2)); ui.close(); }
                 ui.separator();
-                if ui.button("⇪  Import STEP / IGES…").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.add(Feature::Import { path: p.to_string_lossy().into_owned(), op: Op::Join }); self.fit(); }
-                    ui.close();
-                }
+                if ui.button("⇪  Import STEP / IGES…").clicked() { self.later = Some(("Import STEP / IGES", 2)); ui.close(); }
                 ui.menu_button("⇩  Export", |ui| {
-                    if ui.button("STEP (other CAD)").clicked() { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } ui.close(); }
-                    if ui.button("STL (3D printing)").clicked() { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } ui.close(); }
-                    if ui.button("3MF (slicers, keeps parts)").clicked() { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } ui.close(); }
-                    if ui.button("Drawing (SVG, 4 views)").clicked() { if let Some(p) = self.file_dialog(true, "svg", "SVG drawing") { self.exec(Command::ExportDrawing { path: p }); } ui.close(); }
+                    if ui.button("STEP (other CAD)").clicked() { self.later = Some(("Export STEP", 2)); ui.close(); }
+                    if ui.button("STL (3D printing)").clicked() { self.later = Some(("Export STL", 2)); ui.close(); }
+                    if ui.button("3MF (slicers, keeps parts)").clicked() { self.later = Some(("Export 3MF", 2)); ui.close(); }
+                    if ui.button("Drawing (SVG, 4 views)").clicked() { self.later = Some(("Export drawing", 2)); ui.close(); }
                 });
             });
             ui.add_space(4.0);
@@ -1261,7 +1572,7 @@ impl App {
                 if a != self.doc.active { self.finish_sketch(); self.tool = Tool::Select; self.selected = None; self.exec(Command::SelectPart { index: a }); self.fit(); }
             }
             let name = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
-            ui.label(RichText::new(name).color(Color32::from_gray(200)));
+            ui.label(RichText::new(if self.title_gen.1 { format!("● {name}") } else { name }).color(Color32::from_gray(200))).on_hover_text(if self.title_gen.1 { "Unsaved changes (Ctrl+S saves)" } else { "Saved" });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.toggle_value(&mut self.beginner, "❓ Hints").on_hover_text("Show tips for beginners");
                 let mut m = self.doc.material.clone();
@@ -1281,6 +1592,7 @@ impl App {
         });
         egui::Frame::new().fill(Color32::from_rgb(44, 48, 57)).inner_margin(egui::Margin::symmetric(8, 5)).corner_radius(4.0).show(ui, |ui| {
             ui.set_min_height(74.0);
+            ui.set_max_height(74.0);
             ui.horizontal(|ui| match self.rib {
                 Rib::Sketch => self.rib_sketch(ui),
                 Rib::Solid => self.rib_solid(ui),
@@ -1307,7 +1619,16 @@ impl App {
                 // A mesh or CAD exchange file opens as a new design whose first feature imports it.
                 let abs = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(path.clone());
                 let stem = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                let cmds = json!([{"cmd": "set_part", "index": 0, "name": stem, "fixed": true}, {"cmd": "add", "feature": {"type": "Import", "path": abs, "op": "Join"}}]);
+                let solids = crate::model::step_solids(&abs);
+                let cmds = if solids.len() > 1 {
+                    // Several solids (an assembly): one part each, the first one grounded.
+                    let mut v = Vec::new();
+                    for (k, n) in solids.iter().enumerate() {
+                        v.push(if k == 0 { json!({"cmd": "set_part", "index": 0, "name": n, "fixed": true}) } else { json!({"cmd": "add_part", "name": n}) });
+                        v.push(json!({"cmd": "add", "feature": {"type": "Import", "path": abs, "op": "Join", "body": k}}));
+                    }
+                    Value::Array(v)
+                } else { json!([{"cmd": "set_part", "index": 0, "name": stem, "fixed": true}, {"cmd": "add", "feature": {"type": "Import", "path": abs, "op": "Join"}}]) };
                 let r = crate::run_all(&mut d, cmds).map(|_| None).and_then(|x| match d.part_fail(d.active) { Some((_, e)) => Err(e.clone()), None => Ok(x) });
                 let _ = tx.send((d, r));
                 c.request_repaint();
@@ -1369,7 +1690,7 @@ impl App {
     /// Section view: hide everything past a plane across X, Y or Z; cut faces show red inside.
     fn section_ui(&mut self, ui: &mut egui::Ui) {
         let mut on = self.section.is_some();
-        if tbtn(ui, on, true, "◧", "Section", "Cut the view open with a plane to see inside") { on = !on;
+        if tbtn(ui, on, true, "◧", "Section", "Cut the view open with a plane to see inside") || self.pressed("Section") { on = !on;
             let bb = if self.tab == Tab::Assembly { self.doc.asm_bbox() } else { self.doc.bbox };
             self.section = on.then(|| (0, ((bb[0][0] + bb[1][0]) / 2.0) as f32, false));
         }
@@ -1396,7 +1717,7 @@ impl App {
             if tbtn(ui, self.tool == Tool::Move, true, "✥", "Move", "Drag a part; mates keep it where they must") { self.tool = Tool::Move; }
         });
         group(ui, "CHECK", |ui| {
-            if tbtn(ui, false, true, "⚠", "Interference", "Find parts that overlap") {
+            if tbtn(ui, false, true, "⚠", "Interference", "Find parts that overlap") || self.pressed("Interference") {
                 match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => self.error = e }
             }
             self.section_ui(ui);
@@ -1477,7 +1798,7 @@ impl App {
             if v.is_empty() { ui.colored_label(Color32::from_rgb(110, 220, 120), "No interference ✔"); }
             for h in v { ui.colored_label(Color32::from_rgb(240, 90, 70), format!("Overlap {} ↔ {}: {} mm³", h["names"][0].as_str().unwrap_or(""), h["names"][1].as_str().unwrap_or(""), h["overlap_mm3"])); }
         }
-        if self.beginner { ui.weak("Tip: ＋ New part to model another piece, then come back and use mates: Concentric puts a pin in a hole, Planar sits faces together. 📌 parts never move."); }
+        if self.beginner { ui.weak("Tip: + New part to model another piece, then come back and use mates: Concentric puts a pin in a hole, Planar sits faces together. 📌 parts never move."); }
     }
 
     fn rib_sketch(&mut self, ui: &mut egui::Ui) {
@@ -1500,8 +1821,8 @@ impl App {
             });
         });
         group(ui, "CREATE", |ui| {
-            for (t, ic, n, h) in [(Tool::Line, "╱", "Line", "Click points; click the first point to close, Enter to leave open (L)"), (Tool::Rect, "▭", "Rectangle", "Drag corner to corner (R)"), (Tool::Circle, "◯", "Circle", "Drag from the centre (C)"), (Tool::Polygon, "⬡", "Polygon", "Drag from the centre (P)"), (Tool::Slot, "⊂⊃", "Slot", "Drag end to end"), (Tool::Spline, "∿", "Spline", "Click points for a smooth curve")] {
-                if tbtn(ui, self.tool == t, true, ic, n, h) { self.tool = t; }
+            for (t, ic, n, h) in [(Tool::Line, "╱", "Line", "Click points; click the first point to close, Enter to leave open (L)"), (Tool::Rect, "▭", "Rectangle", "Drag corner to corner (R)"), (Tool::Circle, "◯", "Circle", "Drag from the centre (C)"), (Tool::Polygon, "⬡", "Polygon", "Drag from the centre (P)"), (Tool::Slot, "⊂⊃", "Slot", "Drag end to end (S)"), (Tool::Spline, "∿", "Spline", "Click points for a smooth curve")] {
+                if tbtn(ui, self.tool == t, true, ic, n, h) { self.sk_tool(t); }
             }
             if tbtn(ui, self.arc_mode, self.tool == Tool::Line, "⌒", "Arc", "Line tool: next sides are tangent arcs (A)") { self.arc_mode = !self.arc_mode; }
         });
@@ -1522,8 +1843,8 @@ impl App {
         let sketches: Vec<usize> = self.doc.items.iter().enumerate().filter(|(_, it)| matches!(it.f, Feature::Sketch { .. })).map(|(i, _)| i).collect();
         group(ui, "FROM SKETCH", |ui| {
             if tbtn(ui, false, has, "⬆", "Extrude", "Pull the last sketch into a solid (E)") { self.extrude(); }
-            if tbtn(ui, false, has, "⟳", "Revolve", "Spin the last sketch about its Y axis") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Revolve { sketch: k, axis_x: false, angle_deg: 360.0, op: Op::Join }); } }
-            if tbtn(ui, false, has, "〰", "Sweep", "Sweep the last sketch along a path with bends (edit the points in Properties)") {
+            if tbtn(ui, false, has, "⟳", "Revolve", "Spin the last sketch about the sketch axis it sits on (X or Y)") { self.revolve(); }
+            if tbtn(ui, false, has, "〰", "Sweep", "Sweep the last sketch along a path with bends (edit the points in Properties)") || has && self.pressed("Sweep") {
                 self.finish_sketch();
                 if let Some(k) = self.last_sketch() {
                     if let Some(Feature::Sketch { plane, offset, frame, .. }) = self.doc.items.get(k).map(|it| it.f.clone()) {
@@ -1535,7 +1856,7 @@ impl App {
                     }
                 }
             }
-            if tbtn(ui, false, sketches.len() >= 2, "⏢", "Loft", "Blend between the last two sketches (sketch on parallel planes using offset)") {
+            if tbtn(ui, false, sketches.len() >= 2, "⏢", "Loft", "Blend between the last two sketches (sketch on parallel planes using offset)") || sketches.len() >= 2 && self.pressed("Loft") {
                 self.finish_sketch();
                 let n = sketches.len();
                 self.add(Feature::Loft { sketches: vec![sketches[n - 2], sketches[n - 1]], op: Op::Join });
@@ -1545,8 +1866,8 @@ impl App {
                 let n = sketches.len();
                 self.add(Feature::SurfaceLoft { sketches: vec![sketches[n - 2], sketches[n - 1]], thickness: 1.5, symmetric: false, op: Op::Join });
             }
-            if tbtn(ui, false, has, "➰", "Coil", "Sweep the last sketch along a helix: springs and threads") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Coil { sketch: k, origin: [0.0; 3], axis: Axis::Z, pitch: 10.0, turns: 5.0, op: Op::Join }); } }
-            if tbtn(ui, false, has, "⌐", "Sheet metal", "Bend an open line (Line tool, Enter) into a sheet; shows the flat length") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::SheetMetal { sketch: k, thickness: 2.0, bend_radius: 2.0, width: 30.0, k_factor: 0.44, op: Op::Join }); } }
+            if tbtn(ui, false, has, "➰", "Coil", "Sweep the last sketch along a helix: springs and threads") || has && self.pressed("Coil") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Coil { sketch: k, origin: [0.0; 3], axis: Axis::Z, pitch: 10.0, turns: 5.0, op: Op::Join }); } }
+            if tbtn(ui, false, has, "⌐", "Sheet metal", "Bend an open line (Line tool, Enter) into a sheet; shows the flat length") || has && self.pressed("Sheet metal") { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::SheetMetal { sketch: k, thickness: 2.0, bend_radius: 2.0, width: 30.0, k_factor: 0.44, op: Op::Join }); } }
         });
         group(ui, "PRIMITIVES", |ui| {
             if tbtn(ui, false, true, "▣", "Box", "Add a box") { self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], rot: [0.0; 3], op: Op::Join }); }
@@ -1557,16 +1878,20 @@ impl App {
         group(ui, "HOLE", |ui| {
             if tbtn(ui, self.tool == Tool::Hole, true, "⊙", "Hole", "Click a face to drill: plain, tapped, counterbore, countersink (H)") { self.tool = Tool::Hole; }
             if self.tool == Tool::Hole {
+                // Two rows, so the ribbon keeps its height (the layout below never jumps).
                 ui.vertical(|ui| {
-                    thread_ui(ui, &mut self.hole_thread);
-                    if self.hole_thread.is_empty() { ui.add(dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
-                    hole_kind_ui(ui, &mut self.hole_kind);
+                    ui.horizontal(|ui| { thread_ui(ui, &mut self.hole_thread); });
+                    ui.horizontal(|ui| {
+                        if self.hole_thread.is_empty() { ui.add(dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+                        let d = head_base(&self.hole_thread, self.hole_d);
+                        hole_kind_ui(ui, &mut self.hole_kind, d);
+                    });
                 });
             }
         });
         group(ui, "INSERT", |ui| {
             if tbtn(ui, false, true, "⇪", "Import", "Bring in a STEP or IGES solid from other CAD") {
-                if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.add(Feature::Import { path: p.to_string_lossy().into_owned(), op: Op::Join }); self.fit(); }
+                if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.import_file(p.to_string_lossy().into_owned()); }
             }
         });
     }
@@ -1592,24 +1917,32 @@ impl App {
             for (k, ic, n, h) in [(0u8, "☐", "Shell", "Hollow the part: click faces to leave open, then Apply"), (1, "⇕", "Push/pull", "Move faces in or out: click faces, Apply, set the distance (Q)"), (2, "⟋", "Draft", "Tilt side faces for moulding: click faces, Apply, set the angle"), (3, "⌫", "Delete face", "Remove a feature by deleting its faces")] {
                 if tbtn(ui, self.tool == Tool::PickFaces && self.face_op == k, solid, ic, n, h) { self.tool = Tool::PickFaces; self.face_op = k; self.picked.clear(); }
             }
-            if tbtn(ui, false, solid, "✂", "Split", "Cut the part with a plane and keep one side") { let c = (self.doc.bbox[0][0] + self.doc.bbox[1][0]) / 2.0; self.add(Feature::Split { plane: PlaneSel::YZ, offset: (c * 10.0).round() / 10.0, flip: false }); }
+            if tbtn(ui, false, solid, "✂", "Split", "Cut the part with a plane and keep one side") || solid && self.pressed("Split") { let c = (self.doc.bbox[0][0] + self.doc.bbox[1][0]) / 2.0; self.add(Feature::Split { plane: PlaneSel::YZ, offset: (c * 10.0).round() / 10.0, flip: false }); }
         });
         group(ui, "PATTERN", |ui| {
             let features = crate::model::last_repeatable(&self.doc.items);
-            if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone(), count2: 1, step2: [0.0; 3] }); }
-            if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") { self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone() }); }
-            if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") { self.add(Feature::Mirror { plane: PlaneSel::YZ, features }); }
+            if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") || solid && self.pressed("Linear pattern") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone(), count2: 1, step2: [0.0; 3] }); }
+            if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") || solid && self.pressed("Circular pattern") { let c = self.mid(); self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone(), center: [c[0], c[1], 0.0] }); }
+            if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") || solid && self.pressed("Mirror") { let c = self.mid(); self.add(Feature::Mirror { plane: PlaneSel::YZ, features, offset: c[0] }); }
             if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0, 0.0, 45.0] }); }
         });
         if matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) {
             let n = self.picked.len();
-            if big_btn(ui, true, "✔", &format!("Apply ({n})"), Color32::from_rgb(46, 140, 80)) {
+            if big_btn(ui, true, "✔", &format!("Apply ({n})"), Color32::from_rgb(46, 140, 80)) { self.apply_picks(); }
+            if big_btn(ui, true, "✖", "Cancel", Color32::from_rgb(90, 94, 104)) { self.tool = Tool::Select; self.picked.clear(); }
+        }
+    }
+
+    /// Apply the picked edges or faces (Apply button or Enter).
+    fn apply_picks(&mut self) {
+        if !matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) { return; }
+        {
+            {
                 let e = std::mem::take(&mut self.picked);
                 let f = match self.tool { Tool::PickEdges(true) => Feature::Fillet { radius: 2.0, edges: e, names: vec![] }, Tool::PickEdges(false) => Feature::Chamfer { distance: 1.5, edges: e, names: vec![], distance2: None }, _ => match self.face_op { 1 => Feature::PushPull { faces: e, distance: 5.0, names: vec![] }, 2 => Feature::Draft { faces: e, angle_deg: 5.0, pull: Axis::Z, neutral: self.doc.bbox[0][2], names: vec![] }, 3 => Feature::DeleteFace { faces: e, names: vec![] }, _ => Feature::Shell { thickness: 2.0, open: e, names: vec![] } } };
                 self.tool = Tool::Select;
                 self.add(f);
             }
-            if big_btn(ui, true, "✖", "Cancel", Color32::from_rgb(90, 94, 104)) { self.tool = Tool::Select; self.picked.clear(); }
         }
     }
 
@@ -1666,12 +1999,15 @@ impl App {
                     if it.off { txt = txt.weak().strikethrough(); }
                     if failed { txt = txt.color(Color32::from_rgb(240, 90, 70)); }
                     else if self.doc.warning(i).is_some() { txt = txt.color(Color32::from_rgb(240, 190, 60)); }
-                    if ui.selectable_label(self.selected == Some(i), txt).on_hover_text(format!("Step {}: click to edit", i + 1)).clicked() { self.selected = Some(i); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.small_button("🗑").on_hover_text("Delete").clicked() { act = Some(Command::Delete { index: i }); }
                         if ui.add_enabled(i + 1 < n_items, egui::Button::new("▼").small()).on_hover_text("Move later in the history").clicked() { act = Some(Command::Reorder { index: i, to: i + 1 }); }
                         if ui.add_enabled(i > 0, egui::Button::new("▲").small()).on_hover_text("Move earlier in the history").clicked() { act = Some(Command::Reorder { index: i, to: i - 1 }); }
                         if ui.small_button(if it.off { "○" } else { "●" }).on_hover_text("Suppress / enable").clicked() { act = Some(Command::Suppress { index: i, off: !it.off }); }
+                        // The name takes what room is left and is cut short with … if it does not fit.
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if ui.add(egui::Button::selectable(self.selected == Some(i), txt).truncate()).on_hover_text(format!("Step {}: {} (click to edit)", i + 1, it.f.name())).clicked() { self.selected = Some(i); }
+                        });
                     });
                 });
             }
@@ -1691,7 +2027,30 @@ impl App {
             }
             let mut f = self.doc.items[i].f.clone();
             let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
-            if changed { self.exec(Command::Edit { index: i, feature: f }); }
+            if changed {
+                // Typing 1, 2 in one field (or dragging it) is one change to undo, not one per keystroke.
+                let wid = ui.ctx().memory(|m| m.focused()).or(ui.ctx().dragged_id());
+                self.doc.merge_edit = wid.is_some() && self.edit_group == wid.map(|w| (i, w));
+                self.exec(Command::Edit { index: i, feature: f });
+                self.doc.merge_edit = false;
+                self.edit_group = wid.map(|w| (i, w));
+            }
+            if let Feature::Sweep { sketch, .. } = &self.doc.items[i].f {
+                let prof = *sketch;
+                let cands: Vec<usize> = (0..i).filter(|&k| k != prof && self.path_from_sketch(k).is_some()).collect();
+                if !cands.is_empty() {
+                    let mut pick = None;
+                    ui.horizontal(|ui| {
+                        ui.label("Path from sketch");
+                        egui::ComboBox::from_id_salt("sweep_path").selected_text("pick…").show_ui(ui, |ui| { for k in &cands { if ui.selectable_label(false, format!("Step {}", k + 1)).clicked() { pick = Some(*k); } } });
+                    }).response.on_hover_text("Use an open line or spline drawn in another sketch as the path (start it on the profile)");
+                    if let Some((pts, smooth)) = pick.and_then(|k| self.path_from_sketch(k)) {
+                        let mut f = self.doc.items[i].f.clone();
+                        if let Feature::Sweep { path, smooth: sm, .. } = &mut f { *path = pts; *sm = smooth; }
+                        self.exec(Command::Edit { index: i, feature: f });
+                    }
+                }
+            }
             if let Some((k, e)) = &self.doc.fail { if *k == i { ui.colored_label(Color32::from_rgb(240, 90, 70), e); } }
             if let Some(w) = self.doc.warning(i) { ui.colored_label(Color32::from_rgb(240, 190, 60), format!("⚠ {w}")); }
             ui.separator();
@@ -1701,7 +2060,7 @@ impl App {
             if self.beginner {
                 ui.add_space(8.0);
                 ui.label(RichText::new("Getting started").strong());
-                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. MODIFY: round edges with Fillet (F), drill with Hole (H).", "4. Click any step to change its numbers: everything stays editable.", "Mouse: left-drag orbit · middle-drag pan · wheel zoom."] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
+                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. SOLID: drill with Hole (H). MODIFY: round edges with Fillet (F).", "4. Click any step to change its numbers: everything stays editable.", "Mouse: left-drag orbit · middle-drag pan · wheel zoom."] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
             }
         }
     }
@@ -1757,7 +2116,7 @@ impl App {
                 match (self.tool, self.mate_a) {
                     (Tool::Mate(_), None) => self.mate_a = Some((pi, local)),
                     (Tool::Mate(k), Some((a, fa))) if a != pi => {
-                        let mate = if k == 2 { Mate::Concentric { a, fa, b: pi, fb: local } } else { Mate::Planar { a, fa, b: pi, fb: local, offset: 0.0, flip: k == 1 } };
+                        let mate = if k == 2 { Mate::Concentric { a, fa, b: pi, fb: local, da: None, db: None } } else { Mate::Planar { a, fa, b: pi, fb: local, offset: 0.0, flip: k == 1, da: None, db: None } };
                         self.mate_a = None;
                         self.exec(Command::AddMate { mate });
                     }
@@ -1778,6 +2137,7 @@ impl App {
                 let mut at = self.doc.parts[mp].at;
                 for k in 0..3 { at[k] += (v.r[k] * d.x - v.u[k] * d.y) as f64; }
                 self.doc.drag_part(mp, at);
+                self.interf = None;
             }
             if resp.drag_stopped() { self.move_part = None; }
         }
@@ -1788,15 +2148,18 @@ impl App {
 
     fn viewport(&mut self, ui: &mut egui::Ui) {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let href = (ui.ctx().content_rect().height() - 230.0).max(200.0);
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::from_rgb(30, 34, 42));
 
         // Camera.
         let pick_tool = !matches!(self.tool, Tool::Select) && !(self.tool == Tool::Move && self.move_part.is_none() && !resp.drag_started());
-        let orbit = resp.dragged_by(egui::PointerButton::Secondary) || (!pick_tool && resp.dragged_by(egui::PointerButton::Primary));
+        // Tools that pick with a click (edges, faces, holes, measure, mates) still orbit with a left drag.
+        let click_picker = matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces | Tool::Hole | Tool::SketchFace | Tool::Measure | Tool::Mate(_));
+        let orbit = resp.dragged_by(egui::PointerButton::Secondary) || ((!pick_tool || click_picker) && resp.dragged_by(egui::PointerButton::Primary));
         if orbit { let d = resp.drag_delta(); self.cam.yaw -= d.x * 0.008; self.cam.pitch = (self.cam.pitch + d.y * 0.008).clamp(-1.55, 1.55); }
         if resp.dragged_by(egui::PointerButton::Middle) {
-            let v = View::new(&self.cam, rect);
+            let v = View::new(&self.cam, rect, href);
             let d = resp.drag_delta() * (self.cam.dist / v.focal);
             for k in 0..3 { self.cam.target[k] += -v.r[k] * d.x + v.u[k] * d.y; }
         }
@@ -1807,7 +2170,7 @@ impl App {
                 let k = nd / self.cam.dist;
                 // Keep the point under the mouse (on the plane through the target) fixed on screen.
                 if let Some(h) = resp.hover_pos() {
-                    let v = View::new(&self.cam, rect);
+                    let v = View::new(&self.cam, rect, href);
                     let d = v.ray(h); let eye = v.org(h);
                     let t = if v.ortho > 0.0 { self.cam.dist + 20000.0 } else { self.cam.dist / dot(d, v.f).max(1e-3) };
                     let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
@@ -1817,7 +2180,7 @@ impl App {
             }
         }
         if resp.double_clicked() && !self.sketching() { self.fit(); }
-        let v = View::new(&self.cam, rect);
+        let v = View::new(&self.cam, rect, href);
         let hover = resp.hover_pos();
 
         // Grid on the sketch plane.
@@ -2017,14 +2380,15 @@ impl App {
                                 let ax = if n[0].abs() > n[1].abs() && n[0].abs() > n[2].abs() { Axis::X } else if n[1].abs() > n[2].abs() { Axis::Y } else { Axis::Z };
                                 let sgn = match ax { Axis::X => n[0], Axis::Y => n[1], Axis::Z => n[2] };
                                 let hit = hit.map(|x| (x * 10.0).round() / 10.0);
-                                let size = (0..3).map(|k| self.doc.bbox[1][k] - self.doc.bbox[0][k]).fold(0.0, f64::max);
-                                if sgn > 0.0 {
-                                    self.add(Feature::Hole { at: hit, axis: ax, diameter: self.hole_d, depth: size, kind: self.hole_kind.clone(), thread: self.hole_thread.clone(), dir: None });
-                                } else {
-                                    let a3 = match ax { Axis::X => [1.0, 0.0, 0.0], Axis::Y => [0.0, 1.0, 0.0], Axis::Z => [0.0, 0.0, 1.0] };
-                                    let top = [hit[0] + a3[0] * size, hit[1] + a3[1] * size, hit[2] + a3[2] * size];
-                                    self.add(Feature::Hole { at: top, axis: ax, diameter: self.hole_d, depth: size, kind: self.hole_kind.clone(), thread: self.hole_thread.clone(), dir: None });
-                                }
+                                // Drilled into the part from the clicked face, as deep as the part goes that way.
+                                let k = match ax { Axis::X => 0, Axis::Y => 1, Axis::Z => 2 };
+                                let reach = if sgn > 0.0 { hit[k] - self.doc.bbox[0][k] } else { self.doc.bbox[1][k] - hit[k] };
+                                let depth = ((reach * 10.0).ceil() / 10.0).max(1.0);
+                                let d = head_base(&self.hole_thread, self.hole_d);
+                                let kind = sized_head(&self.hole_kind, d);
+                                // A face pointing -X/-Y/-Z: the hole's direction points that way out of the part.
+                                let dir = (sgn < 0.0).then(|| { let mut v = [0.0; 3]; v[k] = -1.0; v });
+                                self.add(Feature::Hole { at: hit, axis: ax, diameter: self.hole_d, depth, kind, thread: self.hole_thread.clone(), dir });
                                 self.tool = Tool::Select;
                             }
                         }
@@ -2045,7 +2409,28 @@ impl App {
                     let d = v.ray(h); let eye = v.org(h);
                     let s = dot(sub(a, eye), n) / dot(d, n);
                     let mut hit = [eye[0] + d[0] * s, eye[1] + d[1] * s, eye[2] + d[2] * s];
+                    // Snap: a corner (an end of a model edge) within 12 px, else a point on an edge within 6 px.
+                    let mut corner: Option<(V3, f32)> = None;
+                    let mut on_edge: Option<(V3, f32)> = None;
+                    for e in &self.doc.edges {
+                        for (k, w) in e.windows(2).enumerate() {
+                            let (Some((pa, za)), Some((pb, zb2))) = (v.project(w[0]), v.project(w[1])) else { continue };
+                            // The ends of an edge are the corners.
+                            for (q, sp, z, end) in [(w[0], pa, za, k == 0), (w[1], pb, zb2, k + 2 == e.len())] {
+                                let d = (sp - h).length();
+                                if end && d < 12.0 && zb.visible(sp, z) && corner.is_none_or(|c| d < c.1) { corner = Some((q, d)); }
+                            }
+                            let ab = pb - pa;
+                            let t = ((h - pa).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
+                            let d = (pa + ab * t - h).length();
+                            if d < 6.0 && on_edge.is_none_or(|c| d < c.1) {
+                                let q = [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t, w[0][2] + (w[1][2] - w[0][2]) * t];
+                                if zb.visible(pa + ab * t, za + (zb2 - za) * t) { on_edge = Some((q, d)); }
+                            }
+                        }
+                    }
                     for q in [a, b, c] { if v.project(q).is_some_and(|(sp, _)| (sp - h).length() < 10.0) { hit = q; } }
+                    if let Some((q, _)) = corner.or(on_edge) { hit = q; }
                     let face = m.tri_face.get(ti).copied();
                     let area: f32 = m.tris.iter().zip(&m.tri_face).filter(|(_, f)| Some(**f) == face).map(|(t, _)| { let [a, b, c] = t.map(|i| m.pos[i as usize]); let x = cross(sub(b, a), sub(c, a)); dot(x, x).sqrt() / 2.0 }).sum();
                     if let Some((q, _)) = v.project(hit) {
@@ -2070,8 +2455,18 @@ impl App {
             let skpl = self.sk_pl();
             let at = |s: Pos2| v.on_plane(s, &skpl).map(snap);
             let draw_tool = matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot);
-            if draw_tool && resp.drag_started_by(egui::PointerButton::Primary) { if let Some(a) = resp.interact_pointer_pos().and_then(at) { self.drag = Some((a, a)); } }
+            // The shape starts where the button went down, not where egui noticed the drag (a quick drag moves first).
+            let press = ui.input(|i| i.pointer.press_origin());
+            if draw_tool && resp.drag_started_by(egui::PointerButton::Primary) { self.click_a = None; if let Some(a) = press.or(resp.interact_pointer_pos()).and_then(at) { self.drag = Some((a, a)); } }
             if draw_tool && resp.dragged_by(egui::PointerButton::Primary) { if let (Some(d), Some(b)) = (self.drag.as_mut(), resp.interact_pointer_pos().and_then(at)) { d.1 = b; } }
+            // Or click, then click again: first corner (or centre / first end), then the other.
+            if draw_tool && resp.clicked() {
+                if let Some(q) = resp.interact_pointer_pos().and_then(at) {
+                    match self.click_a.take() { Some(a) if a != q => { self.drag = Some((a, q)); self.drag_done = true; } _ => self.click_a = Some(q) }
+                }
+            }
+            if !draw_tool { self.click_a = None; }
+            if let (Some(a), Some(h), None) = (self.click_a, hover.and_then(at), self.drag) { self.click_preview = Some((a, h)); } else { self.click_preview = None; }
             // Line tool: click points, click the first one again to close.
             if matches!(self.tool, Tool::Line | Tool::Spline) && resp.clicked() {
                 if let Some(q) = resp.interact_pointer_pos().and_then(at) {
@@ -2101,16 +2496,16 @@ impl App {
                     }
                 }
                 if resp.drag_started_by(egui::PointerButton::Primary) {
-                    if let Some(Ent::P(p)) = resp.interact_pointer_pos().and_then(|h| self.sk_pick(&v, h)) { self.drag_pt = Some(p); }
+                    if let Some(Ent::P(dp)) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()).and_then(|h| self.sk_pick(&v, h)) { self.drag_pt = Some(dp); }
                 }
-                if let (Some(p), true) = (self.drag_pt, resp.dragged_by(egui::PointerButton::Primary)) {
-                    if let Some(q) = resp.interact_pointer_pos().and_then(|h| v.on_plane(h, &self.sk_pl())) {
-                        let q = [(q[0] * 10.0).round() / 10.0, (q[1] * 10.0).round() / 10.0];
+                if let (Some(dp), true) = (self.drag_pt, resp.dragged_by(egui::PointerButton::Primary)) {
+                    if let Some(h) = resp.interact_pointer_pos() { if let Some(q) = v.on_plane(h, &self.sk_pl()) {
+                        let q = self.snap_drag(&v, h, q, &p);
                         let mut sh = self.sk_shapes.clone();
                         let mut cons = self.sk_cons.clone();
-                        cons.push(Con::Fix { p, at: q });
+                        cons.push(Con::Fix { p: dp, at: q });
                         if sk::solve(&mut sh, &cons).is_ok_and(|s| s.ok) { self.sk_shapes = sh; }
-                    }
+                    } }
                 }
                 if resp.drag_stopped() && self.drag_pt.take().is_some() { self.sk_solve(); }
                 if let Some(e) = hit { self.draw_ent(&p, &v, e, Color32::from_rgb(255, 220, 120)); }
@@ -2141,7 +2536,7 @@ impl App {
                     if resp.clicked() { self.trim_at(h, tol); }
                 }
             }
-            if resp.drag_stopped() {
+            if resp.drag_stopped() || std::mem::take(&mut self.drag_done) {
                 if let Some((a, b)) = self.drag.take() {
                     let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
                     let s = match self.tool {
@@ -2172,7 +2567,7 @@ impl App {
         let skpl = self.sk_pl();
         let mut draw_shapes: Vec<(crate::model::Plane3, Shape2, Color32)> = self.sk_shapes.iter().enumerate().map(|(k, s)| (skpl, s.clone(), if self.sk_constr.contains(&k) { Color32::from_rgb(130, 140, 160) } else { sk_col })).collect();
         if self.sketching() { self.draw_glyphs(&p, &v); }
-        if let Some((a, b)) = self.drag {
+        if let Some((a, b)) = self.drag.or(self.click_preview) {
             let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
             let s = match self.tool { Tool::Rect => Shape2::Rect { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }, Tool::Circle => Shape2::Circle { cx: a[0], cy: a[1], r }, Tool::Polygon => Shape2::Polygon { cx: a[0], cy: a[1], r, n: self.poly_n }, _ => Shape2::Slot { x0: a[0], y0: a[1], x1: b[0], y1: b[1], r: 5.0 } };
             let label = match &s { Shape2::Rect { .. } => format!("{:.0} × {:.0} mm", (b[0] - a[0]).abs(), (b[1] - a[1]).abs()), _ => format!("{r:.1} mm") };
@@ -2211,11 +2606,16 @@ impl App {
                 Tool::Line => "Click points (1 mm snap); click the first point to close, Enter to leave it open. A: tangent arcs on/off. Backspace: undo point.",
                 Tool::Spline => "Click points for a smooth curve; click the first point to close it, Enter to leave it open. Backspace: undo point.",
                 Tool::Trim => "Click a piece of curve between crossings to delete it. Draw overlapping shapes, then trim them into one outline.",
-                Tool::SkSelect => "Click points, lines or circles to select (Esc clears), then pick a constraint on the left. Drag points to move. Green = fully constrained.",
-                Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply. Apply with none picked = all edges.",
-                Tool::PickFaces => "Click faces to leave open, then Apply. Right-drag orbits.",
-                Tool::SketchFace => "Click a flat face: the sketch plane moves onto it.",
-                Tool::Hole => "Click a face to drill a hole through the part.",
+                Tool::SkSelect => "Click points, lines, circles, the origin or an axis to select (Esc clears), then a constraint on the right. Drag points (they snap). Green = done.",
+                Tool::PickEdges(_) => "Click edges to round/bevel them, then Apply or Enter (none picked = all edges). Drag to orbit.",
+                Tool::PickFaces => match self.face_op {
+                    1 => "Click faces to move in or out, then Apply or Enter. Drag to orbit.",
+                    2 => "Click side faces to tilt for the mould, then Apply or Enter. Drag to orbit.",
+                    3 => "Click faces to delete (the part heals over them), then Apply or Enter. Drag to orbit.",
+                    _ => "Click faces to leave open, then Apply or Enter. Drag to orbit.",
+                },
+                Tool::SketchFace => "Click a flat face: the sketch plane moves onto it. Drag to orbit.",
+                Tool::Hole => "Click a face to drill a hole into the part from it. Drag to orbit.",
                 Tool::Mate(_) if self.mate_a.is_some() => "Now click the matching face on another part. Click empty space to cancel.",
                 Tool::Mate(2) => "Click a round face (pin, shaft or hole) on one part.",
                 Tool::Mate(_) => "Click a flat face on one part.",
@@ -2242,7 +2642,7 @@ impl App {
 
     fn act(&mut self, name: &str, ctx: &egui::Context) {
         use std::f32::consts::FRAC_PI_2;
-        let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.tool = t; };
+        let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.sk_tool(t); };
         match name {
             "New design" => self.request(Pending::New, ctx),
             "Open…" => { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).pick_file() { self.request(Pending::Open(p.to_string_lossy().into_owned()), ctx); } }
@@ -2253,7 +2653,7 @@ impl App {
             "Sketch on face" => sk(self, Tool::SketchFace),
             "Finish sketch" => { self.finish_sketch(); self.tool = Tool::Select; }
             "Extrude" => self.extrude(),
-            "Revolve" => { self.finish_sketch(); if let Some(k) = self.last_sketch() { self.add(Feature::Revolve { sketch: k, axis_x: false, angle_deg: 360.0, op: Op::Join }); } }
+            "Revolve" => self.revolve(),
             "Box" => self.add(Feature::Box { corner: [0.0; 3], size: [40.0, 30.0, 20.0], rot: [0.0; 3], op: Op::Join }),
             "Cylinder" => self.add(Feature::Cylinder { base: [0.0; 3], axis: Axis::Z, dir: None, radius: 10.0, height: 30.0, op: Op::Join }),
             "Hole" => { self.set_rib(Rib::Solid); self.tool = Tool::Hole; }
@@ -2262,6 +2662,14 @@ impl App {
             "Push/pull" => { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 1; self.picked.clear(); }
             "Measure" => { self.set_rib(Rib::Inspect); self.tool = Tool::Measure; self.meas.clear(); }
             "Mass properties" => self.show_mass = true,
+            "Shell" => { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 0; self.picked.clear(); }
+            "Draft" => { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 2; self.picked.clear(); }
+            "Delete face" => { self.set_rib(Rib::Modify); self.tool = Tool::PickFaces; self.face_op = 3; self.picked.clear(); }
+            "Sweep" | "Loft" | "Coil" | "Sheet metal" => { self.set_rib(Rib::Solid); self.press = Some(name.to_string()); }
+            "Split" | "Linear pattern" | "Circular pattern" | "Mirror" => { self.set_rib(Rib::Modify); self.press = Some(name.to_string()); }
+            "Section" => { self.set_rib(Rib::Inspect); self.press = Some(name.to_string()); }
+            "Interference" => { self.set_rib(Rib::Assemble); self.press = Some(name.to_string()); }
+            "Import STEP / IGES" => { if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.import_file(p.to_string_lossy().into_owned()); } }
             "View iso" => self.view(-0.9, 0.55), "View front" => self.view(-FRAC_PI_2, 0.0), "View right" => self.view(0.0, 0.0), "View top" => self.view(-FRAC_PI_2, 1.5499),
             "Fit view" => self.fit(), "Orthographic / perspective" => self.cam.ortho = !self.cam.ortho,
             "Export STEP" => { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } }
@@ -2370,6 +2778,11 @@ impl eframe::App for App {
         self.play_tick(&ui.ctx().clone());
         self.play_banner(ui.ctx());
         self.autosave_tick(ui.ctx());
+        self.title_tick(&ui.ctx().clone());
+        // A menu command that opens a dialog: run once the menu has closed on screen.
+        if let Some((n, k)) = self.later.take() {
+            if k == 0 { self.act(n, &ui.ctx().clone()); } else { self.later = Some((n, k - 1)); ui.ctx().request_repaint(); }
+        }
         self.recovery_dialog(ui.ctx());
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
             if self.dirty() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose); self.ask = Some(Pending::Close); }
@@ -2381,7 +2794,13 @@ impl eframe::App for App {
         self.palette_ui(&ui.ctx().clone());
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
-        let typing = ui.ctx().egui_wants_keyboard_input() || palette_open;
+        // Only a text or number box being typed in takes the keys: a button that has keyboard focus
+        // (after Tab) must not swallow the shortcuts.
+        let typing = ui.ctx().text_edit_focused() || palette_open;
+        if !typing && ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, key, modifiers, .. } if modifiers.is_none() && !matches!(key, egui::Key::Tab | egui::Key::Enter | egui::Key::Space)))) {
+            if let Some(id) = ui.ctx().memory(|m| m.focused()) { ui.ctx().memory_mut(|m| m.surrender_focus(id)); }
+        }
+        self.sk_track();
         if !palette_open && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
             else if !self.sel.is_empty() { self.sel.clear(); }
@@ -2390,18 +2809,22 @@ impl eframe::App for App {
         if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); self.poly_bulge.truncate(self.poly_pts.len().saturating_sub(1)); }
         if !typing && self.tool == Tool::Line && ui.input(|i| i.key_pressed(egui::Key::A)) { self.arc_mode = !self.arc_mode; }
         if !typing && matches!(self.tool, Tool::Line | Tool::Spline) && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.take_poly(false); }
+        if !typing && matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.apply_picks(); }
         if !typing && self.tool == Tool::SkSelect && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
-            let mut v: Vec<usize> = self.sel.iter().map(|e| match e { Ent::P(p) | Ent::L(p) => p[0], Ent::C(c) => *c }).collect();
+            let mut v: Vec<usize> = self.sel.iter().filter_map(Ent::shape).collect();
+            v.sort();
             v.dedup();
             if !v.is_empty() { self.delete_shapes(&v); }
         }
-        // Ctrl+Z inside a number box undoes the typing, not the model.
-        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { self.exec(Command::Undo); }
-        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) { self.exec(Command::Redo); }
+        // Ctrl+Z inside a number box undoes the typing, not the model; inside a sketch it undoes the
+        // sketch's last change, never the model behind it.
+        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { if self.sketching() { self.sk_step(true); } else { self.exec(Command::Undo); } }
+        if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) { if self.sketching() { self.sk_step(false); } else { self.exec(Command::Redo); } }
         if !typing && !ui.input(|i| i.modifiers.any()) {
             let key = |k: egui::Key| ui.input(|i| i.key_pressed(k));
-            let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.tool = t; };
+            let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.sk_tool(t); };
             if key(egui::Key::L) { sk(self, Tool::Line); }
+            if key(egui::Key::S) { sk(self, Tool::Slot); }
             if key(egui::Key::R) { sk(self, Tool::Rect); }
             if key(egui::Key::C) { sk(self, Tool::Circle); }
             if key(egui::Key::P) && self.tool != Tool::Line { sk(self, Tool::Polygon); }
