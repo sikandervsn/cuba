@@ -263,6 +263,9 @@ struct App {
     blender_nav: bool,
     /// A selection being dragged: 0 window (box), 1 freeform (lasso), 2 paint; the pointer path.
     sel_drag: Option<(u8, Vec<Pos2>)>,
+    /// A text or number box had the keys last frame: egui drops its focus on Esc or Enter before
+    /// the shortcuts run, and that key is still the box's.
+    box_keys: bool,
     /// Hash of the design when it was last opened or saved (unsaved-changes check).
     saved: u64,
     /// What to do once the "Save changes?" question is answered.
@@ -773,7 +776,7 @@ struct Playing { p: Play, total: usize, t0: Option<std::time::Instant>, finished
 
 /// A number set on the canvas while a tool is open: typed (sums too), stepped with the arrow keys,
 /// or dragged on the arrow. The whole session is one undo step; Esc takes the step away again.
-struct Live { item: usize, text: String, edited: bool, drag: Option<(f64, Pos2)> }
+struct Live { item: usize, text: String, edited: bool, drag: Option<(f64, Pos2)>, depth: u64 }
 
 /// The one number a step is set by on the canvas: (value, name, unit).
 fn live_value(f: &Feature) -> Option<(f64, &'static str, &'static str)> {
@@ -785,6 +788,10 @@ fn live_value(f: &Feature) -> Option<(f64, &'static str, &'static str)> {
         Feature::Shell { thickness, .. } => Some((*thickness, "Shell thickness", "mm")),
         _ => None,
     }
+}
+/// A number the step can take: a length that is not zero (fillet, chamfer, shell: above zero).
+fn live_ok(f: &Feature, v: f64) -> bool {
+    v.is_finite() && v.abs() < 1e6 && match f { Feature::Extrude { .. } | Feature::PushPull { .. } => v.abs() > 1e-9, _ => v > 1e-9 }
 }
 fn set_live_value(f: &mut Feature, v: f64) {
     match f {
@@ -798,7 +805,7 @@ fn blender_nav_path() -> Option<std::path::PathBuf> { autosave_path().map(|p| p.
 
 /// Extra rows of the shortcut sheet: what is not a command in ACTIONS.
 const MORE_KEYS: &[(&str, &[(&str, &str)])] = &[
-    ("While setting a value (after E, Q, F, Apply)", &[("0–9 . - + * / ( )", "Type the value; a sum like 20/2+3 works"), ("↑ / ↓", "One more / less (Shift: 0.1)"), ("Drag the orange arrow", "Pull the extrude (Shift: fine)"), ("Enter", "Keep it"), ("Esc", "Cancel: the step is removed"), ("Backspace", "Delete the last typed character")]),
+    ("While setting a value (after E, Q, F, Apply)", &[("0–9 . , + - * x / ^ ( )", "Type the value; a sum like 20/2+3 works"), ("↑ / ↓", "One more / less (Shift: 0.1)"), ("Drag the orange arrow", "Pull the extrude (Shift: fine)"), ("Enter", "Keep it"), ("Esc", "Cancel: the step is removed"), ("Backspace", "Delete the last typed character")]),
     ("Mouse", &[("Left or right drag", "Orbit"), ("Middle drag", "Pan (Blender mouse: orbit)"), ("Shift + left drag", "Window select edges, faces or sketch points"), ("Alt + left drag", "Freeform (lasso) select"), ("Ctrl + left drag", "Paint select: everything the stroke touches"), ("Drag on empty space", "Sketch select: window select"), ("Shift + middle drag", "Orbit (Blender mouse: pan)"), ("Wheel", "Zoom at the pointer"), ("Double-click", "Fit everything in view")]),
     ("View (number row or numpad)", &[("1 / 3 / 7", "Front / right / top"), ("Ctrl + 1 / 3 / 7", "Back / left / bottom"), ("2 / 4 / 6 / 8", "Turn the view 15°"), ("0", "Corner (iso) view"), ("5", "Orthographic / perspective"), ("Home or F6", "Fit everything in view"), ("+ / -", "Zoom in / out")]),
     ("Sketch", &[("A", "Line tool: switch lines / tangent arcs"), ("X", "Selected shapes: construction on / off"), ("Enter", "Line or spline: finish, leave it open"), ("Backspace", "Remove the last point"), ("Delete", "Delete the selected shapes"), ("Esc", "Drop the shape, then the selection, then finish the sketch")]),
@@ -819,7 +826,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
     }
 
@@ -963,7 +970,8 @@ impl App {
     fn save_changes_dialog(&mut self, ctx: &egui::Context) {
         let Some(p) = self.ask.clone() else { return };
         let name = self.path.as_deref().and_then(|x| std::path::Path::new(x).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
-        egui::Window::new("Save changes?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        let r = egui::Modal::new(egui::Id::NULL.with("save_changes")).show(ctx, |ui| {
+            ui.heading("Save changes?");
             ui.label(format!("Save changes to {name} before {}?", match p { Pending::Close => "closing", Pending::New => "starting a new design", Pending::Open(_) => "opening another file" }));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -973,9 +981,10 @@ impl App {
                     if !self.dirty() { self.go(p.clone(), ctx); }
                 }
                 if ui.button("Don't save").clicked() { self.ask = None; self.go(p.clone(), ctx); }
-                if ui.button("Cancel").clicked() { self.ask = None; }
+                if ui.button("Cancel").on_hover_text("Esc").clicked() { self.ask = None; }
             });
         });
+        if r.should_close() { self.ask = None; }
     }
 
     fn add(&mut self, f: Feature) {
@@ -1966,13 +1975,14 @@ impl App {
     fn live_start(&mut self) {
         if !self.error.is_empty() { return; }
         let i = self.doc.items.len().wrapping_sub(1);
-        if self.doc.items.get(i).and_then(|it| live_value(&it.f)).is_some() { self.live = Some(Live { item: i, text: String::new(), edited: false, drag: None }); self.selected = Some(i); }
+        if self.doc.items.get(i).and_then(|it| live_value(&it.f)).is_some() { self.live = Some(Live { item: i, text: String::new(), edited: false, drag: None, depth: self.doc.depth }); self.selected = Some(i); }
     }
     fn live_cur(&self) -> Option<f64> { self.live.as_ref().and_then(|l| self.doc.items.get(l.item)).and_then(|it| live_value(&it.f)).map(|x| x.0) }
     /// Set the live step's number: every change after the first joins the same undo step.
     fn live_set(&mut self, v: f64) {
         let Some((i, edited)) = self.live.as_ref().map(|l| (l.item, l.edited)) else { return };
         let Some(mut f) = self.doc.items.get(i).map(|it| it.f.clone()) else { return };
+        if !live_ok(&f, v) { return; }
         set_live_value(&mut f, v);
         if self.doc.items[i].f == f { return; }
         self.doc.merge_edit = edited;
@@ -1983,19 +1993,21 @@ impl App {
     /// Enter keeps the step; Esc removes it as if it was never added.
     fn live_end(&mut self, keep: bool) {
         let Some(l) = self.live.take() else { return };
-        if !keep && l.item + 1 == self.doc.items.len() {
-            self.exec(Command::Undo);
-            if l.edited { self.exec(Command::Undo); }
+        // Back to just before the step was added, however many undo steps its edits made.
+        if !keep && l.item + 1 == self.doc.items.len() && self.doc.depth >= l.depth {
+            while self.doc.depth >= l.depth { if self.doc.run(Command::Undo).is_err() { break; } }
             self.doc.drop_redo();
             self.selected = None; self.pending_add = None; self.error.clear();
-        }
+        } else if keep { self.doc.squash(l.depth); }
     }
     fn live_keys(&mut self, ctx: &egui::Context) {
         let (events, shift) = ctx.input(|i| (i.events.clone(), i.modifiers.shift));
         let mut done = None;
+        let before = self.live.as_ref().map(|l| l.text.clone());
         for e in events {
             match e {
-                egui::Event::Text(t) => { if let Some(l) = &mut self.live { l.text.extend(t.chars().filter(|c| c.is_ascii_digit() || "+-*/().^".contains(*c))); } }
+                // A comma is the decimal point on many keyboards (numpad too); x means times.
+                egui::Event::Text(t) => { if let Some(l) = &mut self.live { l.text.extend(t.chars().map(|c| match c { ',' => '.', 'x' => '*', c => c }).filter(|c| c.is_ascii_digit() || "+-*/().^".contains(*c))); } }
                 egui::Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command => match key {
                     egui::Key::Backspace => { if let Some(l) = &mut self.live { l.text.pop(); } }
                     egui::Key::Enter => done = Some(true),
@@ -2014,7 +2026,8 @@ impl App {
             }
         }
         // A typed value (or sum) shows in the model as it is typed.
-        if let Some(v) = self.live.as_ref().filter(|l| !l.text.is_empty()).and_then(|l| calc(&l.text)) { self.live_set(v); }
+        // Only when the text changed: an undo or a Properties edit is not overwritten by old typing.
+        if self.live.as_ref().map(|l| l.text.clone()) != before { if let Some(v) = self.live.as_ref().filter(|l| !l.text.is_empty()).and_then(|l| calc(&l.text)) { self.live_set(v); } }
         if let Some(k) = done { self.live_end(k); }
     }
     /// Where the extrude arrow sits: (base on the end face, unit direction), in model space.
@@ -2045,11 +2058,14 @@ impl App {
     fn live_panel(&mut self, ctx: &egui::Context, rect: Rect) {
         let Some(l) = &self.live else { return };
         let Some((v, name, unit)) = self.doc.items.get(l.item).and_then(|it| live_value(&it.f)) else { self.live = None; return };
-        if self.selected != Some(l.item) { self.live = None; return; }
+        if self.selected != Some(l.item) { self.live_end(true); return; }
         let shown = if l.text.is_empty() { format!("{}", (v * 1000.0).round() / 1000.0) } else { l.text.clone() };
-        let bad = !l.text.is_empty() && calc(&l.text).is_none();
+        let bad = !l.text.is_empty() && !calc(&l.text).is_some_and(|x| self.doc.items.get(l.item).is_some_and(|it| live_ok(&it.f, x)));
+        // The value typed may not build (a shell wall too thick): say so where the value is.
+        let failed = self.doc.fail.as_ref().filter(|f| f.0 == l.item).map(|f| f.1.clone());
+        let bad = bad || failed.is_some();
         let mut end = None;
-        egui::Area::new(egui::Id::NULL.with("live_value")).fixed_pos(Pos2::new(rect.center().x - 210.0, rect.max.y - 104.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        egui::Area::new(egui::Id::NULL.with("live_value")).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.center().x - 210.0, rect.max.y - 38.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.set_width(396.0);
                 ui.horizontal(|ui| {
@@ -2064,6 +2080,7 @@ impl App {
                     });
                 });
                 let arrow = if self.live_arrow().is_some() { " · drag the arrow" } else { "" };
+                if let Some(e) = &failed { let e: String = e.chars().take(150).collect(); ui.label(RichText::new(format!("Does not build: {e}")).size(11.5).color(Color32::from_rgb(240, 110, 90))); }
                 ui.label(RichText::new(format!("Type a number or sum · ↑/↓ step{arrow} · Enter OK · Esc cancel")).size(11.5).color(Color32::from_gray(150)));
             });
         });
@@ -2230,7 +2247,7 @@ impl App {
             if self.beginner {
                 ui.add_space(8.0);
                 ui.label(RichText::new("Getting started").strong());
-                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. SOLID: drill with Hole (H). MODIFY: round edges with Fillet (F).", "4. Click any step to change its numbers: everything stays editable.", "Mouse: left-drag orbit · middle-drag pan · wheel zoom. F1: all shortcuts."] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
+                for t in ["1. SKETCH tab: pick a plane, draw a rectangle (R) or circle (C).", "2. Press ✔ Finish sketch, then Extrude (E).", "3. SOLID: drill with Hole (H). MODIFY: round edges with Fillet (F).", "4. Click any step to change its numbers: everything stays editable.", if self.blender_nav { "Mouse: left or middle drag orbit · Shift+middle pan · wheel zoom. F1: all shortcuts." } else { "Mouse: left-drag orbit · middle-drag pan · wheel zoom. F1: all shortcuts." }] { ui.label(RichText::new(t).size(12.5).color(Color32::from_gray(185))); }
             }
         }
     }
@@ -2341,7 +2358,7 @@ impl App {
             let m = ui.input(|i| i.modifiers);
             let h0 = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
             let on_point = self.tool == Tool::SkSelect && h0.is_some_and(|h| matches!(self.sk_pick(&View::new(&self.cam, rect, href), h), Some(Ent::P(_))));
-            let mode = if m.shift { Some(0) } else if m.alt { Some(1) } else if m.command { Some(2) } else if self.tool == Tool::SkSelect && !on_point { Some(0) } else { None };
+            let mode = if m.shift { Some(0) } else if m.alt { Some(1) } else if m.command { Some(2) } else if self.tool == Tool::SkSelect && !on_point { Some(3) } else { None };
             if let (Some(k), Some(h)) = (mode, h0) { self.sel_drag = Some((k, vec![h])); }
         }
         if let (Some((_, path)), Some(h)) = (&mut self.sel_drag, resp.interact_pointer_pos()) { if path.last().is_none_or(|l| l.distance(h) > 2.0) { path.push(h); } }
@@ -2349,7 +2366,8 @@ impl App {
         if arrow_drag {
             if let (Some((b, t, ppm)), Some(h), Some((v0, h0))) = (arrow, resp.interact_pointer_pos(), self.live.as_ref().and_then(|l| l.drag)) {
                 let step = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 0.5 };
-                let v = v0 + ((h - h0).dot((t - b).normalized()) / ppm) as f64;
+                let sym = self.live.as_ref().and_then(|l| self.doc.items.get(l.item)).is_some_and(|it| matches!(it.f, Feature::Extrude { symmetric: true, .. }));
+                let v = v0 + ((h - h0).dot((t - b).normalized()) / ppm) as f64 * if sym { 2.0 } else { 1.0 };
                 self.live_set((v / step).round() * step);
             }
             if !resp.dragged() { if let Some(l) = &mut self.live { l.drag = None; } }
@@ -2526,7 +2544,7 @@ impl App {
             let st = Stroke::new(1.5, Color32::from_rgb(90, 170, 255));
             let (a, b) = (path[0], *path.last().unwrap_or(&path[0]));
             match mode {
-                0 => { p.rect(Rect::from_two_pos(a, b), 0.0, fill, st, egui::StrokeKind::Inside); }
+                0 | 3 => { p.rect(Rect::from_two_pos(a, b), 0.0, fill, st, egui::StrokeKind::Inside); }
                 1 => { let mut q = path.clone(); q.push(a); p.add(Shape::line(q, st)); }
                 _ => { p.add(Shape::line(path.clone(), Stroke::new(18.0, fill))); }
             }
@@ -2535,7 +2553,7 @@ impl App {
                 let r = Rect::from_two_pos(a, b);
                 let in_poly = |q: Pos2| { let mut c = false; let n = path.len(); for i in 0..n { let (u, w) = (path[i], path[(i + 1) % n]); if (u.y > q.y) != (w.y > q.y) && q.x < (w.x - u.x) * (q.y - u.y) / (w.y - u.y) + u.x { c = !c; } } c };
                 let near = |q: Pos2| path.windows(2).any(|w| { let ab = w[1] - w[0]; let t = ((q - w[0]).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0); (w[0] + ab * t - q).length() < 10.0 }) || path.len() == 1 && path[0].distance(q) < 10.0;
-                let inside = |q: Pos2| match mode { 0 => r.contains(q), 1 => in_poly(q), _ => near(q) };
+                let inside = |q: Pos2| match mode { 0 | 3 => r.contains(q), 1 => in_poly(q), _ => near(q) };
                 // Window and freeform take what lies wholly inside; paint takes what the stroke touches.
                 let takes = |pts: &[Pos2]| !pts.is_empty() && if mode == 2 { pts.iter().any(|q| inside(*q)) } else { pts.iter().all(|q| inside(*q)) };
                 match self.tool {
@@ -2568,11 +2586,28 @@ impl App {
                         }
                     }
                     _ => {
+                        // A plain drag starts a new selection; with Shift, Alt or Ctrl it adds.
+                        if mode == 3 { self.sel.clear(); }
+                        let pl = self.sk_pl();
+                        let pr = |q: [f64; 2]| v.project(to3(&pl, q)).map(|x| x.0);
+                        let mut add: Vec<Ent> = vec![];
                         for (si, sh) in self.sk_shapes.iter().enumerate() {
                             for (k, q) in sk::ref_points(sh).iter().enumerate() {
-                                if let Some(sp) = self.spos(&v, *q) { let e = Ent::P([si, k]); if inside(sp) && !self.sel.contains(&e) { self.sel.push(e); } }
+                                if let Some(sp) = self.spos(&v, *q) { if inside(sp) { add.push(Ent::P([si, k])); } }
+                            }
+                            for j in 0..sk::ref_lines(sh).len() {
+                                let s: Vec<Pos2> = self.side_samples([si, j]).into_iter().filter_map(pr).collect();
+                                // A straight side is two points: paint needs the points between them too.
+                                let s: Vec<Pos2> = if mode == 2 && s.len() > 1 { s.windows(2).flat_map(|w| { let n = ((w[1] - w[0]).length() / 5.0).ceil().max(1.0) as usize; (0..=n).map(move |k| w[0] + (w[1] - w[0]) * (k as f32 / n as f32)) }).collect() } else { s };
+                                if takes(&s) { add.push(Ent::L([si, j])); }
+                            }
+                            if matches!(sh, Shape2::Circle { .. } | Shape2::Polygon { .. }) {
+                                let (c, rr) = (sk::ref_points(sh)[0], self.radius(si));
+                                let ring: Vec<Pos2> = (0..32).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 32.0; pr([c[0] + rr * a.cos(), c[1] + rr * a.sin()]) }).collect();
+                                if takes(&ring) { add.push(Ent::C(si)); }
                             }
                         }
+                        for e in add { if !self.sel.contains(&e) { self.sel.push(e); } }
                     }
                 }
             }
@@ -2860,7 +2895,7 @@ impl App {
 
         if self.beginner {
             let hint = match self.tool {
-                Tool::Select => "Left-drag: orbit · Middle-drag: pan · Scroll: zoom · Double-click: fit",
+                Tool::Select => if self.blender_nav { "Left or middle drag: orbit · Shift+middle drag: pan · Scroll: zoom · Double-click: fit" } else { "Left-drag: orbit · Middle-drag: pan · Scroll: zoom · Double-click: fit" },
                 Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot => "Drag on the grid to draw (snaps to 1 mm). Shapes inside shapes become holes. Then Finish or Extrude.",
                 Tool::Line => "Click points (1 mm snap); click the first point to close, Enter to leave it open. A: tangent arcs on/off. Backspace: undo point.",
                 Tool::Spline => "Click points for a smooth curve; click the first point to close it, Enter to leave it open. Backspace: undo point.",
@@ -2942,7 +2977,7 @@ impl App {
             "Interference" => { self.set_rib(Rib::Assemble); self.press = Some(name.to_string()); }
             "Import STEP / IGES" => { if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.import_file(p.to_string_lossy().into_owned()); } }
             "View back" => self.view(FRAC_PI_2, 0.0), "View left" => self.view(std::f32::consts::PI, 0.0), "View bottom" => self.view(-FRAC_PI_2, -1.5499),
-            "Move" => { if self.tab == Tab::Assembly { self.tool = Tool::Move; } else if !self.doc.mesh.tris.is_empty() { self.add(Feature::Move { at: [0.0; 3], rot: [0.0; 3] }); } }
+            "Move" => { if self.tab == Tab::Assembly { self.tool = Tool::Move; } else if !self.doc.mesh.tris.is_empty() { self.finish_sketch(); self.set_rib(Rib::Modify); self.tool = Tool::Select; self.add(Feature::Move { at: [0.0; 3], rot: [0.0; 3] }); } else { self.error = "Move: make a solid first".into(); } }
             "Delete step" => { if let Some(i) = self.selected.filter(|&i| i < self.doc.items.len()) { self.live = None; self.exec(Command::Delete { index: i }); if self.error.is_empty() { self.selected = None; } } }
             "Keyboard shortcuts" => self.show_keys = !self.show_keys,
             "Joint" => { self.tab = Tab::Assembly; self.set_rib(Rib::Assemble); self.tool = Tool::Mate(0); self.mate_a = None; }
@@ -3051,7 +3086,9 @@ impl App {
             let m = e.as_secs() / 60;
             if m < 60 { format!("{m} min ago") } else if m < 48 * 60 { format!("{} h ago", m / 60) } else { format!("{} days ago", m / 1440) }
         }).unwrap_or_default();
-        egui::Window::new("Recover unsaved work?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        // Modal, and it stays until Restore or Discard: Esc must never throw away recoverable work.
+        egui::Modal::new(egui::Id::NULL.with("recover")).show(ctx, |ui| {
+            ui.heading("Recover unsaved work?");
             ui.label(format!("Cuba closed without saving last time. A copy of that design was kept ({when})."));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -3119,22 +3156,23 @@ impl eframe::App for App {
         }
         self.save_changes_dialog(&ui.ctx().clone());
         if self.show_mass { self.mass_window(ui.ctx()); }
-        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) { self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) }; }
+        if self.ask.is_none() && self.recover.is_none() && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) { self.palette = if self.palette.is_some() { None } else { Some((String::new(), 0)) }; }
         let palette_open = self.palette.is_some();
         self.palette_ui(&ui.ctx().clone());
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
         // Only a text or number box being typed in takes the keys: a button that has keyboard focus
         // (after Tab) must not swallow the shortcuts.
-        let typing = ui.ctx().text_edit_focused() || palette_open;
+        let typing = ui.ctx().text_edit_focused() || palette_open || self.box_keys && ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
         if !typing && ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, key, modifiers, .. } if modifiers.is_none() && !matches!(key, egui::Key::Tab | egui::Key::Enter | egui::Key::Space)))) {
             if let Some(id) = ui.ctx().memory(|m| m.focused()) { ui.ctx().memory_mut(|m| m.surrender_focus(id)); }
         }
         self.sk_track();
         // While a value is being set on the canvas, number keys, Enter, Esc and the arrows are its.
-        let live_keys = self.live.is_some() && !typing;
+        let modal = self.ask.is_some() || self.recover.is_some();
+        let live_keys = self.live.is_some() && !typing && !modal;
         if live_keys { self.live_keys(&ui.ctx().clone()); }
-        let typing = typing || live_keys;
+        let typing = typing || live_keys || modal;
         if !typing && (ui.input(|i| i.key_pressed(egui::Key::F1) || i.key_pressed(egui::Key::Questionmark))) { self.show_keys = !self.show_keys; }
         if !typing && ui.input(|i| i.key_pressed(egui::Key::F3) || (i.modifiers.shift_only() && i.key_pressed(egui::Key::A))) { self.palette = Some((String::new(), 0)); }
         if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::N)) { self.act("New design", &ui.ctx().clone()); }
@@ -3143,13 +3181,13 @@ impl eframe::App for App {
             let ctx = ui.ctx().clone();
             for (k, n) in [(egui::Key::Num1, "View back"), (egui::Key::Num3, "View left"), (egui::Key::Num7, "View bottom")] { if ui.input(|i| i.key_pressed(k)) { self.act(n, &ctx); } }
         }
-        if !palette_open && !live_keys && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
             else if !self.sel.is_empty() { self.sel.clear(); }
             else { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
         }
         if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); self.poly_bulge.truncate(self.poly_pts.len().saturating_sub(1)); }
-        if !typing && self.tool == Tool::Line && ui.input(|i| i.key_pressed(egui::Key::A)) { self.arc_mode = !self.arc_mode; }
+        if !typing && self.tool == Tool::Line && ui.input(|i| i.modifiers.is_none() && i.key_pressed(egui::Key::A)) { self.arc_mode = !self.arc_mode; }
         if !typing && matches!(self.tool, Tool::Line | Tool::Spline) && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.take_poly(false); }
         if !typing && matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.apply_picks(); }
         if !typing && self.tool == Tool::SkSelect && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
@@ -3192,15 +3230,18 @@ impl eframe::App for App {
             }
             if key(egui::Key::Delete) && !self.sketching() && self.selected.is_some() { self.act("Delete step", &ui.ctx().clone()); }
             if key(egui::Key::Home) || key(egui::Key::F6) { self.fit(); }
-            if key(egui::Key::Plus) || key(egui::Key::Equals) { self.cam.dist = (self.cam.dist * 0.8).max(2.0); }
-            if key(egui::Key::Minus) { self.cam.dist = (self.cam.dist * 1.25).min(20000.0); }
             for (k, dy, dp) in [(egui::Key::Num4, 1.0f32, 0.0f32), (egui::Key::Num6, -1.0, 0.0), (egui::Key::Num8, 0.0, 1.0), (egui::Key::Num2, 0.0, -1.0)] {
                 if key(k) { let a = 15f32.to_radians(); self.cam.yaw += dy * a; self.cam.pitch = (self.cam.pitch + dp * a).clamp(-1.55, 1.55); }
             }
             let ctx = ui.ctx().clone();
             for (k, n) in [(egui::Key::Num0, "View iso"), (egui::Key::Num1, "View front"), (egui::Key::Num3, "View right"), (egui::Key::Num7, "View top"), (egui::Key::Num5, "Orthographic / perspective")] { if key(k) { self.act(n, &ctx); } }
         }
-        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { let as_new = ui.input(|i| i.modifiers.shift); self.save(as_new); }
+        // Zoom: + is Shift+= on most keyboards, so Shift is allowed here.
+        if !typing && ui.input(|i| !i.modifiers.command && !i.modifiers.alt) {
+            if ui.input(|i| i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)) { self.cam.dist = (self.cam.dist * 0.8).max(2.0); }
+            if ui.input(|i| i.key_pressed(egui::Key::Minus)) { self.cam.dist = (self.cam.dist * 1.25).min(20000.0); }
+        }
+        if !modal && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { let as_new = ui.input(|i| i.modifiers.shift); self.save(as_new); }
         if self.show_keys { self.keys_window(&ui.ctx().clone()); }
         egui::Panel::top("top").frame(egui::Frame::new().fill(Color32::from_rgb(33, 36, 43)).inner_margin(egui::Margin::symmetric(8, 6))).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status").frame(egui::Frame::new().fill(Color32::from_rgb(33, 36, 43)).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
@@ -3225,5 +3266,6 @@ impl eframe::App for App {
             egui::Panel::right("props").default_size(290.0).show(ui, |ui| if self.sketching() { self.sketch_panel(ui) } else { self.props(ui) });
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.viewport(ui));
+        self.box_keys = ui.ctx().text_edit_focused();
     }
 }

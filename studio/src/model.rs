@@ -253,6 +253,9 @@ pub struct Doc {
     /// the last command joins that command's undo step instead of making one per keystroke.
     pub merge_edit: bool,
     last_edit: Option<usize>,
+    /// How many undo steps deep the history is (not capped like the undo list): the window marks it
+    /// to go back exactly to a point.
+    pub depth: u64,
     /// Solid after each feature of the edited part, keyed by a hash of the history up to it:
     /// an edit replays only from the first changed feature.
     steps: Vec<(u64, Option<Body>, bool)>,
@@ -1126,6 +1129,7 @@ impl Doc {
         self.last_edit = None;
         let s = self.snap();
         self.undo.push(s);
+        self.depth += 1;
         if self.undo.len() > 200 { self.undo.remove(0); }
         self.redo.clear();
     }
@@ -1265,8 +1269,8 @@ impl Doc {
                 if index >= self.items.len() { return Err("no such feature".into()); }
                 if self.items[index].off != off { self.snapshot(); self.items[index].off = off; self.rebuild(); }
             }
-            Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; let c = self.snap(); self.redo.push(c); self.restore(p); self.rebuild(); }
-            Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; let c = self.snap(); self.undo.push(c); self.restore(p); self.rebuild(); }
+            Command::Undo => { let p = self.undo.pop().ok_or("nothing to undo")?; self.depth = self.depth.saturating_sub(1); let c = self.snap(); self.redo.push(c); self.restore(p); self.rebuild(); }
+            Command::Redo => { let p = self.redo.pop().ok_or("nothing to redo")?; self.depth += 1; let c = self.snap(); self.undo.push(c); self.restore(p); self.rebuild(); }
             Command::New => { self.snapshot(); self.cache.clear(); self.restore(Snap { parts: vec![first_part()], active: 0, mates: vec![] }); self.rebuild(); }
             Command::AddPart { name } => {
                 self.snapshot();
@@ -1522,6 +1526,8 @@ impl Doc {
     pub fn edit_count(&self) -> u64 { self.gen }
     /// Forget what Redo would bring back (a refused step must not come back with Ctrl+Y).
     pub fn drop_redo(&mut self) { self.redo.clear(); }
+    /// Fold every undo step made since `mark` into the one before it: one Ctrl+Z then undoes them all.
+    pub fn squash(&mut self, mark: u64) { while self.depth > mark && self.undo.pop().is_some() { self.depth -= 1; } self.last_edit = None; }
 
     /// What a build on another thread needs, and nothing else (no undo history): the parts, the
     /// mates and every cache, cheap to copy (solids are shared, not copied).
