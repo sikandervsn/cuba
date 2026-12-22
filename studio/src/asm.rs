@@ -263,8 +263,8 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
         for i in 0..3 { for j in 0..3 { r[i][j] = (0..3).map(|k| q[i][k] * m[k][j]).sum(); } }
         let t = add(turn(&q, sub([m[0][3], m[1][3], m[2][3]], pivot)), pivot);
         for i in 0..3 { r[i][3] = t[i]; }
-        parts[mover].at = t;
-        parts[mover].rot = euler(&r).map(f64::to_degrees);
+        parts[mover].at = t.map(tidy);
+        parts[mover].rot = euler(&r).map(|a| tidy(a.to_degrees()));
     }
     let n = free.len() * 6;
     let mut x: Vec<f64> = free.iter().flat_map(|&i| { let p = &parts[i]; [p.at[0], p.at[1], p.at[2], p.rot[0].to_radians(), p.rot[1].to_radians(), p.rot[2].to_radians()] }).collect();
@@ -314,8 +314,8 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
     for (k, &i) in free.iter().enumerate() {
         let v = &x[k * 6..k * 6 + 6];
         let m = matrix([v[0], v[1], v[2]], [v[3], v[4], v[5]]);
-        parts[i].at = [v[0], v[1], v[2]].map(|a| (a * 1e6).round() / 1e6);
-        parts[i].rot = euler(&m).map(|a| { (a.to_degrees() * 1e6).round() / 1e6 });
+        parts[i].at = [v[0], v[1], v[2]].map(tidy);
+        parts[i].rot = euler(&m).map(|a| tidy(a.to_degrees()));
     }
     Ok(Report { ok: c < 1e-10, dof: n.saturating_sub(rank) })
 }
@@ -343,6 +343,9 @@ fn rodrigues(m: &M, k: V, ang: f64) -> M {
     for i in 0..3 { for j in 0..3 { r[i][j] = (0..3).map(|l| q[i][l] * m[l][j]).sum(); } r[i][3] = m[i][3]; }
     r
 }
+
+/// To a millionth, and solver dust (or minus zero) as plain 0.
+fn tidy(a: f64) -> f64 { if a.abs() < 5e-6 { 0.0 } else { (a * 1e6).round() / 1e6 } }
 
 #[cfg(test)]
 mod tests {

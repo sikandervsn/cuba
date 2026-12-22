@@ -930,10 +930,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 secs.push((sketch_plane(*plane, *offset, frame.as_ref()), chain(s0)?));
                 closed &= !matches!(s0, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
             }
-            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(ke)?;
+            let help = "the skin could not be made: its curves cross or lie on the same plane, or bend tighter than the thickness. Move one sketch away with its offset, or make the skin thinner";
+            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(|e| plain(ke(e), help))?;
             let solid = solidcraft_kernel::thicken(&sheet, *thickness, *symmetric).map_err(|e| if closed {
-                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", ke(e))
-            } else { ke(e) })?;
+                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", plain(ke(e), "its walls would cross or bend tighter than the thickness"))
+            } else { plain(ke(e), help) })?;
             combine(body, solid, *op)?
         }
         Feature::Fillet { radius, edges, .. } | Feature::Chamfer { distance: radius, edges, .. } => {
@@ -1046,7 +1047,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Draft { faces, angle_deg, pull, neutral, .. } => {
             if faces.is_empty() { return Err("pick faces to draft".into()); }
             let pl = plane_of(match pull { Axis::Z => PlaneSel::XY, Axis::Y => PlaneSel::XZ, Axis::X => PlaneSel::YZ }, *neutral);
-            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(ke)?)
+            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(|e| { let m = ke(e); if m.contains("cavity") { "draft: at this angle the face cuts through the wall somewhere (often at a rounded corner). Use a smaller angle, or draft before rounding or shelling".into() } else { m } })?)
         }
         Feature::DeleteFace { faces, .. } => {
             let b = need(&body)?;
@@ -1125,6 +1126,8 @@ impl Doc {
         self.items = self.parts.get(self.active).map(|p| p.features.clone()).unwrap_or_default();
         self.material = self.parts.get(self.active).map(|p| p.material.clone()).unwrap_or_else(|| "steel".into());
     }
+    /// A design just opened starts here: undo never goes back to what was before it.
+    pub fn forget_undo(&mut self) { self.undo.clear(); self.redo.clear(); self.depth = 0; self.last_edit = None; }
     fn snapshot(&mut self) {
         self.last_edit = None;
         let s = self.snap();
@@ -1155,14 +1158,19 @@ impl Doc {
         self.material = self.parts[i].material.clone();
         self.stale = true;
     }
+    /// What is built of part i: nothing yet for one just added (it is built right after).
+    fn built(&self, i: usize) -> &PartCache {
+        static NONE: std::sync::OnceLock<PartCache> = std::sync::OnceLock::new();
+        self.cache.get(i).unwrap_or_else(|| NONE.get_or_init(PartCache::default))
+    }
     /// Part i's triangles in its own coordinates.
-    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.cache[i].mesh } }
-    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.cache[i].edges } }
-    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.cache[i].body.as_ref() } }
-    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.cache[i].volume } }
+    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.built(i).mesh } }
+    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.built(i).edges } }
+    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.built(i).body.as_ref() } }
+    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.built(i).volume } }
     /// The warning step `i` of the edited part gave on its last build (a pick that fell back).
     pub fn warning(&self, i: usize) -> Option<String> { self.step_warn.get(i).cloned().flatten() }
-    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.cache[i].fail.as_ref() } }
+    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.built(i).fail.as_ref() } }
     pub fn assembly(&self) -> bool { self.parts.len() > 1 }
     /// Bounding box of every visible part, placed.
     pub fn asm_bbox(&self) -> [[f64; 3]; 2] {
@@ -1480,14 +1488,26 @@ impl Doc {
 
     fn interference(&mut self) -> Result<Value, String> {
         let placed = self.placed_bodies()?;
+        let meshes: Vec<Placed> = placed.iter().map(|(i, _)| {
+            let (m, t) = (self.parts[*i].matrix(), self.part_mesh(*i));
+            (t.pos.iter().map(|q| asm::apply(&m, q.map(|x| x as f64))).collect(), t.tris.clone())
+        }).collect();
         let mut hits = Vec::new();
         for x in 0..placed.len() {
             for y in x + 1..placed.len() {
-                let vol = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
-                    Ok(Some(b)) => crate::mass::volume(&b).unwrap_or(0.0),
-                    _ => 0.0,
+                let (ma, mb) = (&meshes[x], &meshes[y]);
+                let Some((lo, hi)) = common_box(ma, mb) else { continue };
+                let exact = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
+                    Ok(Some(b)) => crate::mass::volume(&b),
+                    Ok(None) => Some(0.0),
+                    Err(_) => None,
                 };
-                if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": (vol * 1000.0).round() / 1000.0})); }
+                // A failed or empty intersection is checked against the meshes: an overlap must never
+                // be passed over in silence.
+                let rough = if exact.is_none_or(|v| v <= 1e-3) { mesh_overlap(ma, mb, lo, hi) } else { 0.0 };
+                let small = self.part_volume(placed[x].0).min(self.part_volume(placed[y].0));
+                let (vol, approx) = if rough > (small * 0.002).max(0.5) { (rough, true) } else { (exact.unwrap_or(0.0), false) };
+                if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": if approx { vol.round() } else { (vol * 1000.0).round() / 1000.0 }, "approx": approx})); }
             }
         }
         self.status = if hits.is_empty() { "No interference: parts do not overlap".into() } else { format!("{} overlapping pair(s)", hits.len()) };
@@ -1500,6 +1520,7 @@ impl Doc {
     pub fn rebuild(&mut self) {
         self.stale = true;
         self.gen += 1;
+        self.cache.resize_with(self.parts.len(), Default::default);
         if self.defer { self.status = format!("{} features", self.items.len()); return; }
         self.refresh();
     }
@@ -1899,7 +1920,7 @@ fn hashes(items: &[Item]) -> Vec<u64> {
 }
 
 /// Earlier steps a feature builds on (sketch indices).
-fn refs(f: &Feature) -> Vec<usize> {
+pub fn refs(f: &Feature) -> Vec<usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
         Feature::Loft { sketches, .. } | Feature::SurfaceLoft { sketches, .. } => sketches.clone(),
@@ -1916,6 +1937,58 @@ fn refs_mut(f: &mut Feature) -> Vec<&mut usize> {
         Feature::Rib { sketch, .. } => vec![sketch],
         _ => vec![],
     }
+}
+
+/// A part's mesh in assembly coordinates: points and triangles.
+type Placed = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+
+/// The box two meshes share, if they share one.
+fn common_box(a: &Placed, b: &Placed) -> Option<([f64; 3], [f64; 3])> {
+    let bb = |m: &Placed| m.0.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), q| ([0, 1, 2].map(|k| lo[k].min(q[k])), [0, 1, 2].map(|k| hi[k].max(q[k]))));
+    let ((al, ah), (bl, bh)) = (bb(a), bb(b));
+    let (lo, hi) = ([0, 1, 2].map(|k| al[k].max(bl[k])), [0, 1, 2].map(|k| ah[k].min(bh[k])));
+    (0..3).all(|k| hi[k] - lo[k] > 1e-6).then_some((lo, hi))
+}
+
+/// Volume two closed meshes share, near enough to tell an overlap: a grid of vertical lines through
+/// their common box, and on each the length inside both.
+fn mesh_overlap(a: &Placed, b: &Placed, lo: [f64; 3], hi: [f64; 3]) -> f64 {
+    const N: usize = 96;
+    let s = [(hi[0] - lo[0]) / N as f64, (hi[1] - lo[1]) / N as f64];
+    // Off the middle of each cell by an odd fraction, so lines do not run along edges of the mesh.
+    let c = [lo[0] + s[0] * 0.4871, lo[1] + s[1] * 0.5137];
+    let cross = |m: &Placed| {
+        let mut col: Vec<Vec<f64>> = vec![Vec::new(); N * N];
+        for t in &m.1 {
+            let [p, q, r] = t.map(|i| m.0[i as usize]);
+            let d = (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1]);
+            if d.abs() < 1e-14 { continue; }
+            let rng = |k: usize| {
+                let (l, h) = (p[k].min(q[k]).min(r[k]), p[k].max(q[k]).max(r[k]));
+                (((l - c[k]) / s[k]).ceil().max(0.0) as usize, ((h - c[k]) / s[k]).floor().min(N as f64 - 1.0))
+            };
+            let ((x0, x1), (y0, y1)) = (rng(0), rng(1));
+            if x1 < 0.0 || y1 < 0.0 { continue; }
+            for i in x0..=x1 as usize {
+                for j in y0..=y1 as usize {
+                    let (x, y) = (c[0] + s[0] * i as f64, c[1] + s[1] * j as f64);
+                    let u = ((x - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (y - p[1])) / d;
+                    let v = ((q[0] - p[0]) * (y - p[1]) - (x - p[0]) * (q[1] - p[1])) / d;
+                    if u >= 0.0 && v >= 0.0 && u + v < 1.0 { col[i * N + j].push(p[2] + u * (q[2] - p[2]) + v * (r[2] - p[2])); }
+                }
+            }
+        }
+        for z in &mut col { z.sort_by(f64::total_cmp); }
+        col
+    };
+    let (ca, cb) = (cross(a), cross(b));
+    let mut len = 0.0;
+    for (za, zb) in ca.iter().zip(&cb) {
+        // A line that grazed an edge counts an odd number of walls: leave it out.
+        if za.len() % 2 == 1 || zb.len() % 2 == 1 { continue; }
+        for p in za.chunks(2) { for q in zb.chunks(2) { len += (p[1].min(q[1]) - p[0].max(q[0])).max(0.0); } }
+    }
+    len * s[0] * s[1]
 }
 
 /// Surface area (mm²) and centre of mass (mm, uniform density) of a closed mesh.
@@ -2172,6 +2245,28 @@ pub fn stl_binary(m: &TriMesh) -> Vec<u8> {
 }
 
 #[cfg(test)]
+mod overlap {
+    use super::*;
+    fn run(v: Value) -> Doc { let mut d = Doc::default(); for c in v.as_array().unwrap() { d.run(serde_json::from_value(c.clone()).unwrap()).unwrap(); } d }
+
+    #[test]
+    fn meshes_agree_with_the_exact_overlap_and_touching_parts_do_not_count() {
+        for (x, want) in [(20.0, 6000.0), (40.0, 0.0), (90.0, 0.0)] {
+            let mut d = run(json!([
+                {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [40, 30, 10], "rot": [0, 0, 0], "op": "Join"}},
+                {"cmd": "add_part"},
+                {"cmd": "add", "feature": {"type": "Box", "corner": [x, 0, 0], "size": [40, 30, 10], "rot": [0, 0, 0], "op": "Join"}}]));
+            let v = d.run(Command::Interference).unwrap();
+            let got = v["interference"].as_array().unwrap().iter().map(|h| h["overlap_mm3"].as_f64().unwrap()).sum::<f64>();
+            assert!((got - want).abs() < 1.0, "at {x}: {got}, not {want}");
+            let m: Vec<Placed> = (0..2).map(|i| (d.part_mesh(i).pos.iter().map(|q| q.map(|x| x as f64)).collect(), d.part_mesh(i).tris.clone())).collect();
+            let rough = common_box(&m[0], &m[1]).map_or(0.0, |(lo, hi)| mesh_overlap(&m[0], &m[1], lo, hi));
+            assert!((rough - want).abs() < want * 0.03 + 0.5, "mesh at {x}: {rough}, not {want}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod file_version {
     use super::*;
 
@@ -2202,5 +2297,33 @@ mod file_version {
             let p = write(&format!("cuba_format_{n}.cuba"), &format!(r#"{{"cuba": {n}, "parts": [{{"name": "P", "features": []}}], "mates": []}}"#));
             assert!(read_file(&p).is_ok(), "format {n}");
         }
+    }
+}
+
+#[cfg(test)]
+mod part_edits {
+    use super::*;
+    /// The window runs a command first and builds after it: nothing may read a part that is not built yet.
+    #[test]
+    fn copying_and_deleting_parts_never_reads_an_unbuilt_one() {
+        let run = |d: &mut Doc, v: serde_json::Value| {
+            d.defer = true;
+            d.run(serde_json::from_value(v).unwrap()).unwrap();
+            d.defer = false;
+            for i in 0..d.parts.len() { d.part_mesh(i); d.part_edges(i); d.part_body(i); d.part_volume(i); d.part_fail(i); }
+            d.asm_bbox(); d.total_mass(); d.info();
+        };
+        let mut d = Doc::new();
+        run(&mut d, json!({"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [10, 10, 10], "op": "Join"}}));
+        run(&mut d, json!({"cmd": "copy_part", "index": 0}));
+        run(&mut d, json!({"cmd": "copy_part", "index": 1}));
+        d.refresh();
+        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
+        run(&mut d, json!({"cmd": "delete_part", "index": 0}));
+        run(&mut d, json!({"cmd": "undo"}));
+        run(&mut d, json!({"cmd": "undo"}));
+        run(&mut d, json!({"cmd": "redo"}));
+        d.refresh();
+        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
     }
 }
