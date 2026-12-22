@@ -2234,7 +2234,7 @@ impl App {
             if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") || solid && self.pressed("Linear pattern") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone(), count2: 1, step2: [0.0; 3] }); }
             if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") || solid && self.pressed("Circular pattern") { let c = self.mid(); self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone(), center: [c[0], c[1], 0.0] }); }
             if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") || solid && self.pressed("Mirror") { let c = self.mid(); self.add(Feature::Mirror { plane: PlaneSel::YZ, features, offset: c[0] }); }
-            if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0, 0.0, 45.0] }); }
+            if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0; 3] }); }
         });
         if matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) {
             let n = self.picked.len();
