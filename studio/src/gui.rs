@@ -41,6 +41,8 @@ pub fn start(cc: &eframe::CreationContext<'_>, open: Option<String>, play: Optio
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
         let mut app = App::new();
         app.upd_rx = crate::update::check(&cc.egui_ctx, false);
+        #[cfg(not(any(windows, target_arch = "wasm32")))]
+        { app.parent = rfd::FileDialog::new().set_parent(cc); }
         if let Some(p) = open { app.open(p, &cc.egui_ctx); }
         if let Some(p) = play {
             if p.cmds.iter().any(|c| matches!(c, Command::AddPart { .. })) { app.set_rib(Rib::Assemble); }
@@ -257,6 +259,11 @@ struct App {
     upd_ready: Option<crate::update::Ready>,
     upd_msg: Option<String>,
     upd_forced: bool,
+    /// Starting point of every file window: attached to Cuba's own window where that has to be said.
+    #[cfg(not(target_arch = "wasm32"))]
+    parent: rfd::FileDialog,
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    waiting: Option<(std::sync::mpsc::Receiver<Result<Option<std::path::PathBuf>, ()>>, Then)>,
     /// A ribbon button pressed from the command palette (Ctrl+K), taken by that button when drawn.
     press: Option<String>,
     /// Fit the view once the part just switched to is built (its size is not known before).
@@ -916,6 +923,15 @@ enum Pending { Close, New, Open(String) }
 /// What a picked file is for.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pick { Open, Insert, Import }
+/// What to do with the file chosen in a file window.
+#[derive(Clone)]
+enum Then { Pick(Pick), Save(Option<Pending>), Step, Stl, Mf3, Drawing }
+impl Then {
+    /// File ending and description of a file to be written.
+    fn kind(&self) -> (&'static str, &'static str) {
+        match self { Then::Step => ("step", "STEP"), Then::Stl => ("stl", "STL"), Then::Mf3 => ("3mf", "3MF"), Then::Drawing => ("svg", "SVG drawing"), _ => ("cuba", "Cuba design") }
+    }
+}
 
 impl App {
     fn new() -> App {
@@ -925,7 +941,11 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            parent: rfd::FileDialog::new(),
+            #[cfg(not(any(windows, target_arch = "wasm32")))]
+            waiting: None, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             phone: false, reach: 1.0, fingers: false,
             #[cfg(target_arch = "wasm32")]
@@ -1154,8 +1174,7 @@ impl App {
             ui.horizontal(|ui| {
                 if ui.button(RichText::new("Save").strong()).clicked() {
                     self.ask = None;
-                    self.save(false);
-                    if !self.dirty() { self.go(p.clone(), ctx); }
+                    self.save(false, Some(p.clone()), ctx);
                 }
                 if ui.button("Don't save").clicked() { self.ask = None; self.go(p.clone(), ctx); }
                 if ui.button("Cancel").on_hover_text("Esc").clicked() { self.ask = None; }
@@ -1808,7 +1827,7 @@ impl App {
             Pick::Import => ("STEP / IGES", &["step", "stp", "igs", "iges"]),
         };
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(p) = rfd::FileDialog::new().add_filter(label, exts).pick_file() { self.picked_file(what, p.to_string_lossy().into_owned(), ctx); }
+        self.file_window(self.parent.clone().add_filter(label, exts), false, Then::Pick(what), ctx);
         #[cfg(target_arch = "wasm32")]
         { let _ = (label, ctx); crate::web::pick(what, exts); }
     }
@@ -1820,20 +1839,73 @@ impl App {
         }
     }
 
-    /// Where to save: asked for on a PC; a browser puts the file with the other downloads.
-    #[cfg(target_arch = "wasm32")]
-    fn file_dialog(&mut self, _save: bool, ext: &str, desc: &str) -> Option<String> {
+    /// Ask where to write a file, then write it. A browser puts it with the other downloads.
+    fn save_window(&mut self, then: Then, ctx: &egui::Context) {
+        let (ext, desc) = then.kind();
         let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.doc.parts.first().map_or("part".into(), |p| p.name.clone()));
-        crate::web::save_name(&stem, ext, desc)
+        #[cfg(target_arch = "wasm32")]
+        if let Some(p) = crate::web::save_name(&stem, ext, desc) { self.chosen(then, p, ctx); }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.file_window(self.parent.clone().add_filter(desc, &[ext]).set_file_name(format!("{stem}.{ext}")), true, then, ctx);
     }
+    /// Show the system's file window. Windows keeps Cuba alive behind it; elsewhere it runs beside Cuba,
+    /// because a program that stops answering is offered to be closed ("Cuba is not responding").
     #[cfg(not(target_arch = "wasm32"))]
-    fn file_dialog(&mut self, save: bool, ext: &str, desc: &str) -> Option<String> {
-        let d = rfd::FileDialog::new().add_filter(desc, &[ext]);
-        let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.doc.parts.first().map_or("part".into(), |p| p.name.clone()));
-        let p = if save { d.set_file_name(format!("{stem}.{ext}")).save_file() } else { d.pick_file() };
-        p.map(|p| p.to_string_lossy().into_owned())
+    fn file_window(&mut self, d: rfd::FileDialog, save: bool, then: Then, ctx: &egui::Context) {
+        let run = move || if save { d.save_file() } else { d.pick_file() };
+        #[cfg(windows)]
+        if let Some(p) = run() { self.chosen(then, p.to_string_lossy().into_owned(), ctx); }
+        #[cfg(not(windows))]
+        {
+            if self.waiting.is_some() { return; }
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let t = std::time::Instant::now();
+                let p = run();
+                // Closed by a person takes longer than this: no window came up at all.
+                let failed = p.is_none() && t.elapsed().as_millis() < 250;
+                let _ = tx.send(if failed { Err(()) } else { Ok(p) });
+                ctx.request_repaint();
+            });
+            self.waiting = Some((rx, then));
+        }
+    }
+    /// While the file window is open Cuba keeps drawing, but takes no input.
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    fn waiting_ui(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        let Some((rx, then)) = &self.waiting else { return };
+        match rx.try_recv() {
+            Err(TryRecvError::Empty) => {
+                ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Copy | egui::Event::Cut)));
+                egui::Modal::new(egui::Id::NULL.with("file_window")).show(ctx, |ui| {
+                    ui.label("Choose the file in the window that opened.");
+                    if ui.button("Cancel").clicked() { self.waiting = None; }
+                });
+            }
+            Ok(Ok(Some(p))) => {
+                let (then, mut p) = (then.clone(), p);
+                self.waiting = None;
+                // These file windows give back the name as typed: add the ending, without replacing a file unasked.
+                if !matches!(then, Then::Pick(_)) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(then.kind().0)) {
+                    p.as_mut_os_string().push(format!(".{}", then.kind().0));
+                    if p.exists() { self.error = format!("{} already exists: choose it in the list to replace it", p.file_name().unwrap_or_default().to_string_lossy()); return; }
+                }
+                self.chosen(then, p.to_string_lossy().into_owned(), ctx);
+            }
+            Ok(Ok(None)) => self.waiting = None,
+            _ => { self.waiting = None; self.error = "No file window could be opened: install xdg-desktop-portal or zenity".into(); }
+        }
+    }
+    fn chosen(&mut self, then: Then, path: String, ctx: &egui::Context) {
+        match then {
+            Then::Pick(what) => self.picked_file(what, path, ctx),
+            Then::Save(next) => self.save_to(path, next, ctx),
+            Then::Step => self.exec(Command::ExportStep { path }), Then::Stl => self.exec(Command::ExportStl { path }),
+            Then::Mf3 => self.exec(Command::Export3mf { path }), Then::Drawing => self.exec(Command::ExportDrawing { path }),
+        }
     }
 
     fn set_rib(&mut self, r: Rib) {
@@ -2039,9 +2111,12 @@ impl App {
         }
     }
 
-    fn save(&mut self, ask: bool) {
-        let p = if ask || self.path.is_none() { self.file_dialog(true, "cuba", "Cuba design") } else { self.path.clone() };
-        if let Some(p) = p {
+    /// Save, asking for a name if there is none yet; then go on to `next`.
+    fn save(&mut self, ask: bool, next: Option<Pending>, ctx: &egui::Context) {
+        match self.path.clone() { Some(p) if !ask => self.save_to(p, next, ctx), _ => self.save_window(Then::Save(next), ctx) }
+    }
+    fn save_to(&mut self, p: String, next: Option<Pending>, ctx: &egui::Context) {
+        {
             // An open sketch is saved too, and stays open where it was.
             if self.sketch_pending() {
                 let (tool, cam, pts, bulge, back) = (self.tool, (self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.target, self.cam.ortho), std::mem::take(&mut self.poly_pts), std::mem::take(&mut self.poly_bulge), self.persp_back);
@@ -2057,6 +2132,7 @@ impl App {
             self.exec(Command::Save { path: p.clone() });
             if self.error.is_empty() { self.remember(&p); self.path = Some(p); self.mark_saved(); }
         }
+        if let Some(n) = next { if !self.dirty() { self.go(n, ctx); } }
     }
 
     /// Section view: hide everything past a plane across X, Y or Z; cut faces show red inside.
@@ -2517,8 +2593,8 @@ impl App {
             if tbtn(ui, false, true, "⛶", "Fit", "Fit everything in view (double-click empty space)") { self.fit(); }
         });
         group(ui, "OUTPUT", |ui| {
-            if tbtn(ui, false, true, "📄", "Drawing", "Save an A4 drawing: front, top, right and iso views with sizes") { if let Some(p) = self.file_dialog(true, "svg", "SVG drawing") { self.exec(Command::ExportDrawing { path: p }); } }
-            if tbtn(ui, false, true, "⎙", "3D print", "Save STL for 3D printing") { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } }
+            if tbtn(ui, false, true, "📄", "Drawing", "Save an A4 drawing: front, top, right and iso views with sizes") { self.save_window(Then::Drawing, ui.ctx()); }
+            if tbtn(ui, false, true, "⎙", "3D print", "Save STL for 3D printing") { self.save_window(Then::Stl, ui.ctx()); }
         });
     }
 
@@ -3357,7 +3433,7 @@ impl App {
         match name {
             "New design" => self.request(Pending::New, ctx),
             "Open…" => { self.pick(Pick::Open, ctx); }
-            "Save" => self.save(false), "Save as…" => self.save(true),
+            "Save" => self.save(false, None, ctx), "Save as…" => self.save(true, None, ctx),
             "Undo" => self.exec(Command::Undo), "Redo" => self.exec(Command::Redo),
             "Line" => sk(self, Tool::Line), "Rectangle" => sk(self, Tool::Rect), "Circle" => sk(self, Tool::Circle), "Polygon" => sk(self, Tool::Polygon),
             "Slot" => sk(self, Tool::Slot), "Spline" => sk(self, Tool::Spline), "Trim" => sk(self, Tool::Trim), "Constrain" => { sk(self, Tool::SkSelect); self.sk_solve(); }
@@ -3401,10 +3477,10 @@ impl App {
             }
             "View iso" => self.view(-0.9, 0.55), "View front" => self.view(-FRAC_PI_2, 0.0), "View right" => self.view(0.0, 0.0), "View top" => self.view(-FRAC_PI_2, 1.5499),
             "Fit view" => self.fit(), "Orthographic / perspective" => { self.cam.ortho = !self.cam.ortho; self.persp_back = false; }
-            "Export STEP" => { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } }
-            "Export STL" => { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } }
-            "Export 3MF" => { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } }
-            "Export drawing" => { if let Some(p) = self.file_dialog(true, "svg", "SVG drawing") { self.exec(Command::ExportDrawing { path: p }); } }
+            "Export STEP" => self.save_window(Then::Step, ctx),
+            "Export STL" => self.save_window(Then::Stl, ctx),
+            "Export 3MF" => self.save_window(Then::Mf3, ctx),
+            "Export drawing" => self.save_window(Then::Drawing, ctx),
             _ => {}
         }
     }
@@ -3566,9 +3642,15 @@ impl eframe::App for App {
         if let Some((n, k)) = self.later.take() {
             if k == 0 { self.act(n, &ui.ctx().clone()); } else { self.later = Some((n, k - 1)); ui.ctx().request_repaint(); }
         }
+        #[cfg(not(any(windows, target_arch = "wasm32")))]
+        self.waiting_ui(&ui.ctx().clone());
         self.recovery_dialog(ui.ctx());
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
-            if self.dirty() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose); self.ask = Some(Pending::Close); }
+            if self.dirty() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose); self.ask = Some(Pending::Close);
+                #[cfg(not(any(windows, target_arch = "wasm32")))]
+                { self.waiting = None; }
+            }
         }
         self.save_changes_dialog(&ui.ctx().clone());
         if self.show_mass { self.mass_window(ui.ctx()); }
@@ -3667,7 +3749,7 @@ impl eframe::App for App {
             if ui.input(|i| i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)) { self.cam.dist = (self.cam.dist * 0.8).max(2.0); }
             if ui.input(|i| i.key_pressed(egui::Key::Minus)) { self.cam.dist = (self.cam.dist * 1.25).min(20000.0); }
         }
-        if !modal && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { let as_new = ui.input(|i| i.modifiers.shift); self.save(as_new); }
+        if !modal && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { let as_new = ui.input(|i| i.modifiers.shift); self.save(as_new, None, &ui.ctx().clone()); }
         if self.show_keys { self.keys_window(&ui.ctx().clone()); }
         #[cfg(target_arch = "wasm32")]
         if self.phone_check(&ui.ctx().clone()) {
