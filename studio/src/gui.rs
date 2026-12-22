@@ -404,6 +404,11 @@ impl ZBuf {
 }
 
 /// A number field that also takes arithmetic and units: 25.4*2, (40-6)/2, 1.5in, sqrt(2)*10.
+/// A number box that stays as wide while it is edited (its label is hidden then), so what is next
+/// to it never slides under the pointer and takes the second click of a double-click.
+fn wide(ui: &mut egui::Ui, w: f32, v: egui::DragValue) -> egui::Response {
+    ui.scope(|ui| { ui.spacing_mut().interact_size.x = w; ui.add(v) }).inner
+}
 fn dv<N: egui::emath::Numeric>(v: &mut N) -> egui::DragValue<'_> { egui::DragValue::new(v).custom_parser(calc) }
 
 pub fn calc(src: &str) -> Option<f64> {
@@ -1506,7 +1511,7 @@ impl App {
         ui.horizontal(|ui| {
             let corner = only(1, 0, 0) && matches!(self.sk_shapes[ps[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(corner, egui::Button::new("◜ Round corner")).on_hover_text("1 vertex between two straight sides").clicked() { self.round_corner(ps[0]); }
-            ui.add(dv(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
+            wide(ui, 66.0, dv(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
             let side = only(0, 1, 0) && matches!(self.sk_shapes[ls[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(side, egui::Button::new("⌒ Arc ⇄ line")).on_hover_text("Bend a straight side into an arc, or straighten an arc").clicked() {
                 let l = ls[0];
@@ -1522,7 +1527,7 @@ impl App {
             if ui.add_enabled(shapes_sel.len() == 1, egui::Button::new("⧈ Offset")).on_hover_text("Copy the selected shape at a distance (+ outward, − inward)").clicked() {
                 match geom2::offset(&self.sk_shapes[shapes_sel[0]], self.offset_d) { Ok(s) => { self.sk_shapes.push(s); self.sk_solve(); } Err(e) => self.error = e }
             }
-            ui.add(dv(&mut self.offset_d).prefix("d ").suffix(" mm").speed(0.2));
+            wide(ui, 66.0, dv(&mut self.offset_d).prefix("d ").suffix(" mm").speed(0.2));
         });
         ui.horizontal(|ui| {
             if ui.add_enabled(!shapes_sel.is_empty(), egui::Button::new("┄ Construction")).on_hover_text("Make the selected shapes guides only (dashed): they hold constraints but never become solid. Click again to make them solid").clicked() {
@@ -1857,7 +1862,7 @@ impl App {
             if let crate::asm::Mate::Planar { offset, flip, .. } = m {
                 let (mut o, mut f) = (*offset, *flip);
                 ui.horizontal(|ui| {
-                    ui.add(dv(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
+                    wide(ui, 88.0, dv(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
                     ui.checkbox(&mut f, "flush");
                 });
                 if o != *offset || f != *flip {
@@ -1895,7 +1900,7 @@ impl App {
                     if p != self.sk_plane || (self.sk_frame.is_some() && clicked) { self.sk_plane = p; self.sk_frame = None; self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_constr.clear(); self.sk_info = None; self.look_at_plane(); }
                 });
                 ui.horizontal(|ui| {
-                    ui.add(dv(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5)).on_hover_text("Move the sketch plane along its normal");
+                    wide(ui, 96.0, dv(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5)).on_hover_text("Move the sketch plane along its normal");
                     let on = self.tool == Tool::SketchFace;
                     if ui.selectable_label(on, "⬚ On face").on_hover_text("Click a flat face of the part: the sketch plane moves onto it").clicked() { self.tool = if on { Tool::Select } else { Tool::SketchFace }; }
                 });
@@ -1912,7 +1917,7 @@ impl App {
             if tbtn(ui, self.tool == Tool::SkSelect, true, "⌖", "Constrain", "Select points/lines/circles to constrain, dimension, offset or round them; drag points (D)") { self.tool = Tool::SkSelect; self.sk_solve(); }
         });
         if self.tool == Tool::Polygon {
-            group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; ui.add(dv(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
+            group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; wide(ui, 62.0, dv(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
         }
         let on = self.sketching();
         if big_btn(ui, on, "✔", "Finish sketch", Color32::from_rgb(46, 140, 80)) { self.finish_sketch(); self.set_rib(Rib::Solid); }
@@ -1963,7 +1968,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| { thread_ui(ui, &mut self.hole_thread); });
                     ui.horizontal(|ui| {
-                        if self.hole_thread.is_empty() { ui.add(dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+                        if self.hole_thread.is_empty() { wide(ui, 70.0, dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
                         let d = head_base(&self.hole_thread, self.hole_d);
                         hole_kind_ui(ui, &mut self.hole_kind, d);
                     });
