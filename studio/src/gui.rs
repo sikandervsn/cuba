@@ -283,6 +283,7 @@ struct App {
     /// The window may close now (changes saved or dropped on purpose).
     closing: bool,
     interf: Option<Value>,
+    edit_from: (Vec<Shape2>, Vec<Con>, Vec<usize>),
     persp_back: bool,
 }
 
@@ -840,7 +841,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
@@ -959,15 +960,23 @@ impl App {
     }
     /// Changed since it was opened or saved (an empty new design never counts).
     fn dirty(&mut self) -> bool {
+        if self.sketch_pending() { return true; }
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
         self.design_hash() != self.saved
+    }
+    /// A sketch is open with work in it that is not in the design yet.
+    fn sketch_pending(&self) -> bool {
+        self.sketching() && (!self.poly_pts.is_empty() || match self.editing {
+            Some(_) => self.sk_shapes != self.edit_from.0 || self.sk_cons != self.edit_from.1 || self.sk_constr != self.edit_from.2,
+            None => !self.sk_shapes.is_empty(),
+        })
     }
     /// Back to perspective after a sketch, if the sketch had switched it off.
     fn persp_again(&mut self) { if std::mem::take(&mut self.persp_back) { self.cam.ortho = false; } }
     fn mark_saved(&mut self) { self.saved = self.design_hash(); self.title_gen.0 = u64::MAX; }
     /// Window title: the design's name, with ● while it has unsaved changes. Worked out only after a change.
     fn title_tick(&mut self, ctx: &egui::Context) {
-        let g = self.doc.edit_count() ^ self.path.as_ref().map_or(0, |p| p.len() as u64) << 48;
+        let g = self.doc.edit_count() ^ self.path.as_ref().map_or(0, |p| p.len() as u64) << 48 ^ (self.sketch_pending() as u64) << 40;
         if g == self.title_gen.0 { return; }
         let d = self.dirty();
         self.title_gen = (g, d);
@@ -1212,6 +1221,7 @@ impl App {
             self.editing = Some(i);
             self.tool = Tool::SkSelect;
             self.sk_solve();
+            self.edit_from = (self.sk_shapes.clone(), self.sk_cons.clone(), self.sk_constr.clone());
         }
     }
 
