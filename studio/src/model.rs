@@ -930,10 +930,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 secs.push((sketch_plane(*plane, *offset, frame.as_ref()), chain(s0)?));
                 closed &= !matches!(s0, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
             }
-            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(ke)?;
+            let help = "the skin could not be made: its curves cross or lie on the same plane, or bend tighter than the thickness. Move one sketch away with its offset, or make the skin thinner";
+            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(|e| plain(ke(e), help))?;
             let solid = solidcraft_kernel::thicken(&sheet, *thickness, *symmetric).map_err(|e| if closed {
-                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", ke(e))
-            } else { ke(e) })?;
+                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", plain(ke(e), "its walls would cross or bend tighter than the thickness"))
+            } else { plain(ke(e), help) })?;
             combine(body, solid, *op)?
         }
         Feature::Fillet { radius, edges, .. } | Feature::Chamfer { distance: radius, edges, .. } => {
