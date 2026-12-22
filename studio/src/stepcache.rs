@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Changes whenever anything that can change a step's result changes: the engine, this format.
-const SALT: &str = concat!("cuba-steps-2|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
+const SALT: &str = concat!("cuba-steps-1|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
 const MAGIC: &[u8; 8] = b"CUBASTP3";
 /// The folder's size cap.
 const MAX_BYTES: u64 = 1 << 30;
@@ -45,48 +45,7 @@ fn fnv(seed: u128, bytes: &[u8]) -> u128 {
 /// The key of each step's result.
 pub fn keys(items: &[Item]) -> Vec<u128> {
     let mut h = fnv(0, SALT.as_bytes());
-    items.iter().map(|it| {
-        h = fnv(h, serde_json::to_string(it).unwrap_or_default().as_bytes());
-        // An import is decided by what is in the file, not only by its name.
-        if let crate::model::Feature::Import { path, .. } = &it.f { h = fnv(h, file_stamp(path, dir().as_deref()).as_bytes()); }
-        h
-    }).collect()
-}
-
-/// Which file this is: full path, size and time of the last change. Remembered in `dir`, so a
-/// design whose imported file was moved away still opens from the steps built with it.
-fn file_stamp(path: &str, dir: Option<&std::path::Path>) -> String {
-    let full = std::path::absolute(path).unwrap_or_else(|_| path.into()).to_string_lossy().to_lowercase();
-    let note = dir.map(|d| d.join(format!("{:032x}.step-file", fnv(1, full.as_bytes()))));
-    let known = note.as_ref().and_then(|n| std::fs::read_to_string(n).ok());
-    let Ok(m) = std::fs::metadata(path) else { return known.unwrap_or(full) };
-    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
-    let now = format!("{full}|{}|{t}", m.len());
-    if let (Some(n), true) = (note, known.as_ref() != Some(&now)) {
-        if let Some(d) = n.parent() { let _ = std::fs::create_dir_all(d); }
-        let _ = std::fs::write(n, &now);
-    }
-    now
-}
-
-#[cfg(test)]
-mod stamp_tests {
-    #[test]
-    fn a_changed_file_is_a_new_import_and_a_missing_one_is_the_last_known() {
-        let d = std::env::temp_dir().join(format!("cuba-stamp-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let f = d.join("a.step");
-        let p = f.to_string_lossy().to_string();
-        std::fs::write(&f, "one").unwrap();
-        let one = super::file_stamp(&p, Some(&d));
-        assert_eq!(one, super::file_stamp(&p, Some(&d)));
-        std::fs::write(&f, "three").unwrap();
-        let two = super::file_stamp(&p, Some(&d));
-        assert_ne!(one, two);
-        std::fs::remove_file(&f).unwrap();
-        assert_eq!(two, super::file_stamp(&p, Some(&d)));
-        let _ = std::fs::remove_dir_all(&d);
-    }
+    items.iter().map(|it| { h = fnv(h, serde_json::to_string(it).unwrap_or_default().as_bytes()); h }).collect()
 }
 
 fn path(key: u128) -> Option<PathBuf> { dir().map(|d| d.join(format!("{key:032x}.step-cache"))) }

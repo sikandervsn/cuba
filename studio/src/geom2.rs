@@ -412,32 +412,7 @@ pub fn dist(s: &Seg, p: P2) -> f64 {
     }).fold(f64::MAX, f64::min)
 }
 
-/// A wall `t` thick along an open line, which may have arcs in it; corners between straight sides are rounded.
-pub fn thin_line(line: &Shape2, t: f64) -> Result<Shape2, String> {
-    let Shape2::Poly { pts, bulge, closed: false } = line else { return Err("a thin wall needs an open line".into()) };
-    if bulge.iter().all(|k| k.abs() < 1e-9) { return sheet_profile(line, t, t * 0.5, 0.5).map(|x| x.0); }
-    if t <= 0.0 { return Err("the wall thickness must be more than 0".into()); }
-    let straight = |j: usize| bulge.get(j).is_none_or(|k| k.abs() < 1e-9);
-    let mut mid = line.clone();
-    for i in (1..pts.len() - 1).rev() {
-        if !(straight(i - 1) && straight(i)) { continue; }
-        mid = match round_corner(&mid, i, t) { Ok(s) => s, Err(e) if e == "corner is straight" => mid, Err(e) => return Err(format!("corner {i}: {e}")) };
-    }
-    wall(&mid, t)
-}
-
-/// The closed outline of an open line made `t` thick.
-fn wall(mid: &Shape2, t: f64) -> Result<Shape2, String> {
-    let (Shape2::Poly { pts: pa, bulge: ba, .. }, Shape2::Poly { pts: pb, bulge: bb, .. }) = (offset(mid, t / 2.0)?, offset(mid, -t / 2.0)?) else { return Err("sheet offset failed".into()) };
-    let mut p = pa.clone();
-    p.extend(pb.iter().rev());
-    let mut k = ba.clone();
-    k.push(0.0);
-    k.extend(bb.iter().rev().map(|x| -x));
-    k.push(0.0);
-    Ok(Shape2::Poly { pts: p, bulge: k, closed: true })
-}
-
+/// Round a polyline corner: vertex `i` becomes a tangent arc of radius `r` (both sides must be lines).
 /// Sheet metal: an open line (the sheet's middle) bent with inside radius `r` at every corner, made `t` thick.
 /// Returns the closed cross-section and the flat (developed) length for K-factor `kf`.
 pub fn sheet_profile(line: &Shape2, t: f64, r: f64, kf: f64) -> Result<(Shape2, f64), String> {
@@ -448,10 +423,16 @@ pub fn sheet_profile(line: &Shape2, t: f64, r: f64, kf: f64) -> Result<(Shape2, 
         mid = match round_corner(&mid, i, r + t / 2.0) { Ok(s) => s, Err(e) if e == "corner is straight" => mid, Err(e) => return Err(format!("bend {i}: {e}")) };
     }
     let flat: f64 = segs(&mid).iter().map(|g| if g.is_arc() { 4.0 * g.k.abs().atan() * (r + kf * t) } else { len(sub(g.b, g.a)) }).sum();
-    Ok((wall(&mid, t)?, flat))
+    let (Shape2::Poly { pts: pa, bulge: ba, .. }, Shape2::Poly { pts: pb, bulge: bb, .. }) = (offset(&mid, t / 2.0)?, offset(&mid, -t / 2.0)?) else { return Err("sheet offset failed".into()) };
+    let mut p = pa.clone();
+    p.extend(pb.iter().rev());
+    let mut k = ba.clone();
+    k.push(0.0);
+    k.extend(bb.iter().rev().map(|x| -x));
+    k.push(0.0);
+    Ok((Shape2::Poly { pts: p, bulge: k, closed: true }, flat))
 }
 
-/// Round a polyline corner: vertex `i` becomes a tangent arc of radius `r` (both sides must be lines).
 pub fn round_corner(s: &Shape2, i: usize, r: f64) -> Result<Shape2, String> {
     let Shape2::Poly { pts, bulge, closed } = s else { return Err("round corner works on line sketches".into()) };
     let n = pts.len();

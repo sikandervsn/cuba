@@ -433,10 +433,9 @@ fn thin_regions(shapes: &[Shape2], t: f64) -> Result<Vec<Region2>, String> {
     for s in shapes {
         let open = matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
         if open {
-            match s {
-                Shape2::Spline { pts, .. } => out.push(Region2 { outer: thin_spline(pts, t)?, holes: vec![] }),
-                _ => out.extend(regions(&[crate::geom2::thin_line(s, t)?])?),
-            }
+            let Shape2::Poly { .. } = s else { return Err("a thin extrude of an open curve needs a line (Line tool), not a spline".into()) };
+            let (prof, _) = crate::geom2::sheet_profile(s, t, t * 0.5, 0.5)?;
+            out.extend(regions(&[prof])?);
         } else {
             let outer = crate::geom2::offset(s, t / 2.0)?.outline()?;
             let inner = crate::geom2::offset(s, -t / 2.0)?.outline()?;
@@ -445,55 +444,6 @@ fn thin_regions(shapes: &[Shape2], t: f64) -> Result<Vec<Region2>, String> {
     }
     if out.is_empty() { return Err("the sketch has nothing to thicken".into()); }
     Ok(out)
-}
-
-/// The outline of a wall `t` thick along an open spline: a smooth curve on each side, square ends.
-fn thin_spline(pts: &[[f64; 2]], t: f64) -> Result<Loop2, String> {
-    let v = |p: [f64; 2]| Vec2::new(p[0], p[1]);
-    let side = |h: f64| -> Result<Vec<[[f64; 2]; 4]>, String> {
-        let mut out = Vec::new();
-        for b in crate::geom2::spline_bez(pts, false) {
-            // The curve moved sideways by `h` at parameter `u`, and its derivative there.
-            let at = |u: f64| -> Result<([f64; 2], [f64; 2]), String> {
-                let w = 1.0 - u;
-                let p = [0, 1].map(|k| w * w * w * b[0][k] + 3.0 * w * w * u * b[1][k] + 3.0 * w * u * u * b[2][k] + u * u * u * b[3][k]);
-                let d = [0, 1].map(|k| 3.0 * (w * w * (b[1][k] - b[0][k]) + 2.0 * w * u * (b[2][k] - b[1][k]) + u * u * (b[3][k] - b[2][k])));
-                let e = [0, 1].map(|k| 6.0 * (w * (b[2][k] - 2.0 * b[1][k] + b[0][k]) + u * (b[3][k] - 2.0 * b[2][k] + b[1][k])));
-                let l = d[0].hypot(d[1]);
-                if l < 1e-9 { return Err("two points of the curve are at the same place".into()); }
-                let f = 1.0 - h * (d[0] * e[1] - d[1] * e[0]) / (l * l * l);
-                if f <= 1e-3 { return Err("the curve bends too tightly for this wall: make the wall thinner".into()); }
-                Ok(([p[0] - h * d[1] / l, p[1] + h * d[0] / l], [d[0] * f, d[1] * f]))
-            };
-            // As few pieces as keep within 2 microns of the true curve: every piece is a face.
-            let mut n = 1;
-            loop {
-                let k = 1.0 / n as f64;
-                let (mut c, mut off) = (Vec::new(), 0.0f64);
-                for i in 0..n {
-                    let ((p, dp), (q, dq)) = (at(i as f64 * k)?, at((i + 1) as f64 * k)?);
-                    let b = [p, [p[0] + dp[0] * k / 3.0, p[1] + dp[1] * k / 3.0], [q[0] - dq[0] * k / 3.0, q[1] - dq[1] * k / 3.0], q];
-                    for u in [0.25, 0.5, 0.75] {
-                        let (w, (r, d)) = (1.0 - u, at((i as f64 + u) * k)?);
-                        let g = [0, 1].map(|j| w * w * w * b[0][j] + 3.0 * w * w * u * b[1][j] + 3.0 * w * u * u * b[2][j] + u * u * u * b[3][j] - r[j]);
-                        off = off.max((g[0] * d[1] - g[1] * d[0]).abs() / d[0].hypot(d[1]).max(1e-12));
-                    }
-                    c.push(b);
-                }
-                if off < 0.002 || n >= 16 { out.extend(c); break; }
-                n += 1;
-            }
-        }
-        Ok(out)
-    };
-    let (right, left) = (side(-t / 2.0)?, side(t / 2.0)?);
-    let (Some(r0), Some(r1), Some(l0), Some(l1)) = (right.first(), right.last(), left.first(), left.last()) else { return Err("the curve needs at least 2 points".into()) };
-    let (from, to) = (Seg2::Line { a: v(l0[0]), b: v(r0[0]) }, Seg2::Line { a: v(r1[3]), b: v(l1[3]) });
-    let mut segs: Vec<Seg2> = right.iter().map(|c| Seg2::Cubic { p0: v(c[0]), p1: v(c[1]), p2: v(c[2]), p3: v(c[3]) }).collect();
-    segs.push(to);
-    segs.extend(left.iter().rev().map(|c| Seg2::Cubic { p0: v(c[3]), p1: v(c[2]), p2: v(c[1]), p3: v(c[0]) }));
-    segs.push(from);
-    Ok(Loop2 { segs })
 }
 
 /// A shape as a chain of sketch segments, open or closed (for surfaces).
@@ -528,7 +478,7 @@ pub fn regions(shapes: &[Shape2]) -> Result<Vec<Region2>, String> {
             out.push((Region2 { outer: lp, holes: vec![] }, b));
         }
     }
-    if out.is_empty() { return Err(if shapes.is_empty() { "sketch is empty" } else { "the lines are open: close the outline, or give Extrude a thin wall" }.into()); }
+    if out.is_empty() { return Err("sketch is empty".into()); }
     Ok(out.into_iter().map(|r| r.0).collect())
 }
 
@@ -686,12 +636,7 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
         return Ok(Some(join_all(v)?));
     }
     let mut body = body;
-    // In the order they were made, whatever order they were listed in: a hole listed before the
-    // boss it goes through would be filled again by the next boss.
-    let mut order = features.to_vec();
-    order.sort_unstable();
-    order.dedup();
-    for j in order {
+    for &j in features {
         if j >= i { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", j + 1)); }
         if items[j].off { continue; }
         let (tool, op) = tool_body(items, j)?;
@@ -710,28 +655,9 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
     Ok(body)
 }
 
-/// The steps a pattern or mirror can repeat (holes and shapes).
-pub fn repeatable(items: &[Item]) -> Vec<usize> {
-    items.iter().enumerate().filter(|(_, it)| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).map(|(i, _)| i).collect()
-}
 /// The last step a new pattern repeats by default (the last hole or shape step), or none: the whole part.
-pub fn last_repeatable(items: &[Item]) -> Vec<usize> { repeatable(items).pop().filter(|&j| j > 0).into_iter().collect() }
-
-/// Where the upright axis of a round part is (its first solid was turned, or is a cylinder or a round
-/// plate): a circular pattern goes around that, not around the middle of whatever was added since.
-pub fn round_axis(items: &[Item]) -> Option<[f64; 2]> {
-    let it = items.iter().find(|it| !it.off && tool_op(&it.f).is_some())?;
-    let sketch = |k: usize| match &items.get(k)?.f { Feature::Sketch { plane, shapes, frame: None, construction, .. } => Some((*plane, solid_shapes(shapes, construction))), _ => None };
-    match &it.f {
-        Feature::Cylinder { base, axis: Axis::Z, dir: None, .. } => Some([base[0], base[1]]),
-        Feature::Revolve { sketch: k, axis_x: false, .. } => (sketch(*k)?.0 != PlaneSel::XY).then(|| match &items[*k].f { Feature::Sketch { plane: PlaneSel::XZ, offset, .. } => [0.0, *offset], Feature::Sketch { offset, .. } => [*offset, 0.0], _ => [0.0; 2] }),
-        Feature::Extrude { sketch: k, .. } => {
-            let (PlaneSel::XY, sh) = sketch(*k)? else { return None };
-            let size = |s: &Shape2| { let b = s.bbox(); b[2] - b[0] };
-            match sh.iter().max_by(|a, b| size(a).total_cmp(&size(b)))? { Shape2::Circle { cx, cy, .. } => Some([*cx, *cy]), _ => None }
-        }
-        _ => None,
-    }
+pub fn last_repeatable(items: &[Item]) -> Vec<usize> {
+    items.iter().rposition(|it| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).filter(|&j| j > 0).into_iter().collect()
 }
 
 /// The stand-alone solid step `j` adds or removes, and how it is applied.
@@ -1004,11 +930,10 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 secs.push((sketch_plane(*plane, *offset, frame.as_ref()), chain(s0)?));
                 closed &= !matches!(s0, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
             }
-            let help = "the skin could not be made: its curves cross or lie on the same plane, or bend tighter than the thickness. Move one sketch away with its offset, or make the skin thinner";
-            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(|e| plain(ke(e), help))?;
+            let sheet = solidcraft_kernel::loft_sheet(&secs).map_err(ke)?;
             let solid = solidcraft_kernel::thicken(&sheet, *thickness, *symmetric).map_err(|e| if closed {
-                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", plain(ke(e), "its walls would cross or bend tighter than the thickness"))
-            } else { plain(ke(e), help) })?;
+                format!("could not thicken this closed loft ({}). For a duct between different shapes, use Loft, then Shell with both ends open", ke(e))
+            } else { ke(e) })?;
             combine(body, solid, *op)?
         }
         Feature::Fillet { radius, edges, .. } | Feature::Chamfer { distance: radius, edges, .. } => {
@@ -1121,7 +1046,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Draft { faces, angle_deg, pull, neutral, .. } => {
             if faces.is_empty() { return Err("pick faces to draft".into()); }
             let pl = plane_of(match pull { Axis::Z => PlaneSel::XY, Axis::Y => PlaneSel::XZ, Axis::X => PlaneSel::YZ }, *neutral);
-            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(|e| { let m = ke(e); if m.contains("cavity") { "draft: at this angle the face cuts through the wall somewhere (often at a rounded corner). Use a smaller angle, or draft before rounding or shelling".into() } else { m } })?)
+            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(ke)?)
         }
         Feature::DeleteFace { faces, .. } => {
             let b = need(&body)?;
@@ -1147,16 +1072,14 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 let m = crate::meshio::body(&crate::meshio::read_triangles(path)?)?;
                 vec![if body.is_some() { crate::meshio::solidify(&m).ok_or(MESH_ONLY)? } else { m }]
             } else {
-                let all = file_solids(path)?;
-                match pick {
-                    Some(k) => vec![all.get(*k).ok_or(format!("{path} has {} solids, not {}", all.len(), k + 1))?.1.clone()],
-                    None => all.iter().map(|b| b.1.clone()).collect(),
-                }
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
+            imp.bodies.into_iter().map(|b| b.body).collect()
             };
             if bodies.is_empty() { return Err(format!("no solids in {path}")); }
-            let several = bodies.len();
-            let all = join_all(bodies).map_err(|e| if several > 1 { format!("the {several} solids in this file do not merge into one part: bring each in as its own part instead (import_part, or Import in the window)") } else { e })?;
-            combine(body, all, *op)?
+            let n = bodies.len();
+            let bodies = match pick { Some(k) => vec![bodies.into_iter().nth(*k).ok_or(format!("{path} has {n} solids, not {}", k + 1))?], None => bodies };
+            combine(body, join_all(bodies)?, *op)?
         }
         Feature::SheetMetal { width, op, .. } => {
             let (pl, prof, _) = sheet_of(items, i)?;
@@ -1202,8 +1125,6 @@ impl Doc {
         self.items = self.parts.get(self.active).map(|p| p.features.clone()).unwrap_or_default();
         self.material = self.parts.get(self.active).map(|p| p.material.clone()).unwrap_or_else(|| "steel".into());
     }
-    /// A design just opened starts here: undo never goes back to what was before it.
-    pub fn forget_undo(&mut self) { self.undo.clear(); self.redo.clear(); self.depth = 0; self.last_edit = None; }
     fn snapshot(&mut self) {
         self.last_edit = None;
         let s = self.snap();
@@ -1234,19 +1155,14 @@ impl Doc {
         self.material = self.parts[i].material.clone();
         self.stale = true;
     }
-    /// What is built of part i: nothing yet for one just added (it is built right after).
-    fn built(&self, i: usize) -> &PartCache {
-        static NONE: std::sync::OnceLock<PartCache> = std::sync::OnceLock::new();
-        self.cache.get(i).unwrap_or_else(|| NONE.get_or_init(PartCache::default))
-    }
     /// Part i's triangles in its own coordinates.
-    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.built(i).mesh } }
-    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.built(i).edges } }
-    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.built(i).body.as_ref() } }
-    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.built(i).volume } }
+    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.cache[i].mesh } }
+    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.cache[i].edges } }
+    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.cache[i].body.as_ref() } }
+    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.cache[i].volume } }
     /// The warning step `i` of the edited part gave on its last build (a pick that fell back).
     pub fn warning(&self, i: usize) -> Option<String> { self.step_warn.get(i).cloned().flatten() }
-    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.built(i).fail.as_ref() } }
+    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.cache[i].fail.as_ref() } }
     pub fn assembly(&self) -> bool { self.parts.len() > 1 }
     /// Bounding box of every visible part, placed.
     pub fn asm_bbox(&self) -> [[f64; 3]; 2] {
@@ -1277,7 +1193,7 @@ impl Doc {
         if let Ok(r) = self.solve_mates() { self.asm = r; }
     }
     fn solve_mates(&mut self) -> Result<asm::Report, String> {
-        let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
+        let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
         asm::solve(&mut self.parts, &self.mates, &meshes)
     }
     /// Apply a mate change; on conflict put everything back and report.
@@ -1286,7 +1202,7 @@ impl Doc {
         f(&mut self.mates);
         match self.solve_mates() {
             Ok(r) if r.ok => {
-                let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
+                let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
                 asm::pin_dirs(&mut self.mates, &meshes);
                 self.rebuild();
                 Ok(())
@@ -1564,41 +1480,15 @@ impl Doc {
 
     fn interference(&mut self) -> Result<Value, String> {
         let placed = self.placed_bodies()?;
-        let meshes: Vec<Placed> = placed.iter().map(|(i, _)| {
-            let (m, t) = (self.parts[*i].matrix(), self.part_mesh(*i));
-            (t.pos.iter().map(|q| asm::apply(&m, q.map(|x| x as f64))).collect(), t.tris.clone())
-        }).collect();
-        // Every pair whose boxes touch, worked out on all processor cores.
-        let pairs: Vec<(usize, usize, [f64; 3], [f64; 3])> = (0..placed.len()).flat_map(|x| (x + 1..placed.len()).map(move |y| (x, y)))
-            .filter_map(|(x, y)| common_box(&meshes[x], &meshes[y]).map(|(lo, hi)| (x, y, lo, hi))).collect();
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let work = || {
-            let mut got = Vec::new();
-            while let Some(&(x, y, lo, hi)) = pairs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                let (ma, mb) = (&meshes[x], &meshes[y]);
-                let exact = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
-                    Ok(Some(b)) => crate::mass::volume(&b),
-                    Ok(None) => Some(0.0),
-                    Err(_) => None,
-                };
-                // A failed or empty intersection is checked against the meshes: an overlap must never
-                // be passed over in silence.
-                let rough = if exact.is_none_or(|v| v <= 1e-3) { mesh_overlap(ma, mb, lo, hi) } else { 0.0 };
-                got.push((x, y, exact, rough));
-            }
-            got
-        };
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pairs.len());
-        let mut found: Vec<(usize, usize, Option<f64>, f64)> = std::thread::scope(|s| {
-            let hs: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
-            hs.into_iter().map(|h| h.join().map_err(|_| "the interference check stopped unexpectedly".to_string())).collect::<Result<Vec<_>, _>>()
-        })?.into_iter().flatten().collect();
-        found.sort_by_key(|f| (f.0, f.1));
         let mut hits = Vec::new();
-        for (x, y, exact, rough) in found {
-                let small = self.part_volume(placed[x].0).min(self.part_volume(placed[y].0));
-                let (vol, approx) = if rough > (small * 0.002).max(0.5) { (rough, true) } else { (exact.unwrap_or(0.0), false) };
-                if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": if approx { vol.round() } else { (vol * 1000.0).round() / 1000.0 }, "approx": approx})); }
+        for x in 0..placed.len() {
+            for y in x + 1..placed.len() {
+                let vol = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
+                    Ok(Some(b)) => crate::mass::volume(&b).unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": (vol * 1000.0).round() / 1000.0})); }
+            }
         }
         self.status = if hits.is_empty() { "No interference: parts do not overlap".into() } else { format!("{} overlapping pair(s)", hits.len()) };
         let mut v = self.info();
@@ -1610,7 +1500,6 @@ impl Doc {
     pub fn rebuild(&mut self) {
         self.stale = true;
         self.gen += 1;
-        self.cache.resize_with(self.parts.len(), Default::default);
         if self.defer { self.status = format!("{} features", self.items.len()); return; }
         self.refresh();
     }
@@ -2010,7 +1899,7 @@ fn hashes(items: &[Item]) -> Vec<u64> {
 }
 
 /// Earlier steps a feature builds on (sketch indices).
-pub fn refs(f: &Feature) -> Vec<usize> {
+fn refs(f: &Feature) -> Vec<usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
         Feature::Loft { sketches, .. } | Feature::SurfaceLoft { sketches, .. } => sketches.clone(),
@@ -2027,58 +1916,6 @@ fn refs_mut(f: &mut Feature) -> Vec<&mut usize> {
         Feature::Rib { sketch, .. } => vec![sketch],
         _ => vec![],
     }
-}
-
-/// A part's mesh in assembly coordinates: points and triangles.
-type Placed = (Vec<[f64; 3]>, Vec<[u32; 3]>);
-
-/// The box two meshes share, if they share one.
-fn common_box(a: &Placed, b: &Placed) -> Option<([f64; 3], [f64; 3])> {
-    let bb = |m: &Placed| m.0.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi), q| ([0, 1, 2].map(|k| lo[k].min(q[k])), [0, 1, 2].map(|k| hi[k].max(q[k]))));
-    let ((al, ah), (bl, bh)) = (bb(a), bb(b));
-    let (lo, hi) = ([0, 1, 2].map(|k| al[k].max(bl[k])), [0, 1, 2].map(|k| ah[k].min(bh[k])));
-    (0..3).all(|k| hi[k] - lo[k] > 1e-6).then_some((lo, hi))
-}
-
-/// Volume two closed meshes share, near enough to tell an overlap: a grid of vertical lines through
-/// their common box, and on each the length inside both.
-fn mesh_overlap(a: &Placed, b: &Placed, lo: [f64; 3], hi: [f64; 3]) -> f64 {
-    const N: usize = 96;
-    let s = [(hi[0] - lo[0]) / N as f64, (hi[1] - lo[1]) / N as f64];
-    // Off the middle of each cell by an odd fraction, so lines do not run along edges of the mesh.
-    let c = [lo[0] + s[0] * 0.4871, lo[1] + s[1] * 0.5137];
-    let cross = |m: &Placed| {
-        let mut col: Vec<Vec<f64>> = vec![Vec::new(); N * N];
-        for t in &m.1 {
-            let [p, q, r] = t.map(|i| m.0[i as usize]);
-            let d = (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1]);
-            if d.abs() < 1e-14 { continue; }
-            let rng = |k: usize| {
-                let (l, h) = (p[k].min(q[k]).min(r[k]), p[k].max(q[k]).max(r[k]));
-                (((l - c[k]) / s[k]).ceil().max(0.0) as usize, ((h - c[k]) / s[k]).floor().min(N as f64 - 1.0))
-            };
-            let ((x0, x1), (y0, y1)) = (rng(0), rng(1));
-            if x1 < 0.0 || y1 < 0.0 { continue; }
-            for i in x0..=x1 as usize {
-                for j in y0..=y1 as usize {
-                    let (x, y) = (c[0] + s[0] * i as f64, c[1] + s[1] * j as f64);
-                    let u = ((x - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (y - p[1])) / d;
-                    let v = ((q[0] - p[0]) * (y - p[1]) - (x - p[0]) * (q[1] - p[1])) / d;
-                    if u >= 0.0 && v >= 0.0 && u + v < 1.0 { col[i * N + j].push(p[2] + u * (q[2] - p[2]) + v * (r[2] - p[2])); }
-                }
-            }
-        }
-        for z in &mut col { z.sort_by(f64::total_cmp); }
-        col
-    };
-    let (ca, cb) = (cross(a), cross(b));
-    let mut len = 0.0;
-    for (za, zb) in ca.iter().zip(&cb) {
-        // A line that grazed an edge counts an odd number of walls: leave it out.
-        if za.len() % 2 == 1 || zb.len() % 2 == 1 { continue; }
-        for p in za.chunks(2) { for q in zb.chunks(2) { len += (p[1].min(q[1]) - p[0].max(q[0])).max(0.0); } }
-    }
-    len * s[0] * s[1]
 }
 
 /// Surface area (mm²) and centre of mass (mm, uniform density) of a closed mesh.
@@ -2145,30 +1982,12 @@ fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
 pub fn step_solids(path: &str) -> Vec<String> {
     let low = path.to_ascii_lowercase();
     if !(low.ends_with(".step") || low.ends_with(".stp")) { return vec![]; }
-    file_solids(path).map(|v| v.iter().map(|b| b.0.clone()).collect()).unwrap_or_default()
-}
-
-type Solids = Result<std::sync::Arc<Vec<(String, Body)>>, String>;
-/// The solids of a STEP or IGES file and their names. The last file read is kept, so the parts of
-/// an assembly, which are built side by side from one file, read it once and not once each.
-fn file_solids(path: &str) -> Solids {
-    static LAST: std::sync::Mutex<Option<(String, Solids)>> = std::sync::Mutex::new(None);
-    let m = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
-    let stamp = format!("{}|{}|{:?}", std::path::absolute(path).unwrap_or_else(|_| path.into()).display(), m.len(), m.modified().ok());
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((s, r)) = &*last { if *s == stamp { return r.clone(); } }
-    let low = path.to_ascii_lowercase();
-    let read = || -> Solids {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
-        Ok(std::sync::Arc::new(imp.bodies.into_iter().enumerate().map(|(k, b)| {
-            let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or(b.name);
-            (if n.trim().is_empty() { format!("Body {}", k + 1) } else { n }, b.body)
-        }).collect()))
-    };
-    let r = read();
-    *last = Some((stamp, r.clone()));
-    r
+    let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
+    let Ok(imp) = solidcraft_kernel::step_import(&text) else { return vec![] };
+    imp.bodies.iter().enumerate().map(|(k, b)| {
+        let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or_else(|| b.name.clone());
+        if n.trim().is_empty() { format!("Body {}", k + 1) } else { n }
+    }).collect()
 }
 
 fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
@@ -2180,15 +1999,6 @@ fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
 pub const FILE_FORMAT: u64 = 3;
 
 fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
-    // Another CAD's file: each solid in it is a part.
-    if [".step", ".stp", ".igs", ".iges", ".stl", ".3mf"].iter().any(|e| path.to_ascii_lowercase().ends_with(e)) {
-        std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
-        let part = |name: String, body: Option<usize>| Part { features: vec![Item { f: Feature::Import { path: path.into(), op: Op::Join, body }, off: false }], ..Part::new(name) };
-        let names = step_solids(path);
-        if names.len() > 1 { return Ok((names.into_iter().enumerate().map(|(k, n)| part(n, Some(k))).collect(), vec![])); }
-        let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
-        return Ok((vec![part(name, None)], vec![]));
-    }
     let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
     if let Some(f) = v.get("cuba").and_then(|f| f.as_u64()).filter(|f| *f > FILE_FORMAT) {
@@ -2362,28 +2172,6 @@ pub fn stl_binary(m: &TriMesh) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod overlap {
-    use super::*;
-    fn run(v: Value) -> Doc { let mut d = Doc::default(); for c in v.as_array().unwrap() { d.run(serde_json::from_value(c.clone()).unwrap()).unwrap(); } d }
-
-    #[test]
-    fn meshes_agree_with_the_exact_overlap_and_touching_parts_do_not_count() {
-        for (x, want) in [(20.0, 6000.0), (40.0, 0.0), (90.0, 0.0)] {
-            let mut d = run(json!([
-                {"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [40, 30, 10], "rot": [0, 0, 0], "op": "Join"}},
-                {"cmd": "add_part"},
-                {"cmd": "add", "feature": {"type": "Box", "corner": [x, 0, 0], "size": [40, 30, 10], "rot": [0, 0, 0], "op": "Join"}}]));
-            let v = d.run(Command::Interference).unwrap();
-            let got = v["interference"].as_array().unwrap().iter().map(|h| h["overlap_mm3"].as_f64().unwrap()).sum::<f64>();
-            assert!((got - want).abs() < 1.0, "at {x}: {got}, not {want}");
-            let m: Vec<Placed> = (0..2).map(|i| (d.part_mesh(i).pos.iter().map(|q| q.map(|x| x as f64)).collect(), d.part_mesh(i).tris.clone())).collect();
-            let rough = common_box(&m[0], &m[1]).map_or(0.0, |(lo, hi)| mesh_overlap(&m[0], &m[1], lo, hi));
-            assert!((rough - want).abs() < want * 0.03 + 0.5, "mesh at {x}: {rough}, not {want}");
-        }
-    }
-}
-
-#[cfg(test)]
 mod file_version {
     use super::*;
 
@@ -2414,102 +2202,5 @@ mod file_version {
             let p = write(&format!("cuba_format_{n}.cuba"), &format!(r#"{{"cuba": {n}, "parts": [{{"name": "P", "features": []}}], "mates": []}}"#));
             assert!(read_file(&p).is_ok(), "format {n}");
         }
-    }
-}
-
-#[cfg(test)]
-mod pattern_and_wall {
-    use super::*;
-    fn cmd(v: Value) -> Command { serde_json::from_value(v).unwrap() }
-    fn run(cs: Value) -> Doc { let mut d = Doc::default(); for c in cs.as_array().unwrap() { d.run(cmd(c.clone())).unwrap(); } assert!(d.fail.is_none(), "{:?}", d.fail); d }
-    fn vol(d: &Doc) -> f64 { d.info()["volume_mm3"].as_f64().unwrap() }
-    #[test]
-    fn a_pattern_repeats_steps_in_the_order_they_were_made() {
-        let with = |f: Value| run(json!([{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":30,"height":5}},
-            {"cmd":"add","feature":{"type":"Cylinder","base":[24,0,0],"radius":4,"height":15}},
-            {"cmd":"add","feature":{"type":"Hole","at":[24,0,15],"axis":"Z","diameter":3,"depth":15,"thread":"","kind":{"style":"Simple"}}},
-            {"cmd":"add","feature":{"type":"CircularPattern","count":4,"axis":"Z","angle_deg":360,"features":f}}]));
-        let want = PI * (900.0 * 5.0 + 4.0 * (16.0 * 10.0 - 2.25 * 15.0));
-        for f in [json!([1, 2]), json!([2, 1]), json!([2, 1, 2])] { let v = vol(&with(f)); assert!((v - want).abs() < 1.0, "{v} vs {want}"); }
-    }
-    #[test]
-    fn thin_wall_along_open_curves() {
-        let wall = |shape: Value, t: f64| vol(&run(json!([{"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":0,"constraints":[],"shapes":[shape]}},
-            {"cmd":"add","feature":{"type":"Extrude","sketch":0,"distance":10,"thin":t}}])));
-        // A wall centred on a curve holds length x thickness x height, however it bends.
-        let pts = [[11.0, 0.0], [22.0, -4.0], [34.0, -14.0], [42.0, -20.0]];
-        let len: f64 = crate::geom2::spline_bez(&pts, false).iter().map(|b| {
-            let p = |u: f64| { let w = 1.0 - u; [0, 1].map(|k| w * w * w * b[0][k] + 3.0 * w * w * u * b[1][k] + 3.0 * w * u * u * b[2][k] + u * u * u * b[3][k]) };
-            (0..2000).map(|i| { let (a, c) = (p(i as f64 / 2000.0), p((i + 1) as f64 / 2000.0)); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()
-        }).sum();
-        let v = wall(json!({"shape":"Spline","pts":pts,"closed":false}), 2.5);
-        assert!((v - len * 25.0).abs() < 0.002 * v, "{v} vs {}", len * 25.0);
-        // A line running into a tangent half circle.
-        let v = wall(json!({"shape":"Poly","pts":[[0,0],[20,0],[20,16]],"bulge":[0,1],"closed":false}), 2.0);
-        let want = (20.0 + PI * 8.0) * 20.0;
-        assert!((v - want).abs() < 0.5, "{v} vs {want}");
-    }
-    #[test]
-    fn round_parts_know_their_axis() {
-        let d = run(json!([{"cmd":"add","feature":{"type":"Cylinder","base":[7,-3,0],"radius":10,"height":5}},{"cmd":"add","feature":{"type":"Box","corner":[7,-3,0],"size":[40,5,5]}}]));
-        assert_eq!(round_axis(&d.items), Some([7.0, -3.0]));
-        let d = run(json!([{"cmd":"add","feature":{"type":"Box","corner":[0,0,0],"size":[40,5,5]}}]));
-        assert_eq!(round_axis(&d.items), None);
-    }
-}
-
-#[cfg(test)]
-mod mates_on_exact_faces {
-    use super::*;
-    fn doc() -> Doc {
-        let mut d = Doc::default();
-        for c in json!([{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":4.9,"height":60}},{"cmd":"add_part"},
-            {"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":40,"height":4}},{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":12,"height":24}},
-            {"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":4,"constraints":[],"shapes":[{"shape":"Spline","pts":[[11,0],[22,-4],[30,-12],[36,-16]],"closed":false}]}},
-            {"cmd":"add","feature":{"type":"Extrude","sketch":2,"distance":14,"thin":2}},{"cmd":"add","feature":{"type":"CircularPattern","count":6,"axis":"Z","angle_deg":360,"features":[3]}},
-            {"cmd":"set_part","index":1,"at":[70,20,9]}]).as_array().unwrap() { d.run(serde_json::from_value(c.clone()).unwrap()).unwrap(); }
-        d
-    }
-    fn mate(d: &mut Doc, fb: [f64; 3]) { d.run(serde_json::from_value(json!({"cmd":"add_mate","mate":{"mate":"Concentric","a":0,"fa":[4.9,0,30],"b":1,"fb":fb}})).unwrap()).unwrap(); }
-    #[test]
-    fn a_concentric_mate_is_exact_and_never_takes_a_free_curve_for_round() {
-        // On the hub between two blades, on the flat top of the hub, on a blade's side and on a blade's end.
-        for fb in [[12.0 * 0.5f64.cos(), 12.0 * 0.5f64.sin(), 15.0], [-6.0, -6.0, 24.0], [22.0, -3.0, 10.0], [36.0, -16.0, 10.0]] {
-            let mut d = doc();
-            mate(&mut d, fb);
-            let p = &d.parts[1];
-            assert!(p.at[0].abs() < 1e-6 && p.at[1].abs() < 1e-6, "{fb:?}: {:?}", p.at);
-            assert!(p.rot[0].abs() < 1e-6 && p.rot[1].abs() < 1e-6, "{fb:?}: {:?}", p.rot);
-            d.rebuild();
-            assert!(d.asm_err.is_none() && d.asm.ok, "{fb:?}: {:?}", d.asm_err);
-        }
-    }
-}
-
-#[cfg(test)]
-mod part_edits {
-    use super::*;
-    /// The window runs a command first and builds after it: nothing may read a part that is not built yet.
-    #[test]
-    fn copying_and_deleting_parts_never_reads_an_unbuilt_one() {
-        let run = |d: &mut Doc, v: serde_json::Value| {
-            d.defer = true;
-            d.run(serde_json::from_value(v).unwrap()).unwrap();
-            d.defer = false;
-            for i in 0..d.parts.len() { d.part_mesh(i); d.part_edges(i); d.part_body(i); d.part_volume(i); d.part_fail(i); }
-            d.asm_bbox(); d.total_mass(); d.info();
-        };
-        let mut d = Doc::new();
-        run(&mut d, json!({"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [10, 10, 10], "op": "Join"}}));
-        run(&mut d, json!({"cmd": "copy_part", "index": 0}));
-        run(&mut d, json!({"cmd": "copy_part", "index": 1}));
-        d.refresh();
-        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
-        run(&mut d, json!({"cmd": "delete_part", "index": 0}));
-        run(&mut d, json!({"cmd": "undo"}));
-        run(&mut d, json!({"cmd": "undo"}));
-        run(&mut d, json!({"cmd": "redo"}));
-        d.refresh();
-        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
     }
 }
