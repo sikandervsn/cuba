@@ -69,7 +69,11 @@ pub fn hand_over(dirty: bool) {
         if !there { js_forget(&path); continue; }
         let Ok(d) = fs::data(&p) else { continue };
         let export = p.parent() == Some(Path::new("/files"));
-        if export && ours { js_download(&path["/files/".len()..], &d); }
+        if export && ours {
+            js_download(&path["/files/".len()..], &d);
+            // Only designs are kept for Open recent; an exported file is the user's from here on.
+            if p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("cuba")) { let _ = fs::remove_file(&p); continue; }
+        }
         js_store(&path, &d);
     }
 }
