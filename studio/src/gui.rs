@@ -3099,7 +3099,11 @@ impl App {
                     let area: f32 = m.tris.iter().zip(&m.tri_face).filter(|(_, f)| Some(**f) == face).map(|(t, _)| { let [a, b, c] = t.map(|i| m.pos[i as usize]); let x = cross(sub(b, a), sub(c, a)); dot(x, x).sqrt() / 2.0 }).sum();
                     if let Some((q, _)) = v.project(hit) {
                         p.circle_stroke(q, 5.0, Stroke::new(2.0, Color32::from_rgb(120, 230, 255)));
-                        p.text(q + Vec2::new(12.0, 12.0), egui::Align2::LEFT_TOP, format!("face area {area:.2} mm²"), egui::FontId::proportional(13.0), Color32::from_rgb(120, 230, 255));
+                        let g = p.layout_no_wrap(format!("face area {area:.2} mm²"), egui::FontId::proportional(13.0), Color32::from_rgb(120, 230, 255));
+                        let at = Rect::from_min_size(q + Vec2::new(12.0, 12.0), g.size());
+                        // Beside the pointer, but never past the edge of the view.
+                        let at = Pos2::new(at.min.x.min(rect.right() - 4.0 - at.width()), if at.max.y > rect.bottom() - 4.0 { q.y - 12.0 - at.height() } else { at.min.y });
+                        p.galley(at, g, Color32::WHITE);
                     }
                     if resp.clicked() { if self.meas.len() >= 2 { self.meas.clear(); } self.meas.push(hit.map(|x| x as f64)); }
                 }
