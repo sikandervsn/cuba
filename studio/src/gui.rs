@@ -10,8 +10,10 @@ use serde_json::{json, Value};
 /// A command script shown being built: one command at a time, each one's model on screen before the next.
 pub struct Play { pub name: String, pub cmds: std::collections::VecDeque<Command> }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(open: Option<String>) -> Result<(), String> { run_with(open, None) }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba").with_icon(std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon-64.rgba").to_vec(), width: 64, height: 64 })).with_maximized(true),
@@ -475,6 +477,9 @@ pub fn calc(src: &str) -> Option<f64> {
     (p.i == p.s.len() && v.is_finite()).then_some(v)
 }
 
+/// Show new work from another thread. A browser's page is only woken by itself: see web_tick.
+fn wake(ctx: &egui::Context) { if !cfg!(target_arch = "wasm32") { ctx.request_repaint(); } }
+
 fn recent_path() -> Option<std::path::PathBuf> { autosave_path().map(|p| p.with_file_name("recent.txt")) }
 fn load_recent() -> Vec<String> {
     recent_path().and_then(|p| crate::plat::fs::read_to_string(p).ok()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(String::from).take(8).collect()).unwrap_or_default()
@@ -883,6 +888,15 @@ impl App {
         self.doc.defer = false;
     }
 
+    /// Once a frame in a browser: files the user picked, files to hand over, work done by the workers.
+    #[cfg(target_arch = "wasm32")]
+    fn web_tick(&mut self, ctx: &egui::Context) {
+        let busy = self.build.is_some() || self.loading.is_some() || self.play.is_some() || self.doc.is_stale();
+        if busy { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
+        while let Some((what, p)) = crate::web::next_file() { self.picked_file(what, p, ctx); }
+        crate::web::hand_over(self.title_gen.1);
+    }
+
     /// Play a script at the speed it really builds: every command is taken at once, then one build
     /// of the whole model runs (as `cuba run` does), each part shown as it grows and when done.
     fn play_tick(&mut self, ctx: &egui::Context) {
@@ -896,7 +910,7 @@ impl App {
             self.doc.defer = true;
             for c in cmds { if let Err(e) = self.doc.run(c) { self.error = e; } }
             self.doc.defer = false;
-            self.doc.live = Some(std::sync::Arc::new(move |i, m, fin| { let _ = tx.send((i, m, fin)); c.request_repaint(); }));
+            self.doc.live = Some(std::sync::Arc::new(move |i, m, fin| { let _ = tx.send((i, m, fin)); wake(&c); }));
             self.doc.cache.resize_with(self.doc.parts.len(), Default::default);
             return;
         }
@@ -970,7 +984,7 @@ impl App {
         let mut b = self.doc.fork_build();
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
-        crate::plat::thread::spawn(move || { b.refresh(); let _ = tx.send(b); c.request_repaint(); });
+        crate::plat::thread::spawn(move || { b.refresh(); let _ = tx.send(b); wake(&c); });
         self.build = Some((rx, crate::plat::Instant::now()));
     }
 
@@ -1681,7 +1695,10 @@ impl App {
             Pick::Insert => ("All supported", &["cuba", "step", "stp", "igs", "iges", "stl", "3mf"]),
             Pick::Import => ("STEP / IGES", &["step", "stp", "igs", "iges"]),
         };
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(p) = rfd::FileDialog::new().add_filter(label, exts).pick_file() { self.picked_file(what, p.to_string_lossy().into_owned(), ctx); }
+        #[cfg(target_arch = "wasm32")]
+        { let _ = (label, ctx); crate::web::pick(what, exts); }
     }
     fn picked_file(&mut self, what: Pick, p: String, ctx: &egui::Context) {
         match what {
@@ -1691,6 +1708,14 @@ impl App {
         }
     }
 
+    /// Where to save: asked for on a PC; a browser puts the file with the other downloads.
+    #[cfg(target_arch = "wasm32")]
+    fn file_dialog(&mut self, _save: bool, ext: &str, desc: &str) -> Option<String> {
+        let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.doc.parts.first().map_or("part".into(), |p| p.name.clone()));
+        crate::web::save_name(&stem, ext, desc)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     fn file_dialog(&mut self, save: bool, ext: &str, desc: &str) -> Option<String> {
         let d = rfd::FileDialog::new().add_filter(desc, &[ext]);
         let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
@@ -1835,7 +1860,7 @@ impl App {
                 } else { json!([{"cmd": "set_part", "index": 0, "name": stem, "fixed": true}, {"cmd": "add", "feature": {"type": "Import", "path": abs, "op": "Join"}}]) };
                 let r = crate::run_all(&mut d, cmds).map(|_| None).and_then(|x| match d.part_fail(d.active) { Some((_, e)) => Err(e.clone()), None => Ok(x) });
                 let _ = tx.send((d, r));
-                c.request_repaint();
+                wake(&c);
                 return;
             }
             let script = crate::plat::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
@@ -1850,7 +1875,7 @@ impl App {
                 _ => d.run(Command::Load { path: path.clone() }).map(|_| Some(path)),
             };
             let _ = tx.send((d, r));
-            c.request_repaint();
+            wake(&c);
         });
         let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p);
         self.loading = Some((rx, name, crate::plat::Instant::now()));
@@ -3316,6 +3341,8 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        self.web_tick(&ui.ctx().clone());
         self.load_poll(&ui.ctx().clone());
         self.build_poll(&ui.ctx().clone());
         self.play_tick(&ui.ctx().clone());
@@ -3346,6 +3373,9 @@ impl eframe::App for App {
         let palette_open = self.palette.is_some();
         self.palette_ui(&ui.ctx().clone());
         // Drag a design, STL, 3MF or STEP file onto the window to open it.
+        #[cfg(target_arch = "wasm32")]
+        ui.ctx().input(|i| for f in &i.raw.dropped_files { crate::web::dropped(f.clone()); });
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
         // Only a text or number box being typed in takes the keys: a button that has keyboard focus
         // (after Tab) must not swallow the shortcuts.

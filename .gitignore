@@ -7,3 +7,6 @@ studio/*.stl
 dist/
 /promo/
 .claude/
+studio/target-web/
+web/dist/
+studio/target-test/

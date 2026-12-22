@@ -24,7 +24,10 @@ mod stepcache;
 #[cfg(feature = "gui")]
 mod gui;
 #[cfg(feature = "gui")]
+#[cfg_attr(target_arch = "wasm32", path = "update_web.rs")]
 mod update;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use model::{Command, Doc};
 use serde_json::{json, Value};
@@ -145,6 +148,11 @@ fn mcp(args: &[String]) {
     }
 }
 
+/// In a browser the page starts Cuba itself: see web.rs.
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     let _ = model::START.set(std::time::Instant::now());
     // Never load DLLs planted next to the exe or a double-clicked file.

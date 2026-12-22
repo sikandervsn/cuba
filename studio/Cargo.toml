@@ -22,7 +22,7 @@ miniz_oxide = "0.8"
 
 [features]
 default = ["gui"]
-gui = ["dep:eframe", "dep:rfd", "dep:ed25519-dalek"]
+gui = ["dep:eframe", "dep:rfd", "dep:ed25519-dalek", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 setup = ["gui", "dep:winreg"]
 
 [dependencies]
@@ -33,12 +33,16 @@ solidcraft-profile = { git = "https://github.com/tangency-labs/solidcraft", tag 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 miniz_oxide = "0.8"
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { version = "0.17", optional = true }
 # Checks the signature of a downloaded update (verification only, no key generation).
 ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
-# The browser version.
+# The browser version (see web.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1.1"
+wasm-bindgen = { version = "=0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"], optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
 winreg = { version = "0.55", optional = true }
@@ -68,3 +72,11 @@ incremental = true
 strip = false
 panic = "unwind"
 
+# Day-to-day browser builds (web-build.sh): quick to link, nearly full speed.
+[profile.webdev]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
