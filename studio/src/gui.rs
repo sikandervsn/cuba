@@ -1797,6 +1797,18 @@ impl App {
     fn save(&mut self, ask: bool) {
         let p = if ask || self.path.is_none() { self.file_dialog(true, "cuba", "Cuba design") } else { self.path.clone() };
         if let Some(p) = p {
+            // An open sketch is saved too, and stays open where it was.
+            if self.sketch_pending() {
+                let (tool, cam, pts, bulge, back) = (self.tool, (self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.target, self.cam.ortho), std::mem::take(&mut self.poly_pts), std::mem::take(&mut self.poly_bulge), self.persp_back);
+                let had = !self.sk_shapes.is_empty();
+                if had {
+                    self.finish_sketch();
+                    if let Some(i) = self.selected { self.start_edit(i); }
+                }
+                self.tool = tool; self.poly_pts = pts; self.poly_bulge = bulge;
+                (self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.target, self.cam.ortho) = cam;
+                self.persp_back = back;
+            }
             self.exec(Command::Save { path: p.clone() });
             if self.error.is_empty() { self.remember(&p); self.path = Some(p); self.mark_saved(); }
         }
