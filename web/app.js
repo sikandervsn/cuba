@@ -87,7 +87,8 @@ try {
   const wasm = await init({ module_or_path: module, thread_stack_size: 8 << 20 });
   for (const [path, v] of files) kept(path, v.d, v.t);
   const phone = matchMedia('(pointer: coarse)').matches;
-  const n = Math.max(2, Math.min(navigator.hardwareConcurrency || 4, phone ? 4 : 8));
+  const asked = +new URLSearchParams(location.search).get('workers'); // for tests
+  const n = asked || Math.max(2, Math.min(navigator.hardwareConcurrency || 4, phone ? 4 : 8));
   for (let i = 0; i < n; i++) {
     const w = new Worker('worker.js', { type: 'module', name: 'cuba-' + i });
     w.onerror = (e) => cubaHost.failed(e.message || 'a worker did not start');
