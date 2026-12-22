@@ -1154,9 +1154,9 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 }
             };
             if bodies.is_empty() { return Err(format!("no solids in {path}")); }
-            let n = bodies.len();
-            let bodies = match pick { Some(k) => vec![bodies.into_iter().nth(*k).ok_or(format!("{path} has {n} solids, not {}", k + 1))?], None => bodies };
-            combine(body, join_all(bodies)?, *op)?
+            let several = bodies.len();
+            let all = join_all(bodies).map_err(|e| if several > 1 { format!("the {several} solids in this file do not merge into one part: bring each in as its own part instead (import_part, or Import in the window)") } else { e })?;
+            combine(body, all, *op)?
         }
         Feature::SheetMetal { width, op, .. } => {
             let (pl, prof, _) = sheet_of(items, i)?;
