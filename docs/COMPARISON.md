@@ -27,7 +27,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. Other too
 | Surfacing | ✗ | ✅ | ✅ | ✅ | ◐ | ✅ |
 | CAM | ✗ | add-on | ✅ | partner | ◐ | ✅ |
 | Real-time collaboration / PDM | ✗ | PDM | ✅ | ✅ | ✗ | PLM |
-| Windows / macOS / Linux / browser | Win ✅ · Mac, Linux: build from source (untested) · web ✗ | Win | Win, Mac | web | all | Win |
+| Windows / macOS / Linux / browser | Win ✅ · Linux ✅ · Mac: build from source (untested) · web ✗ | Win | Win, Mac | web | all | Win |
 
 **Where Cuba already wins:** size and speed, no account, works fully offline, free, and the only one built for AI agents first. An agent modelled a 4-part drone (237 operations) in about 20 s and a 6-part F450 frame in 2.5 s, and a person can open the result and keep editing every step.
 
@@ -67,7 +67,7 @@ Honest snapshot of Cuba **1.0** against the tools engineers use today. Other too
 21. **Cloud sync and share links**, comments and markup, real-time co-editing.
 
 ### P5 — platform
-22. **macOS and Linux installers**, **browser (WebAssembly) version**.
+22. **macOS installer**, **browser (WebAssembly) version**.
 23. **Plugin SDK and scripting console** (Python and JavaScript), macro recording from the timeline.
 24. **Photoreal rendering** (PBR materials, ray tracing), appearances and decals.
 25. **Auto-update, code signing**, opt-in crash reports, localisation, accessibility.

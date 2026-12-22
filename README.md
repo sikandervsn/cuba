@@ -12,6 +12,8 @@ Simulation has moved out of Cuba into its own upcoming product, **Cuba Sim** (3D
 
 **[Download Cuba 1.2.4 for Windows](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Setup-x64.exe)**: a per-user installer (no admin rights) that adds `cuba` to PATH, opens `.cuba` files, adds *Open with Cuba* for STL/3MF/STEP/IGES, creates shortcuts and an uninstaller in Apps & Features (`--silent` for scripted installs).
 
+**Cuba 1.2.4 for Linux** (64-bit Intel/AMD, glibc 2.31 or later; tested on Ubuntu 26.04): [.deb](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Linux-x64.deb) for Ubuntu, Debian and Mint (`sudo apt install ./Cuba-Linux-x64.deb`), or [.tar.gz](https://github.com/sikandervsn/cuba/releases/latest/download/Cuba-Linux-x64.tar.gz) for any distribution (unpack, then `./install.sh`; no root). It does not update itself yet.
+
 Fusion is an 8.5 GB download and asks for 8 GB of RAM; SolidWorks asks for 16 GB of RAM and a certified graphics card; the FreeCAD installer is 428 MB (published requirements, December 2026).
 Cuba: **28 MB installer, 52 MB installed, about 230 MB of RAM** with the six-part robot arm open, integrated graphics, no account, works offline.
 How it compares and what comes next: **[docs/COMPARISON.md](docs/COMPARISON.md)**. Website: **[cubacad.pages.dev](https://cubacad.pages.dev)** (source in [`website/`](website/)). Security: [SECURITY.md](SECURITY.md).
@@ -27,6 +29,7 @@ Build from source:
 ```bash
 cd studio && cargo build --release   # target/release/cuba
 cargo build --profile fast           # while developing: full-speed code, rebuilds in seconds
+# Linux packages, from any system: node packaging/linux/pack.js <built cuba> <output folder>
 # installer: CUBA_PAYLOAD=<folder with cuba.exe> cargo build --release --bin cuba-setup --features setup
 ```
 - **Layout** like other CAD tools: File menu, ribbon tabs SKETCH · SOLID · MODIFY · INSPECT · ASSEMBLE with labelled tool buttons, Browser (left), Properties (right), Timeline (bottom). Shortcuts: L line, R rectangle, C circle, P polygon, T trim, D constrain, E extrude, F fillet, Q push/pull, H hole, M measure, Ctrl+S save. File › Open also runs the JSON example scripts.
@@ -68,7 +71,7 @@ cargo build --profile fast           # while developing: full-speed code, rebuil
 ## Roadmap
 1. Persistent face/edge names, named parameters, sketch on angled faces, reference planes.
 2. Drawings with sections, tolerances and BOM; more mates; standard parts library.
-3. macOS and Linux installers, browser (WASM) build. Full list: [docs/COMPARISON.md](docs/COMPARISON.md).
+3. macOS installer, browser (WASM) build. Full list: [docs/COMPARISON.md](docs/COMPARISON.md).
 
 ## Cuba Sim (upcoming)
 The voxel FEA prototype (static stress, steady heat, modal) is at the repo root: `cargo build --release` → `target/release/cuba-sim`, `cuba-sim run spec.json`, `tests/validate.sh`
