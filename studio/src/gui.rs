@@ -2967,7 +2967,11 @@ impl App {
                 p.line_segment([*pa, *pb], Stroke::new(2.0, Color32::from_rgb(120, 230, 255)));
                 let dd = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let l = (dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2]).sqrt();
-                p.text(*pa + (*pb - *pa) * 0.5 + Vec2::new(0.0, -16.0), egui::Align2::CENTER_BOTTOM, format!("{l:.3} mm  (dx {:.2}, dy {:.2}, dz {:.2})", dd[0], dd[1], dd[2]), egui::FontId::proportional(15.0), Color32::WHITE);
+                let g = p.layout_no_wrap(format!("{l:.3} mm  (dx {:.2}, dy {:.2}, dz {:.2})", dd[0], dd[1], dd[2]), egui::FontId::proportional(15.0), Color32::WHITE);
+                // Above the middle of the line, and never past the edge of the view.
+                let at = *pa + (*pb - *pa) * 0.5 - Vec2::new(g.size().x / 2.0, 16.0 + g.size().y);
+                let x = at.x.min(rect.max.x - g.size().x - 6.0).max(rect.min.x + 6.0);
+                p.galley(Pos2::new(x, at.y), g, Color32::WHITE);
             }
         }
 
