@@ -1876,7 +1876,8 @@ impl App {
                 ui.separator();
                 ui.menu_button("⟳  Updates", |ui| {
                     let mut on = crate::update::enabled();
-                    if ui.checkbox(&mut on, "Update automatically").on_hover_text("Once a day Cuba asks GitHub for a newer version, downloads it and installs it when you close Cuba. Nothing about you or your designs is sent.").changed() { crate::update::set_enabled(on); }
+                    let (label, tip) = if crate::update::by_system() { ("Tell me about new versions", "Once a day Cuba asks GitHub whether there is a newer version. Nothing about you or your designs is sent.") } else { ("Update automatically", "Once a day Cuba asks GitHub for a newer version, downloads it and installs it when you close Cuba. Nothing about you or your designs is sent.") };
+                    if ui.checkbox(&mut on, label).on_hover_text(tip).changed() { crate::update::set_enabled(on); }
                     if ui.add_enabled(self.upd_rx.is_none(), egui::Button::new("Check for updates now")).clicked() {
                         self.upd_forced = true; self.upd_msg = Some("Checking for updates…".into());
                         self.upd_rx = crate::update::check(ui.ctx(), true); ui.close();
@@ -3514,8 +3515,8 @@ impl App {
 
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if let Some(r) = &self.upd_ready { crate::update::apply(r); }
         if let Some(p) = autosave_path() { let _ = crate::plat::fs::remove_file(&p); let _ = crate::plat::fs::remove_file(p.with_extension("restore.cuba")); }
+        if let Some(r) = &self.upd_ready { crate::update::apply(r); }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
@@ -3532,6 +3533,7 @@ impl eframe::App for App {
             self.upd_rx = None;
             match f {
                 Found::Ready(r) => { self.upd_msg = None; self.upd_ready = Some(r); }
+                Found::Out(v) => self.upd_msg = Some(format!("Cuba {v} is out: get the new .deb at cubacad.pages.dev")),
                 Found::UpToDate if self.upd_forced => self.upd_msg = Some(format!("Cuba {} is up to date", crate::update::VERSION)),
                 Found::Failed(e) if self.upd_forced => self.upd_msg = Some(format!("Update check: {e}")),
                 _ => {}
