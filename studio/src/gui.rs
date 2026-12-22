@@ -2966,7 +2966,11 @@ impl App {
                     }
                 }
             }
-            if let Some(h) = hover.and_then(at) { if let Some((q, _)) = v.project(to3(&self.sk_pl(), h)) { p.circle_stroke(q, 4.0, Stroke::new(1.5, Color32::WHITE)); p.text(q + Vec2::new(10.0, 10.0), egui::Align2::LEFT_TOP, format!("{:.0}, {:.0}", h[0], h[1]), egui::FontId::proportional(12.0), Color32::from_gray(200)); } }
+            if let Some(h) = hover.and_then(at) { if let Some((q, _)) = v.project(to3(&self.sk_pl(), h)) { p.circle_stroke(q, 4.0, Stroke::new(1.5, Color32::WHITE)); 
+                // On the front and side planes the readout gives the real X / Y / Z, so up counts up.
+                let w = to3(&self.sk_pl(), h).map(|x| x.round() + 0.0);
+                let t = match (self.sk_frame.is_some(), self.sk_plane) { (false, PlaneSel::XZ) => format!("x {:.0}, z {:.0}", w[0], w[2]), (false, PlaneSel::YZ) => format!("y {:.0}, z {:.0}", w[1], w[2]), _ => format!("{:.0}, {:.0}", h[0] + 0.0, h[1] + 0.0) };
+                plate_text(&p, q + Vec2::new(12.0, 10.0), egui::Align2::LEFT_TOP, t, egui::FontId::proportional(12.0), Color32::from_gray(225)); } }
         }
         let sk_col = match self.sk_info { Some(s) if s.ok && s.dof == 0 => Color32::from_rgb(110, 220, 120), _ => Color32::from_rgb(255, 190, 60) };
         let skpl = self.sk_pl();
