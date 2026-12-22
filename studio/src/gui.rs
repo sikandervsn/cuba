@@ -21,6 +21,10 @@ pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> 
         multisampling: 4,
         ..Default::default()
     };
+    #[cfg(target_os = "linux")]
+    if ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().all(|v| std::env::var_os(v).is_none_or(|x| x.is_empty())) {
+        return Err("there is no desktop here to open a window on. To build a design without one: cuba run design.json".into());
+    }
     eframe::run_native("Cuba", opts, Box::new(move |cc| Ok(start(cc, open, play)))).map_err(|e| e.to_string())
 }
 

@@ -171,7 +171,12 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
         Some("run") => {
-            let src = args.get(1).map(|a| std::fs::read_to_string(a).unwrap_or_else(|_| a.clone())).unwrap_or_default();
+            // A file, or the JSON itself.
+            let src = match args.get(1) {
+                None => { eprintln!("cuba: give a design to run: cuba run design.json"); std::process::exit(1); }
+                Some(a) if a.trim_start().starts_with(['[', '{']) => a.clone(),
+                Some(a) => std::fs::read_to_string(a).unwrap_or_else(|e| { eprintln!("cuba: {a}: {e}"); std::process::exit(1) }),
+            };
             let mut doc = Doc::new();
             // CUBA_TRACE=out.json: where the engine spends its time, as a Chrome trace (chrome://tracing).
             let trace = std::env::var_os("CUBA_TRACE");
