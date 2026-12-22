@@ -10,3 +10,5 @@ dist/
 studio/target-web/
 web/dist/
 studio/target-test/
+studio/target-linux/
+studio/dist-linux/

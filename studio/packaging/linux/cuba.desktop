@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cuba
+GenericName=CAD
+Comment=Lightweight parametric CAD
+Exec=cuba %f
+Icon=cuba
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+MimeType=application/x-cuba;model/stl;model/3mf;model/step;model/iges;
+StartupWMClass=cuba
