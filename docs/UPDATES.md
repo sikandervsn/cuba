@@ -14,13 +14,24 @@ Store updates its own copy, and a copy run from anywhere else is never touched.
 
 Users turn it off in File › Updates (or by creating `%LOCALAPPDATA%\Cuba\no-auto-update`).
 
+## Linux
+
+- **Installed with `install.sh`** (the `.tar.gz`): the same steps, with `Cuba-Linux-x64.tar.gz` and its `.sig`,
+  fetched with the system's `curl` or `wget`. When Cuba closes, it unpacks the program, checks that it starts and is
+  the version announced, and puts it in place of the old one in one step; if anything is wrong the old one stays.
+  `install.sh` leaves the program's path in `~/.local/share/cuba/installed`: only that copy updates itself.
+- **Installed from the `.deb`**: the system owns the files, so once a day Cuba only says that a newer version is out.
+- Users turn it off in File › Updates (or by creating `~/.local/share/cuba/no-auto-update`).
+- The first Linux release (1.2.4) has no updater: those copies have to be installed again once.
+
 ## Releasing a new version
 
 1. Raise `version` in `studio/Cargo.toml`, build the release exe and the installer.
 2. Sign the installer: `node scripts/sign-update.js path\to\Cuba-Setup-x64.exe`
    (writes `Cuba-Setup-x64.exe.sig`).
-3. Attach **both** files to the GitHub release, with the tag `v<version>`, and mark it Latest.
-   A release without the `.sig` is ignored by every installed Cuba.
+   Do the same for `Cuba-Linux-x64.tar.gz` (from `studio/packaging/linux/pack.js`).
+3. Attach the installer, the `.tar.gz`, their `.sig` files and the `.deb` to the GitHub release, with the tag `v<version>`, and mark it Latest.
+   A release without a `.sig` is ignored by the installed copies it was for.
 
 ## The signing key
 
