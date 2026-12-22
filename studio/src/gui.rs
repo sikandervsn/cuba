@@ -1182,11 +1182,15 @@ impl App {
     fn trim_at(&mut self, q: [f64; 2], tol: f64) {
         let Some((shapes, keep)) = geom2::trim(&self.sk_shapes, q, tol) else { return };
         let map = |s: usize| keep.iter().position(|&k| k == s);
-        self.sk_cons = self.sk_cons.iter().filter_map(|c| sk::remap(c, &map)).collect();
+        let plain: Vec<Con> = self.sk_cons.iter().filter_map(|c| sk::remap(c, &map)).collect();
+        let kept: Vec<Con> = self.sk_cons.iter().flat_map(|c| sk::carry(c, &self.sk_shapes, &shapes, &keep)).collect();
         self.sk_constr = self.sk_constr.iter().filter_map(|&c| map(c)).collect();
         self.sk_shapes = shapes;
+        self.sk_cons = plain;
         self.sel.clear();
         self.sk_solve();
+        // Sides that are still there keep what held them.
+        self.try_cons(kept, "Trim");
     }
 
     /// Round the corner at polyline vertex `p` with a tangent arc, keeping the other constraints.
