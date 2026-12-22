@@ -824,6 +824,33 @@ pub fn round_axis(items: &[Item]) -> Option<[f64; 2]> {
     }
 }
 
+/// The straight axis a step is made around, and a point on it: a cylinder, hole, turned or round extruded shape.
+fn axis_of(items: &[Item], j: usize) -> Option<(Axis, [f64; 3])> {
+    let sketch = |k: usize| match &items.get(k)?.f { Feature::Sketch { plane, offset, shapes, frame: None, construction, .. } => Some((*plane, *offset, solid_shapes(shapes, construction))), _ => None };
+    match &items[j].f {
+        Feature::Cylinder { base, axis, dir: None, .. } => Some((*axis, *base)),
+        Feature::Hole { at, axis, dir: None, .. } => Some((*axis, *at)),
+        Feature::Revolve { sketch: k, axis_x, .. } => {
+            let (p, o, _) = sketch(*k)?;
+            Some((match (p, axis_x) { (PlaneSel::YZ, true) | (PlaneSel::XY, false) => Axis::Y, (_, true) => Axis::X, _ => Axis::Z }, match p { PlaneSel::XY => [0.0, 0.0, o], PlaneSel::XZ => [0.0, o, 0.0], PlaneSel::YZ => [o, 0.0, 0.0] }))
+        }
+        Feature::Extrude { sketch: k, .. } => {
+            let (p, _, sh) = sketch(*k)?;
+            let size = |s: &Shape2| { let b = s.bbox(); b[2] - b[0] };
+            let Shape2::Circle { cx, cy, .. } = sh.iter().max_by(|a, b| size(a).total_cmp(&size(b)))? else { return None };
+            Some(match p { PlaneSel::XY => (Axis::Z, [*cx, *cy, 0.0]), PlaneSel::XZ => (Axis::Y, [*cx, 0.0, -*cy]), PlaneSel::YZ => (Axis::X, [0.0, *cx, *cy]) })
+        }
+        _ => None,
+    }
+}
+/// The level axis a new circular pattern of step `j` goes around: that of a round body the step runs
+/// alongside (bolt holes in a pipe flange). None: around the upright axis, as for a radial hole in a hub.
+pub fn level_axis(items: &[Item], j: usize) -> Option<(Axis, [f64; 3])> {
+    let (a, p) = axis_of(items, j)?;
+    let n = match a { Axis::X => 0, Axis::Y => 1, Axis::Z => return None };
+    (0..j).filter(|&k| !items[k].off && tool_op(&items[k].f) == Some(Op::Join)).filter_map(|k| axis_of(items, k)).find(|(b, q)| *b == a && (0..3).any(|c| c != n && (p[c] - q[c]).abs() > 1e-6)).map(|(_, mut q)| { q[n] = 0.0; (a, q) })
+}
+
 /// The stand-alone solid step `j` adds or removes, and how it is applied.
 fn tool_body(items: &[Item], j: usize) -> Result<(Body, Op), String> {
     let f = &items[j].f;
@@ -2598,5 +2625,13 @@ mod patterns_of_patterns {
         // A pattern of the whole part has no steps of its own to copy.
         let d = doc(json!([{"type": "Box", "corner": [0, 0, 0], "size": [5, 5, 5], "op": "Join"}, {"type": "Pattern", "count": 2, "step": [9, 0, 0]}, {"type": "Mirror", "plane": "XY", "features": [1]}]));
         assert!(d.fail.is_some());
+    }
+    /// Bolt holes along a pipe turn about the pipe; a radial hole in an upright hub turns about the hub.
+    #[test]
+    fn a_new_circular_pattern_goes_around_the_right_axis() {
+        let pipe = doc(json!([{"type": "Cylinder", "base": [0, 5, 7], "axis": "X", "radius": 40, "height": 10, "op": "Join"}, {"type": "Cylinder", "base": [-1, 5, 37], "axis": "X", "radius": 4, "height": 20, "op": "Cut"}]));
+        assert_eq!(level_axis(&pipe.items, 1), Some((Axis::X, [0.0, 5.0, 7.0])));
+        let hub = doc(json!([{"type": "Cylinder", "base": [0, 0, 0], "axis": "Z", "radius": 40, "height": 20, "op": "Join"}, {"type": "Cylinder", "base": [0, 0, 10], "axis": "X", "radius": 4, "height": 50, "op": "Cut"}]));
+        assert_eq!(level_axis(&hub.items, 1), None);
     }
 }
