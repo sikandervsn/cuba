@@ -710,9 +710,13 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
     Ok(body)
 }
 
+/// The steps a pattern or mirror can repeat (holes and shapes).
+pub fn repeatable(items: &[Item]) -> Vec<usize> {
+    items.iter().enumerate().filter(|(_, it)| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).map(|(i, _)| i).collect()
+}
 /// The last step a new pattern repeats by default (the last hole or shape step), or none: the whole part.
 pub fn last_repeatable(items: &[Item]) -> Vec<usize> {
-    items.iter().rposition(|it| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).filter(|&j| j > 0).into_iter().collect()
+    repeatable(items).pop().filter(|&j| j > 0).into_iter().collect()
 }
 
 /// The stand-alone solid step `j` adds or removes, and how it is applied.

@@ -607,7 +607,8 @@ fn hole_kind_ui(ui: &mut egui::Ui, k: &mut HoleKind, d: f64) -> bool {
     *k != before
 }
 
-fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
+/// `can`: the earlier steps a pattern or mirror can repeat.
+fn feature_ui(ui: &mut egui::Ui, f: &mut Feature, can: &[usize]) -> bool {
     match f {
         Feature::Sketch { plane, offset, shapes, .. } => {
             let mut c = plane_ui(ui, plane) | num(ui, "Offset", offset);
@@ -727,7 +728,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             for (i, p) in path.iter_mut().enumerate() { ui.horizontal(|ui| { c |= vec3(ui, &format!("{}", i + 1), p); if ui.small_button("✖").clicked() { del = Some(i); } }); }
             if let Some(i) = del { if path.len() > 2 { path.remove(i); c = true; } }
             if ui.small_button("+ Add point").clicked() { let l = path[path.len() - 1]; path.push([l[0] + 20.0, l[1], l[2]]); c = true; }
-            c | ui.checkbox(align, "Turn copies with the path").changed() | repeat_ui(ui, features)
+            c | ui.checkbox(align, "Turn copies with the path").changed() | repeat_ui(ui, features, can)
         }
         Feature::Scale { factor, center } => vec3(ui, "Factor X Y Z", factor) | vec3(ui, "About point", center),
         Feature::Boss { at, axis, dir, height, outer_d, hole_d, hole_depth, draft_deg, ribs, rib_thickness } => {
@@ -769,18 +770,18 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step, features, count2, step2 } => {
             let (mut k, mut k2) = (*count as f64, *count2 as f64);
-            let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
+            let c = repeat_ui(ui, features, can) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
             *count = k.clamp(1.0, 100.0) as u32; *count2 = k2.clamp(1.0, 100.0) as u32;
             c
         }
-        Feature::CircularPattern { count, axis, angle_deg, features, center } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | axis_ui(ui, axis) | vec3(ui, "Axis through", center) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
-        Feature::Mirror { plane, features, offset } => repeat_ui(ui, features) | plane_ui(ui, plane) | num(ui, "Plane offset", offset),
+        Feature::CircularPattern { count, axis, angle_deg, features, center } => { let mut k = *count as f64; let c = repeat_ui(ui, features, can) | int(ui, "Count", &mut k) | axis_ui(ui, axis) | vec3(ui, "Axis through", center) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
+        Feature::Mirror { plane, features, offset } => repeat_ui(ui, features, can) | plane_ui(ui, plane) | num(ui, "Plane offset", offset),
     }
 }
 
 
 /// Which steps a pattern or mirror repeats: a list of step numbers, or none for the whole part.
-fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
+fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>, can: &[usize]) -> bool {
     let mut c = false;
     if features.is_empty() {
         ui.label("Repeats: the whole part so far");
@@ -797,7 +798,9 @@ fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
         }
         if let Some(i) = del { features.remove(i); c = true; }
     }
-    if ui.small_button("+ Add step").clicked() { let l = features.last().map_or(0, |l| l + 1); features.push(l); c = true; }
+    // The nearest earlier step that is not repeated yet, kept in the order they were made.
+    let next = can.iter().rev().find(|k| !features.contains(k)).copied();
+    if ui.add_enabled(next.is_some(), egui::Button::new("+ Add step").small()).clicked() { features.extend(next); features.sort_unstable(); c = true; }
     c
 }
 
@@ -2349,7 +2352,8 @@ impl App {
                 if ui.button("✎ Edit sketch").clicked() { self.start_edit(i); self.look_at_plane(); self.rib = Rib::Sketch; return; }
             }
             let mut f = self.doc.items[i].f.clone();
-            let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
+            let can = crate::model::repeatable(&self.doc.items[..i]);
+            let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f, &can)).inner;
             if changed {
                 // Typing 1, 2 in one field (or dragging it) is one change to undo, not one per keystroke.
                 let wid = ui.ctx().memory(|m| m.focused()).or(ui.ctx().dragged_id());
