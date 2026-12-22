@@ -109,6 +109,8 @@ fn inside(root: &std::path::Path, p: &str) -> bool {
     let abs = if pb.is_absolute() { pb.to_path_buf() } else { root.join(pb) };
     let mut out = std::path::PathBuf::new();
     for c in abs.components() { match c { Component::ParentDir => { out.pop(); } Component::CurDir => {} c => out.push(c) } }
+    // Windows ignores case and takes both slashes; elsewhere /home/Bob and /home/bob are two folders.
+    if !cfg!(windows) { return out.starts_with(root); }
     let (a, b) = (out.to_string_lossy().to_lowercase().replace('\\', "/"), root.to_string_lossy().to_lowercase().replace('\\', "/"));
     let b = b.trim_end_matches('/');
     a == b || a.starts_with(&format!("{b}/"))
@@ -221,3 +223,19 @@ fn attach_console() {
 }
 #[cfg(not(all(windows, feature = "gui")))]
 fn attach_console() {}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::inside;
+    use std::path::Path;
+    #[test]
+    fn agents_stay_in_their_folder() {
+        let root = std::env::temp_dir().join("cuba-Root");
+        let at = |s: &str| root.join(s).to_string_lossy().into_owned();
+        assert!(inside(&root, "a.cuba") && inside(&root, "sub/../a.cuba") && inside(&root, &at("b/c.step")));
+        assert!(!inside(&root, "../a.cuba") && !inside(&root, &at("../other/a.cuba")) && !inside(&root, &format!("{}2", root.display())));
+        let other = std::env::temp_dir().join("cuba-root").join("a.cuba");
+        assert_eq!(inside(&root, &other.to_string_lossy()), cfg!(windows), "only Windows ignores case");
+        assert_eq!(inside(Path::new(&root), &format!("{}\\x", root.display())), cfg!(windows), "only Windows splits at a backslash");
+    }
+}
