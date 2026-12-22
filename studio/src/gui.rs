@@ -1931,13 +1931,17 @@ impl App {
                     let mut t = RichText::new(&p.name);
                     if p.hidden { t = t.weak(); }
                     if self.doc.part_fail(i).is_some() { t = t.color(Color32::from_rgb(240, 90, 70)); }
-                    if ui.selectable_label(self.asm_sel == i, t).clicked() { self.asm_sel = i; }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         if ui.small_button("🗑").on_hover_text("Delete part").clicked() { act = Some(Command::DeletePart { index: i }); }
                         if ui.small_button("⧉").on_hover_text("Copy part").clicked() { act = Some(Command::CopyPart { index: i }); }
                         if ui.small_button(if p.hidden { "◌" } else { "👁" }).on_hover_text("Show / hide").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: None, hidden: Some(!p.hidden) }); }
                         if ui.small_button(if p.fixed { "📌" } else { "○" }).on_hover_text("Grounded: mates never move it").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: Some(!p.fixed), hidden: None }); }
                         if ui.small_button("✎").on_hover_text("Edit this part's features").clicked() { act = Some(Command::SelectPart { index: i }); }
+                        // The name takes what room is left and is cut short with … if it does not fit.
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if ui.add(egui::Button::selectable(self.asm_sel == i, t).truncate()).on_hover_text(&p.name).clicked() { self.asm_sel = i; }
+                        });
                     });
                 });
             }
