@@ -1200,10 +1200,20 @@ impl App {
                 let (si, i) = (p[0], p[1]);
                 let fp = |r: [usize; 2]| if r[0] != si || r[1] < i { Some(r) } else if r[1] == i { None } else { Some([si, r[1] + 1]) };
                 let fl = |r: [usize; 2]| if r[0] != si || r[1] < i { Some(r) } else { Some([si, r[1] + 1]) };
-                self.sk_cons = self.sk_cons.iter().filter_map(|c| sk::map_refs(c, &Some, &fp, &fl)).collect();
+                // The two sides end where the arc begins: a length held on one of them is shorter by that much.
+                let v = self.pt(p);
+                let cut = if let Shape2::Poly { pts, .. } = &s { ((pts[i][0] - v[0]).powi(2) + (pts[i][1] - v[1]).powi(2)).sqrt() } else { 0.0 };
+                let n = sk::ref_points(&self.sk_shapes[si]).len();
+                let sides = [[si, (i + n - 1) % n], [si, i]];
+                self.sk_cons = self.sk_cons.iter().map(|c| match *c { Con::Length { l, d } if sides.contains(&l) => Con::Length { l, d: ((d - cut) * 1e6).round() / 1e6 }, c => c })
+                    .filter_map(|c| sk::map_refs(&c, &Some, &fp, &fl)).collect();
                 self.sk_shapes[si] = s;
                 self.sel.clear();
                 self.sk_solve();
+                // Keep it a round corner: tangent to both sides, with the radius asked for.
+                let mut cons = self.sk_cons.clone();
+                cons.extend([Con::Smooth { p: [si, i] }, Con::Smooth { p: [si, i + 1] }, Con::ArcRadius { l: [si, i], r: self.round_r }]);
+                self.try_cons(cons, "Round corner");
             }
             Err(e) => self.error = e,
         }
