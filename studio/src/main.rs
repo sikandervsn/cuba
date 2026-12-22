@@ -7,6 +7,7 @@
 
 // A windowed app on Windows (no console flash when opened from Explorer); the CLI commands
 // attach to the terminal they were started from.
+#![cfg_attr(target_arch = "wasm32", feature(stdarch_wasm_atomic_wait))]
 #![cfg_attr(all(windows, feature = "gui"), windows_subsystem = "windows")]
 
 mod asm;

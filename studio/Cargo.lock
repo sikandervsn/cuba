@@ -471,6 +471,7 @@ dependencies = [
  "solidcore-record",
  "solidcraft-kernel",
  "solidcraft-profile",
+ "web-time",
  "windows-sys 0.61.2",
  "winreg",
  "winresource",

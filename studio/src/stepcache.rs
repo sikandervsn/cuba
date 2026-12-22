@@ -23,7 +23,7 @@ use std::sync::Mutex;
 const SALT: &str = concat!("cuba-steps-2|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
 const MAGIC: &[u8; 8] = b"CUBASTP3";
 /// The folder's size cap.
-const MAX_BYTES: u64 = 1 << 30;
+const MAX_BYTES: u64 = if cfg!(target_arch = "wasm32") { 48 << 20 } else { 1 << 30 };
 /// Steps that took at least this long are kept even when they are not the last one.
 pub const KEEP_MS: f64 = 100.0;
 

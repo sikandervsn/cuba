@@ -36,6 +36,9 @@ miniz_oxide = "0.8"
 rfd = { version = "0.17", optional = true }
 # Checks the signature of a downloaded update (verification only, no key generation).
 ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
+# The browser version.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
 winreg = { version = "0.55", optional = true }
