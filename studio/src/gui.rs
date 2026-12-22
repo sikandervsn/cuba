@@ -240,6 +240,8 @@ struct App {
     /// Commands that need the finished model, held back until it is built (browser only).
     #[cfg(target_arch = "wasm32")]
     waiting: std::collections::VecDeque<Command>,
+    #[cfg(target_arch = "wasm32")]
+    checking: Option<std::sync::mpsc::Receiver<Result<(Option<Value>, String), String>>>,
     /// Edit count the window title was last worked out at, and its unsaved mark.
     title_gen: (u64, bool),
     picked: Vec<[f64; 3]>,
@@ -875,6 +877,8 @@ impl App {
             error: String::new(), beginner: true,
             #[cfg(target_arch = "wasm32")]
             waiting: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            checking: None,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (crate::plat::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
     }
@@ -899,13 +903,30 @@ impl App {
         self.doc.defer = false;
     }
 
+    /// Find overlaps: at once on a PC, on a worker in a browser (it can take seconds).
+    fn interference(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => { self.interf = None; self.error = e; } }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut d = self.doc.fork_build();
+            let (tx, rx) = std::sync::mpsc::channel();
+            crate::plat::thread::spawn(move || { let _ = tx.send(d.run(Command::Interference).map(|v| (v.get("interference").cloned(), d.status.clone()))); });
+            self.checking = Some(rx);
+        }
+    }
+
     /// Once a frame in a browser: files the user picked, files to hand over, work done by the workers.
     #[cfg(target_arch = "wasm32")]
     fn web_tick(&mut self, ctx: &egui::Context) {
-        let busy = self.build.is_some() || self.loading.is_some() || self.play.is_some() || !self.waiting.is_empty() || self.doc.is_stale();
+        let busy = self.build.is_some() || self.loading.is_some() || self.checking.is_some() || self.play.is_some() || !self.waiting.is_empty() || self.doc.is_stale();
         if busy { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         while let Some((what, p)) = crate::web::next_file() { self.picked_file(what, p, ctx); }
         if self.build.is_none() && !self.doc.is_stale() { if let Some(c) = self.waiting.pop_front() { self.exec(c); } }
+        if let Some(r) = self.checking.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.checking = None;
+            match r { Ok((v, s)) => { self.interf = v; self.doc.status = s; self.error.clear(); } Err(e) => { self.interf = None; self.error = e; } }
+        }
         crate::web::hand_over(self.title_gen.1);
     }
 
@@ -3191,7 +3212,7 @@ impl App {
             "Sweep" | "Loft" | "Coil" | "Sheet metal" => { self.set_rib(Rib::Solid); self.press = Some(name.to_string()); }
             "Split" | "Linear pattern" | "Circular pattern" | "Mirror" => { self.set_rib(Rib::Modify); self.press = Some(name.to_string()); }
             "Section" => { self.set_rib(Rib::Inspect); self.press = Some(name.to_string()); }
-            "Interference check" => match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => { self.interf = None; self.error = e; } },
+            "Interference check" => self.interference(),
             "Interference" => { self.set_rib(Rib::Assemble); self.press = Some(name.to_string()); }
             "Import STEP / IGES" => self.pick(Pick::Import, ctx),
             "View back" => self.view(FRAC_PI_2, 0.0), "View left" => self.view(std::f32::consts::PI, 0.0), "View bottom" => self.view(-FRAC_PI_2, -1.5499),
