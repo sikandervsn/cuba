@@ -1987,7 +1987,7 @@ impl App {
         ui.label(format!("Total mass {:.3} kg", d.total_mass()));
         if let Some(Value::Array(v)) = &self.interf {
             if v.is_empty() { ui.colored_label(Color32::from_rgb(110, 220, 120), "No interference ✔"); }
-            for h in v { ui.colored_label(Color32::from_rgb(240, 90, 70), format!("Overlap {} ↔ {}: {} mm³", h["names"][0].as_str().unwrap_or(""), h["names"][1].as_str().unwrap_or(""), h["overlap_mm3"])); }
+            for h in v { ui.colored_label(Color32::from_rgb(240, 90, 70), format!("Overlap {} ↔ {}: {}{} mm³", h["names"][0].as_str().unwrap_or(""), h["names"][1].as_str().unwrap_or(""), if h["approx"] == json!(true) { "about " } else { "" }, h["overlap_mm3"])); }
         }
         if self.beginner { ui.weak("Tip: + New part to model another piece, then come back and use mates: Concentric puts a pin in a hole, Planar sits faces together. 📌 parts never move."); }
     }
