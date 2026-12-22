@@ -1242,7 +1242,17 @@ impl App {
 
     /// Pick a sketch tool; a new, empty sketch first turns the view to face its plane.
     fn sk_tool(&mut self, t: Tool) {
-        if !self.sketching() && self.sk_shapes.is_empty() && self.editing.is_none() && t != Tool::SketchFace { self.look_at_plane(); }
+        if !self.sketching() && self.sk_shapes.is_empty() && self.editing.is_none() && t != Tool::SketchFace {
+            // Constrain and Trim work on what is drawn: open the selected sketch, or the one just finished.
+            if matches!(t, Tool::SkSelect | Tool::Trim) {
+                let is = |i: &usize| matches!(self.doc.items.get(*i).map(|it| &it.f), Some(Feature::Sketch { .. }));
+                match self.selected.filter(is).or(self.doc.items.len().checked_sub(1).filter(is)) {
+                    Some(i) => { self.selected = Some(i); self.start_edit(i); }
+                    None => { self.error = "Draw something first, or select a sketch in the list on the left".into(); return; }
+                }
+            }
+            self.look_at_plane();
+        }
         self.tool = t;
     }
 
@@ -1616,6 +1626,7 @@ impl App {
         ui.heading(if self.editing.is_some() { "Editing sketch" } else { "New sketch" });
         match self.sk_info {
             Some(s) if !s.ok => { ui.colored_label(Color32::from_rgb(240, 90, 70), "Constraints conflict"); }
+            _ if self.sk_shapes.is_empty() => { ui.weak("Draw shapes, then constrain them."); }
             Some(s) if s.dof == 0 => { ui.colored_label(Color32::from_rgb(110, 210, 110), "Fully constrained ✔"); }
             Some(s) => { ui.colored_label(Color32::from_rgb(240, 190, 60), format!("{} degrees of freedom left", s.dof)); }
             None => { ui.weak("Draw shapes, then constrain them."); }
@@ -2200,8 +2211,8 @@ impl App {
             if tbtn(ui, self.arc_mode, self.tool == Tool::Line, "⌒", "Arc", "Line tool: next sides are tangent arcs (A)") { self.arc_mode = !self.arc_mode; }
         });
         group(ui, "MODIFY", |ui| {
-            if tbtn(ui, self.tool == Tool::Trim, true, "✂", "Trim", "Click a piece of curve between crossings to delete it (T)") { self.tool = Tool::Trim; }
-            if tbtn(ui, self.tool == Tool::SkSelect, true, "⌖", "Constrain", "Select points/lines/circles to constrain, dimension, offset or round them; drag points (D)") { self.tool = Tool::SkSelect; self.sk_solve(); }
+            if tbtn(ui, self.tool == Tool::Trim, true, "✂", "Trim", "Click a piece of curve between crossings to delete it (T)") { self.sk_tool(Tool::Trim); }
+            if tbtn(ui, self.tool == Tool::SkSelect, true, "⌖", "Constrain", "Select points/lines/circles to constrain, dimension, offset or round them; drag points (D)") { self.sk_tool(Tool::SkSelect); self.sk_solve(); }
         });
         if self.tool == Tool::Polygon {
             group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; wide(ui, 62.0, dv(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
