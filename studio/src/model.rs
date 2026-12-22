@@ -566,9 +566,9 @@ fn extrude_regions(pl: &Plane, rg: &[Region2], s: f64, e: f64) -> Result<Body, S
         // Hole prisms a little longer than the plate, so the cut leaves no skin.
         let (hs, he) = (s - 0.01 * (e - s).abs().max(1.0), e + 0.01 * (e - s).abs().max(1.0));
         let holes: Vec<Region2> = r.holes.iter().map(|h| Region2 { outer: reversed(h), holes: vec![] }).collect();
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+        let threads = crate::plat::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
         let chunk = holes.len().div_ceil(threads).max(1);
-        let parts: Vec<Result<Body, String>> = std::thread::scope(|sc| {
+        let parts: Vec<Result<Body, String>> = crate::plat::thread::scope(|sc| {
             let hs_: Vec<_> = holes.chunks(chunk).map(|c| sc.spawn(move || join_all(solidcraft_kernel::extrude(pl, c, hs, he).map_err(ke)?))).collect();
             hs_.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("hole thread failed".into()))).collect()
         });
@@ -1008,7 +1008,7 @@ fn apply(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<Body>, S
         Some(b) if b.is_mesh() && !matches!(items[i].f, Feature::Sketch { .. } | Feature::Move { .. }) => Some(crate::meshio::solidify(&b).ok_or(MESH_ONLY)?),
         b => b,
     };
-    let t0 = std::time::Instant::now();
+    let t0 = crate::plat::Instant::now();
     let out = apply_feature(items, i, body)?;
     if prof() { eprintln!("[prof]   build #{i:<3} {:<16} {:>8.1} ms", items[i].f.name(), t0.elapsed().as_secs_f64() * 1e3); }
     // Edits that rebuild faces in place can come back as a shell that is no longer a solid
@@ -1503,7 +1503,7 @@ impl Doc {
             Command::ExportStl { path } => {
                 let m = self.asm_mesh();
                 if m.tris.is_empty() { return Err("nothing to export".into()); }
-                std::fs::write(&path, stl_binary(&m)).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, stl_binary(&m)).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STL: {path}");
             }
             Command::ExportStep { path } => {
@@ -1526,7 +1526,7 @@ impl Doc {
                 let s = solidcraft_kernel::step_export_products(&products, root, &header).map_err(ke)?;
                 // The kernel names its own program in the header: this file was written by Cuba.
                 let s = match s.find("ENDSEC;") { Some(e) => s[..e].replace("'SolidCraft'", concat!("'Cuba ", env!("CARGO_PKG_VERSION"), "'")) + &s[e..], None => s };
-                std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved STEP: {path}");
             }
             Command::Export3mf { path } => {
@@ -1551,7 +1551,7 @@ impl Doc {
                     ("_rels/.rels", br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#),
                     ("3D/3dmodel.model", model.as_bytes()),
                 ];
-                std::fs::write(&path, zip_store(&files)).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, zip_store(&files)).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved 3MF: {path}");
             }
             Command::ExportDrawing { path } => {
@@ -1567,20 +1567,20 @@ impl Doc {
                 let title = if self.assembly() { "Assembly".to_string() } else { std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() };
                 let info = format!("{} part(s) · {} · {:.3} kg", self.parts.iter().filter(|p| !p.hidden).count(), self.material, self.total_mass());
                 let s = crate::drawing::svg(&parts, &title, &info)?;
-                std::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, s).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved drawing: {path}");
             }
             Command::Render { path, view, size } => {
                 self.sync();
                 let m = self.asm_mesh();
                 let png = render_png(&m, &view, size)?;
-                std::fs::write(&path, png).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, png).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved picture: {path}");
             }
             Command::Save { path } => {
                 self.sync();
                 let v = json!({ "cuba": FILE_FORMAT, "parts": self.parts, "mates": self.mates });
-                std::fs::write(&path, serde_json::to_string_pretty(&v).map_err(ke)?).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::write(&path, serde_json::to_string_pretty(&v).map_err(ke)?).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved {path}");
             }
             Command::Load { path } => {
@@ -1666,8 +1666,8 @@ impl Doc {
             }
             got
         };
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pairs.len());
-        let mut found: Vec<(usize, usize, Option<f64>, f64)> = std::thread::scope(|s| {
+        let threads = crate::plat::thread::available_parallelism().map_or(4, |n| n.get()).min(pairs.len());
+        let mut found: Vec<(usize, usize, Option<f64>, f64)> = crate::plat::thread::scope(|s| {
             let hs: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
             hs.into_iter().map(|h| h.join().map_err(|_| "the interference check stopped unexpectedly".to_string())).collect::<Result<Vec<_>, _>>()
         })?.into_iter().flatten().collect();
@@ -1695,13 +1695,13 @@ impl Doc {
 
     /// Send the solid so far to `live`, at most every 0.1 s and never two at once (a rough mesh,
     /// made on its own thread).
-    fn live_show(&self, body: &Option<Body>, last: &mut std::time::Instant) {
+    fn live_show(&self, body: &Option<Body>, last: &mut crate::plat::Instant) {
         use std::sync::atomic::Ordering;
         let (Some(l), Some(b)) = (&self.live, body) else { return };
         if last.elapsed().as_millis() < 100 || self.live_busy.swap(true, Ordering::SeqCst) { return; }
-        *last = std::time::Instant::now();
+        *last = crate::plat::Instant::now();
         let (l, b, busy, part) = (l.clone(), b.clone(), self.live_busy.clone(), self.live_part);
-        std::thread::spawn(move || {
+        crate::plat::thread::spawn(move || {
             if let Ok(m) = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.6, angle: Some(0.5) }) {
                 l(part, TriMesh { pos: m.positions.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(), tris: m.triangles, tri_face: m.tri_face }, false);
             }
@@ -1759,7 +1759,7 @@ impl Doc {
             .map(|i| (i, (self.parts[i].features.clone(), self.parts[i].material.clone())))
             .filter(|(i, key)| self.cache[*i].key.as_ref() != Some(key))
             .collect();
-        let built: Vec<(usize, PartCache)> = std::thread::scope(|s| {
+        let built: Vec<(usize, PartCache)> = crate::plat::thread::scope(|s| {
             let live = self.live.clone();
             let hs: Vec<_> = jobs.into_iter().map(|(i, key)| { let live = live.clone(); s.spawn(move || {
                 let mut d = Doc { items: key.0.clone(), material: key.1.clone(), live, live_part: i, ..Default::default() };
@@ -1805,7 +1805,7 @@ impl Doc {
         let mut resumed = 0;
         if disk && keep < n {
             for k in (keep..n).rev() {
-                let t = std::time::Instant::now();
+                let t = crate::plat::Instant::now();
                 let Some((b, nm, upd)) = crate::stepcache::load(keys0[k]) else { continue };
                 // What the picks of those steps were found as when they were built.
                 updates.extend(upd.into_iter().filter(|(j, _)| *j <= k && *j < n));
@@ -1823,10 +1823,10 @@ impl Doc {
         }
         let mut took: Vec<(usize, f64)> = Vec::new();
         let mut batched = false;
-        let mut shown = std::time::Instant::now();
+        let mut shown = crate::plat::Instant::now();
         while i < n {
             self.live_show(&body, &mut shown);
-            let t0 = std::time::Instant::now();
+            let t0 = crate::plat::Instant::now();
             // A run of independent cuts (or joins) is one boolean: body − (t1 ∪ t2 ∪ …) is body − t1 − t2 − …,
             // but the complex body is processed once instead of once per tool.
             let before = body.clone();
@@ -1959,12 +1959,12 @@ impl Doc {
         for k in i..end { if matches!(self.items[k].f, Feature::Sketch { .. }) && !self.items[k].off && apply(&self.items, k, None).is_err() { return None; } }
         let mut tmp = self.items.clone();
         for &m in &members { set_op(&mut tmp[m].f, Op::Join); }
-        let t0 = std::time::Instant::now();
+        let t0 = crate::plat::Instant::now();
         // The tools do not depend on each other: build them, and union them in chunks, on every core.
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+        let threads = crate::plat::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
         let chunk = members.len().div_ceil(threads).max(2);
         let tmp = &tmp;
-        let parts: Vec<Result<Body, String>> = std::thread::scope(|s| {
+        let parts: Vec<Result<Body, String>> = crate::plat::thread::scope(|s| {
             let hs: Vec<_> = members.chunks(chunk).map(|ms| s.spawn(move || {
                 let mut tools = Vec::with_capacity(ms.len());
                 for &m in ms {
@@ -1984,10 +1984,10 @@ impl Doc {
     fn derive(&mut self) {
         // CUBA_DUMP_RECORD=file.json: the solid's exact record, as data (for checking builders).
         if let (Some(path), Some(b)) = (std::env::var_os("CUBA_DUMP_RECORD"), &self.body) {
-            if let Ok(j) = serde_json::to_string_pretty(b.record()) { let _ = std::fs::write(path, j); }
+            if let Ok(j) = serde_json::to_string_pretty(b.record()) { let _ = crate::plat::fs::write(path, j); }
         }
-        let t0 = std::time::Instant::now();
-        let lap = |what: &str, t: &mut std::time::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = std::time::Instant::now(); };
+        let t0 = crate::plat::Instant::now();
+        let lap = |what: &str, t: &mut crate::plat::Instant| { if prof() { eprintln!("[prof] derive {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); } *t = crate::plat::Instant::now(); };
         let mut t = t0;
         self.mesh = TriMesh::default();
         self.edges.clear();
@@ -2012,12 +2012,12 @@ impl Doc {
         } else if let Some(b) = &self.body {
             lap("start", &mut t);
             // Volume, mesh, edges and faces are independent queries on the same solid: run them side by side.
-            let (vol, mesh, edges, faces) = std::thread::scope(|s| {
-                let timed = &|what: &'static str, t: std::time::Instant| if prof() { eprintln!("[prof] derive   {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); };
-                let vol = s.spawn(move || { let t = std::time::Instant::now(); let v = crate::mass::volume(b).unwrap_or(0.0); timed("volume", t); v });
-                let edges = s.spawn(move || { let t = std::time::Instant::now(); let v = b.edges(0.05).ok(); timed("edges", t); v });
-                let faces = s.spawn(move || { let t = std::time::Instant::now(); let v = b.faces(0.05).ok(); timed("faces", t); v });
-                let tm = std::time::Instant::now();
+            let (vol, mesh, edges, faces) = crate::plat::thread::scope(|s| {
+                let timed = &|what: &'static str, t: crate::plat::Instant| if prof() { eprintln!("[prof] derive   {what:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3); };
+                let vol = s.spawn(move || { let t = crate::plat::Instant::now(); let v = crate::mass::volume(b).unwrap_or(0.0); timed("volume", t); v });
+                let edges = s.spawn(move || { let t = crate::plat::Instant::now(); let v = b.edges(0.05).ok(); timed("edges", t); v });
+                let faces = s.spawn(move || { let t = crate::plat::Instant::now(); let v = b.faces(0.05).ok(); timed("faces", t); v });
+                let tm = crate::plat::Instant::now();
                 let mesh = b.mesh(&solidcraft_kernel::MeshTolerance { chord: 0.05, angle: Some(0.2) }).ok();
                 timed("mesh", tm);
                 (vol.join().unwrap_or(0.0), mesh, edges.join().ok().flatten(), faces.join().ok().flatten())
@@ -2212,8 +2212,8 @@ fn set_op(f: &mut Feature, o: Op) {
 }
 
 /// Milliseconds since the program started (for profiling timelines).
-fn since_start() -> f64 { START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1e3 }
-pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+fn since_start() -> f64 { START.get_or_init(crate::plat::Instant::now).elapsed().as_secs_f64() * 1e3 }
+pub static START: std::sync::OnceLock<crate::plat::Instant> = std::sync::OnceLock::new();
 fn prof() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var_os("CUBA_PROFILE").is_some()) }
 
 fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
@@ -2231,13 +2231,13 @@ type Solids = Result<std::sync::Arc<Vec<(String, Body)>>, String>;
 /// an assembly, which are built side by side from one file, read it once and not once each.
 fn file_solids(path: &str) -> Solids {
     static LAST: std::sync::Mutex<Option<(String, Solids)>> = std::sync::Mutex::new(None);
-    let m = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+    let m = crate::plat::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
     let stamp = format!("{}|{}|{:?}", std::path::absolute(path).unwrap_or_else(|_| path.into()).display(), m.len(), m.modified().ok());
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((s, r)) = &*last { if *s == stamp { return r.clone(); } }
     let low = path.to_ascii_lowercase();
     let read = || -> Solids {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let text = crate::plat::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
         Ok(std::sync::Arc::new(imp.bodies.into_iter().enumerate().map(|(k, b)| {
             let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or(b.name);
@@ -2260,14 +2260,14 @@ pub const FILE_FORMAT: u64 = 3;
 fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
     // Another CAD's file: each solid in it is a part.
     if [".step", ".stp", ".igs", ".iges", ".stl", ".3mf"].iter().any(|e| path.to_ascii_lowercase().ends_with(e)) {
-        std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+        crate::plat::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
         let part = |name: String, body: Option<usize>| Part { features: vec![Item { f: Feature::Import { path: path.into(), op: Op::Join, body }, off: false }], ..Part::new(name) };
         let names = step_solids(path);
         if names.len() > 1 { return Ok((names.into_iter().enumerate().map(|(k, n)| part(n, Some(k))).collect(), vec![])); }
         let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
         return Ok((vec![part(name, None)], vec![]));
     }
-    let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let t = crate::plat::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
     if let Some(f) = v.get("cuba").and_then(|f| f.as_u64()).filter(|f| *f > FILE_FORMAT) {
         return Err(format!("{path} was saved by a newer version of Cuba (file format {f}; this version reads up to {FILE_FORMAT}). Update Cuba to open it."));

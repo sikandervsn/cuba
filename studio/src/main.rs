@@ -18,6 +18,7 @@ mod meshio;
 mod model;
 mod names;
 mod sketch;
+mod plat;
 mod stepcache;
 #[cfg(feature = "gui")]
 mod gui;

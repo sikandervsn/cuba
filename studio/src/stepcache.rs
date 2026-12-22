@@ -31,7 +31,7 @@ pub fn enabled() -> bool { std::env::var("CUBA_CACHE").map_or(true, |v| v != "of
 
 fn dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("CUBA_CACHE_DIR") { return Some(PathBuf::from(d)); }
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Cuba").join("steps"))
+    crate::plat::data_dir().map(|d| d.join("steps"))
 }
 
 /// 128-bit FNV-1a: stable across runs, builds and machines.
@@ -58,13 +58,13 @@ pub fn keys(items: &[Item]) -> Vec<u128> {
 fn file_stamp(path: &str, dir: Option<&std::path::Path>) -> String {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.into()).to_string_lossy().to_lowercase();
     let note = dir.map(|d| d.join(format!("{:032x}.step-file", fnv(1, full.as_bytes()))));
-    let known = note.as_ref().and_then(|n| std::fs::read_to_string(n).ok());
-    let Ok(m) = std::fs::metadata(path) else { return known.unwrap_or(full) };
-    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
+    let known = note.as_ref().and_then(|n| crate::plat::fs::read_to_string(n).ok());
+    let Ok(m) = crate::plat::fs::metadata(path) else { return known.unwrap_or(full) };
+    let t = m.modified().ok().and_then(|t| t.duration_since(crate::plat::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
     let now = format!("{full}|{}|{t}", m.len());
     if let (Some(n), true) = (note, known.as_ref() != Some(&now)) {
-        if let Some(d) = n.parent() { let _ = std::fs::create_dir_all(d); }
-        let _ = std::fs::write(n, &now);
+        if let Some(d) = n.parent() { let _ = crate::plat::fs::create_dir_all(d); }
+        let _ = crate::plat::fs::write(n, &now);
     }
     now
 }
@@ -94,7 +94,7 @@ fn path(key: u128) -> Option<PathBuf> { dir().map(|d| d.join(format!("{key:032x}
 /// The stored solid of the step with `key`, and its names, if there is one that reads back.
 pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>, Vec<(usize, crate::model::Feature)>)> {
     let p = path(key)?;
-    let raw = std::fs::read(&p).ok()?;
+    let raw = crate::plat::fs::read(&p).ok()?;
     let got = (|| {
         if raw.len() < 24 || &raw[..8] != MAGIC || raw[8..24] != key.to_le_bytes() { return None; }
         let data = miniz_oxide::inflate::decompress_to_vec(&raw[24..]).ok()?;
@@ -104,19 +104,19 @@ pub fn load(key: u128) -> Option<(Body, Option<Vec<String>>, Vec<(usize, crate::
         if let Some(v) = meta.volume { crate::mass::remember(&body, v); }
         Some((body, meta.names, meta.updates))
     })();
-    if got.is_none() { let _ = std::fs::remove_file(&p); }
-    else { let _ = std::fs::File::options().append(true).open(&p).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
+    if got.is_none() { let _ = crate::plat::fs::remove_file(&p); }
+    else { crate::plat::fs::touch(&p); }
     got
 }
 
-static PENDING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+static PENDING: Mutex<Vec<crate::plat::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 
 /// Keep the solid of the step with `key` (written in the background).
 pub fn store(key: u128, body: &Body, names: Option<&[String]>, updates: Vec<(usize, crate::model::Feature)>) {
     let Some(p) = path(key) else { return };
-    if p.exists() { return; }
+    if crate::plat::fs::exists(&p).unwrap_or(false) { return; }
     let (body, names) = (body.clone(), names.map(|n| n.to_vec()));
-    let h = std::thread::spawn(move || {
+    let h = crate::plat::thread::spawn(move || {
         let Ok(bytes) = solidcraft_kernel::encode_native_body(&body) else { return };
         // The volume already measured goes with it: the same solid always reports the same number.
         let nj = serde_json::to_vec(&Meta { names, volume: crate::mass::known(&body), updates }).unwrap_or_default();
@@ -127,9 +127,9 @@ pub fn store(key: u128, body: &Body, names: Option<&[String]>, updates: Vec<(usi
         out.extend_from_slice(&key.to_le_bytes());
         out.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&data, 1));
         let Some(d) = p.parent() else { return };
-        if std::fs::create_dir_all(d).is_err() { return; }
-        let tmp = p.with_extension(format!("tmp{}", std::process::id()));
-        if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, &p).is_err() { let _ = std::fs::remove_file(&tmp); }
+        if crate::plat::fs::create_dir_all(d).is_err() { return; }
+        let tmp = p.with_extension(format!("tmp{}", crate::plat::pid()));
+        if crate::plat::fs::write(&tmp, &out).is_ok() && crate::plat::fs::rename(&tmp, &p).is_err() { let _ = crate::plat::fs::remove_file(&tmp); }
         prune(d);
     });
     if let Ok(mut v) = PENDING.lock() { v.retain(|h| !h.is_finished()); v.push(h); }
@@ -143,15 +143,11 @@ pub fn flush() {
 
 /// Keep the folder under its cap, removing the steps used least recently.
 fn prune(d: &std::path::Path) {
-    let Ok(rd) = std::fs::read_dir(d) else { return };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd.filter_map(|e| e.ok()).filter_map(|e| {
-        let m = e.metadata().ok()?;
-        Some((m.modified().ok()?, m.len(), e.path()))
-    }).collect();
+    let mut files = crate::plat::fs::list(d);
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     if total <= MAX_BYTES { return; }
     files.sort();
-    for (_, len, p) in files { if total <= MAX_BYTES * 9 / 10 { break; } if std::fs::remove_file(&p).is_ok() { total -= len; } }
+    for (_, len, p) in files { if total <= MAX_BYTES * 9 / 10 { break; } if crate::plat::fs::remove_file(&p).is_ok() { total -= len; } }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -160,20 +156,20 @@ struct Meta { names: Option<Vec<String>>, volume: Option<f64>, #[serde(default)]
 /// A step that failed: its error, kept like a result (the same inputs fail the same way).
 pub fn load_fail(key: u128) -> Option<String> {
     let p = path(key)?.with_extension("step-fail");
-    let raw = std::fs::read(&p).ok()?;
-    if raw.len() < 24 || &raw[..8] != MAGIC || raw[8..24] != key.to_le_bytes() { let _ = std::fs::remove_file(&p); return None; }
+    let raw = crate::plat::fs::read(&p).ok()?;
+    if raw.len() < 24 || &raw[..8] != MAGIC || raw[8..24] != key.to_le_bytes() { let _ = crate::plat::fs::remove_file(&p); return None; }
     String::from_utf8(raw[24..].to_vec()).ok()
 }
 
 pub fn store_fail(key: u128, error: &str) {
     let Some(p) = path(key).map(|p| p.with_extension("step-fail")) else { return };
     let Some(d) = p.parent() else { return };
-    if std::fs::create_dir_all(d).is_err() { return; }
+    if crate::plat::fs::create_dir_all(d).is_err() { return; }
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&key.to_le_bytes());
     out.extend_from_slice(error.as_bytes());
-    let tmp = p.with_extension(format!("tmp{}", std::process::id()));
-    if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, &p).is_err() { let _ = std::fs::remove_file(&tmp); }
+    let tmp = p.with_extension(format!("tmp{}", crate::plat::pid()));
+    if crate::plat::fs::write(&tmp, &out).is_ok() && crate::plat::fs::rename(&tmp, &p).is_err() { let _ = crate::plat::fs::remove_file(&tmp); }
 }
 
 /// What the window shows of a solid (its mesh, edge lines, face points) and its volume: the same
@@ -192,7 +188,7 @@ const VIEW_MAGIC: &[u8; 8] = b"CUBAVEW1";
 
 pub fn load_view(key: u128) -> Option<View> {
     let p = path(key)?.with_extension("step-view");
-    let raw = std::fs::read(&p).ok()?;
+    let raw = crate::plat::fs::read(&p).ok()?;
     let v = (|| {
         if raw.len() < 24 || &raw[..8] != VIEW_MAGIC || raw[8..24] != key.to_le_bytes() { return None; }
         let d = miniz_oxide::inflate::decompress_to_vec(&raw[24..]).ok()?;
@@ -207,13 +203,13 @@ pub fn load_view(key: u128) -> Option<View> {
         v.volume = r.f64()?;
         (r.at == d.len() && v.tris.iter().flatten().all(|&i| (i as usize) < v.pos.len())).then_some(v)
     })();
-    if v.is_none() { let _ = std::fs::remove_file(&p); }
+    if v.is_none() { let _ = crate::plat::fs::remove_file(&p); }
     v
 }
 
 pub fn store_view(key: u128, v: &View) {
     let Some(p) = path(key).map(|p| p.with_extension("step-view")) else { return };
-    if p.exists() { return; }
+    if crate::plat::fs::exists(&p).unwrap_or(false) { return; }
     let mut d = Vec::with_capacity(v.pos.len() * 12 + v.tris.len() * 16 + 64);
     let u = |d: &mut Vec<u8>, x: u32| d.extend_from_slice(&x.to_le_bytes());
     u(&mut d, v.pos.len() as u32); for q in &v.pos { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
@@ -223,14 +219,14 @@ pub fn store_view(key: u128, v: &View) {
     u(&mut d, v.edge_mids.len() as u32); for q in &v.edge_mids { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
     u(&mut d, v.face_pts.len() as u32); for q in &v.face_pts { for x in q { d.extend_from_slice(&x.to_le_bytes()); } }
     d.extend_from_slice(&v.volume.to_le_bytes());
-    let h = std::thread::spawn(move || {
+    let h = crate::plat::thread::spawn(move || {
         let mut out = VIEW_MAGIC.to_vec();
         out.extend_from_slice(&key.to_le_bytes());
         out.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&d, 1));
         let Some(dir) = p.parent() else { return };
-        if std::fs::create_dir_all(dir).is_err() { return; }
-        let tmp = p.with_extension(format!("tmp{}", std::process::id()));
-        if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, &p).is_err() { let _ = std::fs::remove_file(&tmp); }
+        if crate::plat::fs::create_dir_all(dir).is_err() { return; }
+        let tmp = p.with_extension(format!("tmp{}", crate::plat::pid()));
+        if crate::plat::fs::write(&tmp, &out).is_ok() && crate::plat::fs::rename(&tmp, &p).is_err() { let _ = crate::plat::fs::remove_file(&tmp); }
     });
     if let Ok(mut q) = PENDING.lock() { q.retain(|h| !h.is_finished()); q.push(h); }
 }

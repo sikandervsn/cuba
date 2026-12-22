@@ -4,7 +4,7 @@ type Tri = [[f64; 3]; 3];
 
 /// Read every triangle of an STL or 3MF file, in mm.
 pub fn read_triangles(path: &str) -> Result<Vec<Tri>, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let data = crate::plat::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let low = path.to_ascii_lowercase();
     let tris = if low.ends_with(".3mf") { three_mf(&data)? } else { stl(&data)? };
     if tris.is_empty() { return Err(format!("no triangles in {path}")); }

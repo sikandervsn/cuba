@@ -123,7 +123,7 @@ fn system_fonts(ctx: &egui::Context) {
         ("emoji", false, &["C:/Windows/Fonts/seguiemj.ttf", "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf"]),
     ];
     for (name, main, paths) in fonts {
-        if let Some(b) = paths.iter().find_map(|p| std::fs::read(p).ok()) {
+        if let Some(b) = paths.iter().find_map(|p| crate::plat::fs::read(p).ok()) {
             let pr = if main { FontPriority::Highest } else { FontPriority::Lowest };
             ctx.add_font(FontInsert::new(name, FontData::from_owned(b), vec![InsertFontFamily { family: egui::FontFamily::Proportional, priority: pr }]));
         }
@@ -244,11 +244,11 @@ struct App {
     move_part: Option<usize>,
     offset_d: f64,
     meas: Vec<[f64; 3]>,
-    loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, std::time::Instant)>,
+    loading: Option<(std::sync::mpsc::Receiver<(Doc, Result<Option<String>, String>)>, String, crate::plat::Instant)>,
     /// A script being played (cuba play).
     play: Option<Playing>,
     /// The build running on another thread, and when it started.
-    build: Option<(std::sync::mpsc::Receiver<Doc>, std::time::Instant)>,
+    build: Option<(std::sync::mpsc::Receiver<Doc>, crate::plat::Instant)>,
     rib: Rib,
     path: Option<String>,
     face_op: u8,
@@ -258,7 +258,7 @@ struct App {
     hole_kind: HoleKind,
     hole_thread: String,
     /// Last autosave (time, hash of the design) and a crash-recovery file found at start.
-    autosave: (std::time::Instant, u64),
+    autosave: (crate::plat::Instant, u64),
     recover: Option<std::path::PathBuf>,
     show_mass: bool,
     /// Command palette (Ctrl+K): open, query text, highlighted row.
@@ -474,7 +474,7 @@ pub fn calc(src: &str) -> Option<f64> {
 
 fn recent_path() -> Option<std::path::PathBuf> { autosave_path().map(|p| p.with_file_name("recent.txt")) }
 fn load_recent() -> Vec<String> {
-    recent_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(String::from).take(8).collect()).unwrap_or_default()
+    recent_path().and_then(|p| crate::plat::fs::read_to_string(p).ok()).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(String::from).take(8).collect()).unwrap_or_default()
 }
 
 /// Everything the command palette (Ctrl+K) can run: name, shortcut, what it does.
@@ -500,7 +500,7 @@ const ACTIONS: &[(&str, &str, &str)] = &[
 ];
 
 fn autosave_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Cuba").join("autosave.cuba"))
+    crate::plat::data_dir().map(|d| d.join("autosave.cuba"))
 }
 
 fn num(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
@@ -805,7 +805,7 @@ fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>, can: &[usize]) -> boo
 }
 
 /// Where a played script is: the commands left, how many ran, since when.
-struct Playing { p: Play, total: usize, t0: Option<std::time::Instant>, finished: Option<f32>, rx: Option<std::sync::mpsc::Receiver<(usize, TriMesh, bool)>>, fin: Vec<bool>, goal: Option<([f32; 3], f32)> }
+struct Playing { p: Play, total: usize, t0: Option<crate::plat::Instant>, finished: Option<f32>, rx: Option<std::sync::mpsc::Receiver<(usize, TriMesh, bool)>>, fin: Vec<bool>, goal: Option<([f32; 3], f32)> }
 
 /// A number set on the canvas while a tool is open: typed (sums too), stepped with the arrow keys,
 /// or dragged on the arrow. The whole session is one undo step; Esc takes the step away again.
@@ -859,7 +859,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
+            asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (crate::plat::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
     }
 
@@ -886,7 +886,7 @@ impl App {
             let (tx, rx) = std::sync::mpsc::channel::<(usize, TriMesh, bool)>();
             let c = ctx.clone();
             pl.rx = Some(rx);
-            pl.t0 = Some(std::time::Instant::now());
+            pl.t0 = Some(crate::plat::Instant::now());
             self.doc.defer = true;
             for c in cmds { if let Err(e) = self.doc.run(c) { self.error = e; } }
             self.doc.defer = false;
@@ -964,8 +964,8 @@ impl App {
         let mut b = self.doc.fork_build();
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
-        std::thread::spawn(move || { b.refresh(); let _ = tx.send(b); c.request_repaint(); });
-        self.build = Some((rx, std::time::Instant::now()));
+        crate::plat::thread::spawn(move || { b.refresh(); let _ = tx.send(b); c.request_repaint(); });
+        self.build = Some((rx, crate::plat::Instant::now()));
     }
 
     fn design_hash(&mut self) -> u64 {
@@ -1793,12 +1793,12 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
         let path = p.clone();
-        std::thread::spawn(move || {
+        crate::plat::thread::spawn(move || {
             let mut d = Doc::new();
             let ext = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             if matches!(ext.as_str(), "stl" | "3mf" | "step" | "stp" | "igs" | "iges") {
                 // A mesh or CAD exchange file opens as a new design whose first feature imports it.
-                let abs = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(path.clone());
+                let abs = crate::plat::fs::canonicalize(&path).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(path.clone());
                 let stem = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 let solids = crate::model::step_solids(&abs);
                 let cmds = if solids.len() > 1 {
@@ -1815,7 +1815,7 @@ impl App {
                 c.request_repaint();
                 return;
             }
-            let script = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
+            let script = crate::plat::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('﻿')).ok()).filter(Value::is_array);
             let r = match script {
                 Some(Value::Array(list)) => {
                     // Opening a script only builds the model: never let a downloaded file write anywhere
@@ -1830,7 +1830,7 @@ impl App {
             c.request_repaint();
         });
         let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p);
-        self.loading = Some((rx, name, std::time::Instant::now()));
+        self.loading = Some((rx, name, crate::plat::Instant::now()));
     }
 
     fn load_poll(&mut self, ctx: &egui::Context) {
@@ -3094,11 +3094,11 @@ impl App {
 impl App {
     fn remember(&mut self, p: &str) {
         if p.ends_with("autosave.restore.cuba") { return; }
-        let abs = std::fs::canonicalize(p).map(|x| x.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(p.to_string());
+        let abs = crate::plat::fs::canonicalize(p).map(|x| x.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(p.to_string());
         self.recent.retain(|r| !r.eq_ignore_ascii_case(&abs));
         self.recent.insert(0, abs);
         self.recent.truncate(8);
-        if let Some(f) = recent_path() { if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(f, self.recent.join("\n")); }
+        if let Some(f) = recent_path() { if let Some(d) = f.parent() { let _ = crate::plat::fs::create_dir_all(d); } let _ = crate::plat::fs::write(f, self.recent.join("\n")); }
     }
 
     fn view(&mut self, yaw: f32, pitch: f32) { self.cam.yaw = yaw; self.cam.pitch = pitch; self.fit(); }
@@ -3187,7 +3187,7 @@ impl App {
         });
         if nav != self.blender_nav {
             self.blender_nav = nav;
-            if let Some(p) = blender_nav_path() { if nav { if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(p, b"1"); } else { let _ = std::fs::remove_file(p); } }
+            if let Some(p) = blender_nav_path() { if nav { if let Some(d) = p.parent() { let _ = crate::plat::fs::create_dir_all(d); } let _ = crate::plat::fs::write(p, b"1"); } else { let _ = crate::plat::fs::remove_file(p); } }
         }
         if !open { self.show_keys = false; }
     }
@@ -3227,25 +3227,25 @@ impl App {
     fn autosave_tick(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_secs(30));
         if self.autosave.0.elapsed().as_secs() < 60 || self.recover.is_some() || self.loading.is_some() { return; }
-        self.autosave.0 = std::time::Instant::now();
+        self.autosave.0 = crate::plat::Instant::now();
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() { return; }
         // Nothing unsaved is nothing to recover after a crash.
         if !self.dirty() {
-            if self.autosave.1 != 0 { if let Some(p) = autosave_path() { let _ = std::fs::remove_file(p); } self.autosave.1 = 0; }
+            if self.autosave.1 != 0 { if let Some(p) = autosave_path() { let _ = crate::plat::fs::remove_file(p); } self.autosave.1 = 0; }
             return;
         }
         let j = self.doc.design_json();
         let h = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); j.hash(&mut h); h.finish() };
         if h == self.autosave.1 { return; }
         if let Some(p) = autosave_path() {
-            if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-            if std::fs::write(&p, j).is_ok() { self.autosave.1 = h; }
+            if let Some(d) = p.parent() { let _ = crate::plat::fs::create_dir_all(d); }
+            if crate::plat::fs::write(&p, j).is_ok() { self.autosave.1 = h; }
         }
     }
 
     fn recovery_dialog(&mut self, ctx: &egui::Context) {
         let Some(p) = self.recover.clone() else { return };
-        let when = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| {
+        let when = crate::plat::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| {
             let m = e.as_secs() / 60;
             if m < 60 { format!("{m} min ago") } else if m < 48 * 60 { format!("{} h ago", m / 60) } else { format!("{} days ago", m / 1440) }
         }).unwrap_or_default();
@@ -3257,11 +3257,11 @@ impl App {
             ui.horizontal(|ui| {
                 if ui.button(RichText::new("Restore it").strong()).clicked() {
                     let tmp = p.with_extension("restore.cuba");
-                    let _ = std::fs::copy(&p, &tmp);
+                    let _ = crate::plat::fs::copy(&p, &tmp);
                     self.recover = None;
                     self.open(tmp.to_string_lossy().into_owned(), ctx);
                 }
-                if ui.button("Discard").clicked() { let _ = std::fs::remove_file(&p); self.recover = None; }
+                if ui.button("Discard").clicked() { let _ = crate::plat::fs::remove_file(&p); self.recover = None; }
             });
         });
     }
@@ -3289,7 +3289,7 @@ impl App {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(r) = &self.upd_ready { crate::update::apply(r); }
-        if let Some(p) = autosave_path() { let _ = std::fs::remove_file(&p); let _ = std::fs::remove_file(p.with_extension("restore.cuba")); }
+        if let Some(p) = autosave_path() { let _ = crate::plat::fs::remove_file(&p); let _ = crate::plat::fs::remove_file(p.with_extension("restore.cuba")); }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {

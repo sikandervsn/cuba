@@ -284,12 +284,12 @@ pub fn brep_volume(rec: &Brep) -> Option<f64> {
         Some(sum)
     };
     // Faces are independent: share them out over the cores.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+    let threads = crate::plat::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
     let total = if jobs.len() < 32 || threads < 2 {
         run(&jobs)?
     } else {
         let chunk = jobs.len().div_ceil(threads);
-        let parts: Vec<Option<f64>> = std::thread::scope(|s| {
+        let parts: Vec<Option<f64>> = crate::plat::thread::scope(|s| {
             let hs: Vec<_> = jobs.chunks(chunk).map(|c| s.spawn(move || run(c))).collect();
             hs.into_iter().map(|h| h.join().ok().flatten()).collect()
         });
@@ -302,7 +302,7 @@ pub fn brep_volume(rec: &Brep) -> Option<f64> {
 /// `∫∫_D S·(S_u × S_v) du dv` over one face's trimmed domain, natural normal.
 fn face_flux(rec: &Brep, f: usize, tol: f64) -> Option<f64> {
     BUDGET.with(|c| c.set(FACE_BUDGET));
-    let t = std::time::Instant::now();
+    let t = crate::plat::Instant::now();
     let face = rec.faces.get(f)?;
     let surf = Surf::of(face.parameters());
     let (out, how) = match &surf {
@@ -400,11 +400,11 @@ pub fn volume(b: &Body) -> Option<f64> {
     let mode = std::env::var("CUBA_MASS").unwrap_or_default();
     if mode == "engine" { return b.volume_at(0.01); }
     if mode != "check" { if let Some(v) = recalled(b) { return Some(v); } }
-    let t = std::time::Instant::now();
+    let t = crate::plat::Instant::now();
     let own = brep_volume(b.record());
     if mode == "check" {
         let own_ms = t.elapsed().as_secs_f64() * 1e3;
-        let t = std::time::Instant::now();
+        let t = crate::plat::Instant::now();
         let eng = b.volume_at(0.01);
         let eng_ms = t.elapsed().as_secs_f64() * 1e3;
         let rel = match (own, eng) { (Some(a), Some(e)) => format!("{:.3e}", ((a - e) / e).abs()), _ => "-".into() };
