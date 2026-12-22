@@ -144,6 +144,13 @@ fn system_fonts(ctx: &egui::Context) {
             ctx.add_font(FontInsert::new(name, FontData::from_owned(b), vec![InsertFontFamily { family: egui::FontFamily::Proportional, priority: pr }]));
         }
     }
+    // Linux systems differ in the symbol fonts they have: bring the few symbols Cuba uses (assets/linux).
+    #[cfg(target_os = "linux")]
+    for (name, b) in [("symbols-1", &include_bytes!("../assets/linux/symbols-1.ttf")[..]), ("symbols-2", include_bytes!("../assets/linux/symbols-2.ttf")),
+        ("symbols-3", include_bytes!("../assets/linux/symbols-3.ttf")), ("symbols-4", include_bytes!("../assets/linux/symbols-4.ttf")), ("symbols-5", include_bytes!("../assets/linux/symbols-5.ttf"))] {
+        let families = [egui::FontFamily::Proportional, egui::FontFamily::Monospace].map(|family| InsertFontFamily { family, priority: FontPriority::Lowest });
+        ctx.add_font(FontInsert::new(name, FontData::from_static(b), families.to_vec()));
+    }
 }
 
 /// Keep the part of a segment on the kept side of the section plane.
