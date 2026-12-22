@@ -283,6 +283,7 @@ struct App {
     /// The window may close now (changes saved or dropped on purpose).
     closing: bool,
     interf: Option<Value>,
+    persp_back: bool,
 }
 
 
@@ -839,7 +840,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
@@ -961,6 +962,8 @@ impl App {
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
         self.design_hash() != self.saved
     }
+    /// Back to perspective after a sketch, if the sketch had switched it off.
+    fn persp_again(&mut self) { if std::mem::take(&mut self.persp_back) { self.cam.ortho = false; } }
     fn mark_saved(&mut self) { self.saved = self.design_hash(); self.title_gen.0 = u64::MAX; }
     /// Window title: the design's name, with ● while it has unsaved changes. Worked out only after a change.
     fn title_tick(&mut self, ctx: &egui::Context) {
@@ -1195,6 +1198,7 @@ impl App {
         self.sk_cons.clear();
         self.sk_info = None;
         self.tool = Tool::Select;
+        self.persp_again();
     }
 
     fn start_edit(&mut self, i: usize) {
@@ -1596,6 +1600,8 @@ impl App {
 
     /// Turn the view to face the sketch plane, as other CAD tools do when a sketch starts.
     fn look_at_plane(&mut self) {
+        // Square-on and to scale: in perspective a straight line on the plane looks crooked against the part.
+        if !self.cam.ortho { self.cam.ortho = true; self.persp_back = true; }
         if self.sk_frame.is_some() {
             let pl = self.sk_pl();
             let n = [pl.x.y * pl.y.z - pl.x.z * pl.y.y, pl.x.z * pl.y.x - pl.x.x * pl.y.z, pl.x.x * pl.y.y - pl.x.y * pl.y.x];
@@ -2907,7 +2913,7 @@ impl App {
         b("Right", Vec2::new(-62.0, 36.0), 0.0, 0.0);
         if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 62.0), Vec2::new(112.0, 22.0)), egui::Button::new("Fit view").small()).clicked() { self.fit(); }
         let o = self.cam.ortho;
-        if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 88.0), Vec2::new(112.0, 22.0)), egui::Button::new(if o { "▣ Orthographic" } else { "◩ Perspective" }).small().selected(o)).on_hover_text("Switch between perspective and orthographic (true-scale) view (5)").clicked() { self.cam.ortho = !o; }
+        if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 88.0), Vec2::new(112.0, 22.0)), egui::Button::new(if o { "▣ Orthographic" } else { "◩ Perspective" }).small().selected(o)).on_hover_text("Switch between perspective and orthographic (true-scale) view (5)").clicked() { self.cam.ortho = !o; self.persp_back = false; }
 
         if self.beginner {
             let hint = match self.tool {
@@ -3010,7 +3016,7 @@ impl App {
                 } else { self.error = "Show / hide works on parts in the Assembly tab: select a part, press V".into(); }
             }
             "View iso" => self.view(-0.9, 0.55), "View front" => self.view(-FRAC_PI_2, 0.0), "View right" => self.view(0.0, 0.0), "View top" => self.view(-FRAC_PI_2, 1.5499),
-            "Fit view" => self.fit(), "Orthographic / perspective" => self.cam.ortho = !self.cam.ortho,
+            "Fit view" => self.fit(), "Orthographic / perspective" => { self.cam.ortho = !self.cam.ortho; self.persp_back = false; }
             "Export STEP" => { if let Some(p) = self.file_dialog(true, "step", "STEP") { self.exec(Command::ExportStep { path: p }); } }
             "Export STL" => { if let Some(p) = self.file_dialog(true, "stl", "STL") { self.exec(Command::ExportStl { path: p }); } }
             "Export 3MF" => { if let Some(p) = self.file_dialog(true, "3mf", "3MF") { self.exec(Command::Export3mf { path: p }); } }
