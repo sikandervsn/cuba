@@ -1147,9 +1147,11 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
                 let m = crate::meshio::body(&crate::meshio::read_triangles(path)?)?;
                 vec![if body.is_some() { crate::meshio::solidify(&m).ok_or(MESH_ONLY)? } else { m }]
             } else {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-            let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
-            imp.bodies.into_iter().map(|b| b.body).collect()
+                let all = file_solids(path)?;
+                match pick {
+                    Some(k) => vec![all.get(*k).ok_or(format!("{path} has {} solids, not {}", all.len(), k + 1))?.1.clone()],
+                    None => all.iter().map(|b| b.1.clone()).collect(),
+                }
             };
             if bodies.is_empty() { return Err(format!("no solids in {path}")); }
             let n = bodies.len();
@@ -2129,12 +2131,30 @@ fn zero3(v: &[f64; 3]) -> bool { *v == [0.0; 3] }
 pub fn step_solids(path: &str) -> Vec<String> {
     let low = path.to_ascii_lowercase();
     if !(low.ends_with(".step") || low.ends_with(".stp")) { return vec![]; }
-    let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
-    let Ok(imp) = solidcraft_kernel::step_import(&text) else { return vec![] };
-    imp.bodies.iter().enumerate().map(|(k, b)| {
-        let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or_else(|| b.name.clone());
-        if n.trim().is_empty() { format!("Body {}", k + 1) } else { n }
-    }).collect()
+    file_solids(path).map(|v| v.iter().map(|b| b.0.clone()).collect()).unwrap_or_default()
+}
+
+type Solids = Result<std::sync::Arc<Vec<(String, Body)>>, String>;
+/// The solids of a STEP or IGES file and their names. The last file read is kept, so the parts of
+/// an assembly, which are built side by side from one file, read it once and not once each.
+fn file_solids(path: &str) -> Solids {
+    static LAST: std::sync::Mutex<Option<(String, Solids)>> = std::sync::Mutex::new(None);
+    let m = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+    let stamp = format!("{}|{}|{:?}", std::path::absolute(path).unwrap_or_else(|_| path.into()).display(), m.len(), m.modified().ok());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, r)) = &*last { if *s == stamp { return r.clone(); } }
+    let low = path.to_ascii_lowercase();
+    let read = || -> Solids {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
+        Ok(std::sync::Arc::new(imp.bodies.into_iter().enumerate().map(|(k, b)| {
+            let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or(b.name);
+            (if n.trim().is_empty() { format!("Body {}", k + 1) } else { n }, b.body)
+        }).collect()))
+    };
+    let r = read();
+    *last = Some((stamp, r.clone()));
+    r
 }
 
 fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
