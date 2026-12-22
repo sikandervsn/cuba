@@ -359,6 +359,14 @@ fn to3(p: &crate::model::Plane3, q: [f64; 2]) -> V3 {
 
 fn snap(q: [f64; 2]) -> [f64; 2] { [q[0].round(), q[1].round()] }
 
+/// Text on a dark plate, readable over a light part.
+fn plate_text(p: &egui::Painter, at: Pos2, al: egui::Align2, t: String, font: egui::FontId, c: Color32) {
+    let g = p.layout_no_wrap(t, font, c);
+    let r = al.anchor_size(at, g.size());
+    p.rect_filled(r.expand2(Vec2::new(3.0, 1.0)), 3.0, Color32::from_black_alpha(170));
+    p.galley(r.min, g, c);
+}
+
 /// Low-resolution depth buffer for hidden edges and picking.
 struct ZBuf { w: usize, h: usize, s: f32, o: Pos2, z: Vec<f32>, id: Vec<u32> }
 
@@ -1420,7 +1428,7 @@ impl App {
         }
         let font = egui::FontId::proportional(13.0);
         let (sym, dim) = (Color32::from_rgb(200, 160, 255), Color32::from_rgb(120, 200, 255));
-        let mid = |l: [usize; 2]| { let s = self.side_samples(l); s[s.len() / 2] };
+        let mid = |l: [usize; 2]| { let s = self.side_samples(l); if s.len() == 2 { [(s[0][0] + s[1][0]) / 2.0, (s[0][1] + s[1][1]) / 2.0] } else { s[s.len() / 2] } };
         // Symbols (H, V, ∥ …) stack above the spot, dimensions below it on a dark plate, so the two
         // never sit on each other and a value stays readable over a light face.
         let tag = |q: [f64; 2], t: String, c: Color32, k: &mut std::collections::HashMap<(i64, i64, bool), f32>| {
@@ -1436,7 +1444,7 @@ impl App {
                     p.galley(at, g, Color32::WHITE);
                     boxes.borrow_mut().push((now.get(), r));
                 } else {
-                    p.text(x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
+                    plate_text(p, x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
                 }
                 *n += 15.0;
             }
