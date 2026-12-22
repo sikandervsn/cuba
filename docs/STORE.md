@@ -22,7 +22,7 @@ Then open the app › **Product management** › **Product identity** and copy t
 cd studio; cargo build --release; cd ..
 node scripts/msix.js --name "<Name>" --publisher "<CN=...>" --publisher-name "<PublisherDisplayName>"
 ```
-Output: `dist/msix/Cuba_1.2.3.0_x64.msix`. For each update raise the version in `studio/Cargo.toml`
+Output: `dist/msix/Cuba_1.2.4.0_x64.msix`. For each update raise the version in `studio/Cargo.toml`
 (the Store needs a higher number every time; the fourth number stays 0).
 
 ## 4. Submission (Partner Center › your app › Start submission)
@@ -36,7 +36,7 @@ System requirements: Minimum: 4 GB memory, graphics with OpenGL 3.3 (any integra
 **Age ratings:** answer the IARC questionnaire: category "Productivity / utility", no violence, no user-generated
 content shared with others, no purchases, no location, no personal data. Result is everyone / 3+.
 
-**Packages:** upload `Cuba_1.2.3.0_x64.msix`. Device family: Desktop.
+**Packages:** upload `Cuba_1.2.4.0_x64.msix`. Device family: Desktop.
 
 **Restricted capability `runFullTrust`**, justification to paste:
 > Cuba is a desktop CAD application (Win32, Rust). It needs full trust to open and save design and model files
