@@ -1046,7 +1046,7 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
         Feature::Draft { faces, angle_deg, pull, neutral, .. } => {
             if faces.is_empty() { return Err("pick faces to draft".into()); }
             let pl = plane_of(match pull { Axis::Z => PlaneSel::XY, Axis::Y => PlaneSel::XZ, Axis::X => PlaneSel::YZ }, *neutral);
-            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(ke)?)
+            Some(solidcraft_kernel::draft(need(&body)?, &faces.iter().map(|p| v3(*p)).collect::<Vec<_>>(), &pl, axis_v(*pull), angle_deg.to_radians()).map_err(|e| { let m = ke(e); if m.contains("cavity") { "draft: at this angle the face cuts through the wall somewhere (often at a rounded corner). Use a smaller angle, or draft before rounding or shelling".into() } else { m } })?)
         }
         Feature::DeleteFace { faces, .. } => {
             let b = need(&body)?;
