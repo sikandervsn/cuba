@@ -130,11 +130,16 @@ fn ficon(f: &Feature) -> &'static str {
 
 /// Use the OS UI font and its symbol/emoji fonts (no bytes added to the exe); egui's own font stays as fallback.
 fn system_fonts(ctx: &egui::Context) {
-    // Where Debian and Ubuntu, Fedora, and Arch keep it.
+    // Linux: the system's own font first (as narrow as Segoe UI), DejaVu if there is no other: it is
+    // 14% wider, so labels wrapped and panels grew. Paths of Ubuntu, Debian, Fedora and Arch.
+    const LINUX: [&str; 11] = ["/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", "/usr/share/fonts/truetype/ubuntu/Ubuntu[wdth,wght].ttf", "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/google-noto/NotoSans-Regular.ttf", "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"];
     const DEJAVU: [&str; 3] = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"];
     use egui::epaint::text::{FontData, FontInsert, FontPriority, InsertFontFamily};
+    let ui: Vec<&str> = ["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf"].into_iter().chain(LINUX).chain(DEJAVU).collect();
     let fonts: [(&str, bool, &[&str]); 3] = [
-        ("ui", true, &["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf", DEJAVU[0], DEJAVU[1], DEJAVU[2]]),
+        ("ui", true, &ui),
         ("sym", false, &["C:/Windows/Fonts/seguisym.ttf", "/System/Library/Fonts/Apple Symbols.ttf", DEJAVU[0], DEJAVU[1], DEJAVU[2]]),
         ("emoji", false, &["C:/Windows/Fonts/seguiemj.ttf", "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf"]),
     ];
