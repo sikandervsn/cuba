@@ -972,6 +972,15 @@ impl App {
             None => !self.sk_shapes.is_empty(),
         })
     }
+    /// Leave the open sketch without keeping it.
+    fn drop_sketch(&mut self) {
+        self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_constr.clear();
+        self.poly_pts.clear(); self.poly_bulge.clear(); self.sel.clear();
+        self.editing = None; self.sk_info = None; self.drag = None; self.click_a = None; self.drag_pt = None;
+        self.sk_plane = PlaneSel::XY; self.sk_off = 0.0; self.sk_frame = None;
+        self.tool = Tool::Select;
+        self.persp_again();
+    }
     /// Back to perspective after a sketch, if the sketch had switched it off.
     fn persp_again(&mut self) { if std::mem::take(&mut self.persp_back) { self.cam.ortho = false; } }
     fn mark_saved(&mut self) { self.saved = self.design_hash(); self.title_gen.0 = u64::MAX; }
@@ -991,8 +1000,11 @@ impl App {
     fn go(&mut self, p: Pending, ctx: &egui::Context) {
         match p {
             Pending::Close => { self.closing = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-            Pending::New => { self.exec(Command::New); self.selected = None; self.path = None; self.mark_saved(); }
-            Pending::Open(path) => self.open(path, ctx),
+            Pending::New => {
+                self.drop_sketch(); self.exec(Command::New); self.selected = None; self.path = None; self.mark_saved();
+                (self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.target) = (-0.9, 0.55, 220.0, [0.0; 3]);
+            }
+            Pending::Open(path) => { self.drop_sketch(); self.open(path, ctx) }
         }
     }
     fn save_changes_dialog(&mut self, ctx: &egui::Context) {
