@@ -283,6 +283,10 @@ struct App {
     /// The window may close now (changes saved or dropped on purpose).
     closing: bool,
     interf: Option<Value>,
+    /// Dimension labels on screen (constraint index, box), the constraint whose value box should take
+    /// the keyboard next, the sketch as it was when its editing began, and whether the view was in
+    /// perspective before the sketch turned it square-on.
+    dim_boxes: Vec<(usize, Rect)>,
     focus_con: Option<(usize, u8)>,
     edit_from: (Vec<Shape2>, Vec<Con>, Vec<usize>),
     persp_back: bool,
@@ -842,7 +846,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
@@ -1407,7 +1411,10 @@ impl App {
     }
 
     /// Vertex markers, constraint symbols and dimension values.
-    fn draw_glyphs(&self, p: &egui::Painter, v: &View) {
+    fn draw_glyphs(&self, p: &egui::Painter, v: &View) -> Vec<(usize, Rect)> {
+        // Where each dimension's label is drawn (double-click it to type a new value).
+        let boxes = std::cell::RefCell::new(Vec::new());
+        let now = std::cell::Cell::new(0usize);
         for s in &self.sk_shapes {
             for q in sk::ref_points(s) { if let Some(x) = self.spos(v, q) { p.rect_filled(Rect::from_center_size(x, Vec2::splat(5.0)), 0.0, Color32::from_gray(230)); } }
         }
@@ -1424,8 +1431,10 @@ impl App {
                 if is_dim {
                     let g = p.layout_no_wrap(t, font.clone(), Color32::from_rgb(150, 215, 255));
                     let at = x + Vec2::new(8.0, 6.0 + *n);
-                    p.rect_filled(Rect::from_min_size(at - Vec2::new(3.0, 1.0), g.size() + Vec2::new(6.0, 2.0)), 3.0, Color32::from_black_alpha(190));
+                    let r = Rect::from_min_size(at - Vec2::new(3.0, 1.0), g.size() + Vec2::new(6.0, 2.0));
+                    p.rect_filled(r, 3.0, Color32::from_black_alpha(190));
                     p.galley(at, g, Color32::WHITE);
+                    boxes.borrow_mut().push((now.get(), r));
                 } else {
                     p.text(x + Vec2::new(8.0, -8.0 - *n), egui::Align2::LEFT_BOTTOM, t, font.clone(), c);
                 }
@@ -1433,7 +1442,8 @@ impl App {
             }
         };
         let mut stack = std::collections::HashMap::new();
-        for c in &self.sk_cons {
+        for (ci, c) in self.sk_cons.iter().enumerate() {
+            now.set(ci);
             match *c {
                 Con::Horizontal { l } => tag(mid(l), "H".into(), sym, &mut stack),
                 Con::Vertical { l } => tag(mid(l), "V".into(), sym, &mut stack),
@@ -1457,6 +1467,7 @@ impl App {
                 _ => {}
             }
         }
+        boxes.into_inner()
     }
 
     fn sketch_panel(&mut self, ui: &mut egui::Ui) {
@@ -2871,8 +2882,11 @@ impl App {
             }
             // Constrain tool: click to select, drag points (the solver keeps every constraint).
             if self.tool == Tool::SkSelect {
-                let hit = hover.and_then(|h| self.sk_pick(&v, h));
-                if resp.clicked() {
+                let label = hover.and_then(|h| self.dim_boxes.iter().rev().find(|b| b.1.contains(h)).map(|b| b.0));
+                let hit = if label.is_some() { None } else { hover.and_then(|h| self.sk_pick(&v, h)) };
+                if label.is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::Text); }
+                if label.is_some() && resp.double_clicked() { self.focus_con = label.map(|i| (i, 4)); }
+                else if resp.clicked() && label.is_none() {
                     match hit {
                         Some(e) => { if let Some(k) = self.sel.iter().position(|x| *x == e) { self.sel.remove(k); } else { self.sel.push(e); } }
                         None => self.sel.clear(),
@@ -2949,7 +2963,7 @@ impl App {
         let sk_col = match self.sk_info { Some(s) if s.ok && s.dof == 0 => Color32::from_rgb(110, 220, 120), _ => Color32::from_rgb(255, 190, 60) };
         let skpl = self.sk_pl();
         let mut draw_shapes: Vec<(crate::model::Plane3, Shape2, Color32)> = self.sk_shapes.iter().enumerate().map(|(k, s)| (skpl, s.clone(), if self.sk_constr.contains(&k) { Color32::from_rgb(130, 140, 160) } else { sk_col })).collect();
-        if self.sketching() { self.draw_glyphs(&p, &v); }
+        self.dim_boxes = if self.sketching() { self.draw_glyphs(&p, &v) } else { Vec::new() };
         if let Some((a, b)) = self.drag.or(self.click_preview) {
             let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
             let s = match self.tool { Tool::Rect => Shape2::Rect { x0: a[0], y0: a[1], x1: b[0], y1: b[1] }, Tool::Circle => Shape2::Circle { cx: a[0], cy: a[1], r }, Tool::Polygon => Shape2::Polygon { cx: a[0], cy: a[1], r, n: self.poly_n }, _ => Shape2::Slot { x0: a[0], y0: a[1], x1: b[0], y1: b[1], r: 5.0 } };
