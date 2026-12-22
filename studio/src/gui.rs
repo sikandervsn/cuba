@@ -21,6 +21,16 @@ pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> 
     };
     eframe::run_native("Cuba", opts, Box::new(move |cc| {
         cc.egui_ctx.set_visuals(theme());
+        // A double-click on a number selects all of it. egui selects one word, the 80 of "80.0", so
+        // typing 62.5 made "62.5.0" and the size quietly became 62.
+        cc.egui_ctx.on_end_pass("select whole value", std::sync::Arc::new(|ui| {
+            let ctx = ui.ctx().clone();
+            if !ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) { return; }
+            let Some(id) = ctx.memory(|m| m.focused()) else { return };
+            let Some(mut st) = egui::text_edit::TextEditState::load(&ctx, id) else { return };
+            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(4096))));
+            st.store(&ctx, id);
+        }));
         system_fonts(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.item_spacing = Vec2::new(6.0, 5.0); s.spacing.button_padding = Vec2::new(8.0, 3.0); });
         let mut app = App::new();
