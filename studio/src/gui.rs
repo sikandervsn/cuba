@@ -512,6 +512,8 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("Export STEP", "", "For other CAD"), ("Export STL", "", "For 3D printing"), ("Export 3MF", "", "For slicers, keeps parts"), ("Export drawing", "", "A4 SVG with four views"),
 ];
 
+/// A phone may close the page at any moment, so a browser saves more often.
+const AUTOSAVE_SECS: u64 = if cfg!(target_arch = "wasm32") { 10 } else { 60 };
 fn autosave_path() -> Option<std::path::PathBuf> {
     crate::plat::data_dir().map(|d| d.join("autosave.cuba"))
 }
@@ -3308,8 +3310,8 @@ impl App {
 
     /// Every minute, write the design to the autosave file if it changed (removed on a clean exit).
     fn autosave_tick(&mut self, ctx: &egui::Context) {
-        ctx.request_repaint_after(std::time::Duration::from_secs(30));
-        if self.autosave.0.elapsed().as_secs() < 60 || self.recover.is_some() || self.loading.is_some() { return; }
+        ctx.request_repaint_after(std::time::Duration::from_secs(AUTOSAVE_SECS.min(30)));
+        if self.autosave.0.elapsed().as_secs() < AUTOSAVE_SECS || self.recover.is_some() || self.loading.is_some() { return; }
         self.autosave.0 = crate::plat::Instant::now();
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() { return; }
         // Nothing unsaved is nothing to recover after a crash.
