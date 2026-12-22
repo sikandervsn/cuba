@@ -2413,6 +2413,8 @@ impl App {
     /// Assembly view: part edges, picking faces for mates, selecting and dragging parts.
     fn asm_view(&mut self, p: &egui::Painter, v: &View, zb: &ZBuf, owner: &[(usize, u32, Vec<V3>)], resp: &egui::Response, hover: Option<Pos2>, _rect: Rect) {
         use crate::asm::{apply, unapply, Mate};
+        // A drag moves the part it was started on: by the time it counts as a drag the pointer has moved on.
+        let hover = if self.tool == Tool::Move && resp.drag_started_by(egui::PointerButton::Primary) { resp.ctx.input(|i| i.pointer.press_origin()).or(hover) } else { hover };
         // Part edges are drawn by the GPU view.
         let found = hover.and_then(|h| zb.at(h)).map(|k| zb.id[k]).filter(|&id| id != u32::MAX)
             .and_then(|id| owner.iter().rev().find(|o| id >= o.1).map(|o| (o, (id - o.1) as usize)));
