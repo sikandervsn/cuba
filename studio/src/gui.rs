@@ -483,7 +483,7 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("Undo", "Ctrl+Z", "Undo the last change"), ("Redo", "Ctrl+Y", "Redo"),
     ("Line", "L", "Sketch lines and arcs"), ("Rectangle", "R", "Sketch a rectangle"), ("Circle", "C", "Sketch a circle"), ("Polygon", "P", "Sketch a regular polygon"),
     ("Slot", "", "Sketch a slot"), ("Spline", "", "Sketch a smooth curve"), ("Trim", "T", "Trim sketch curves"), ("Constrain", "D", "Select sketch items to constrain"),
-    ("Sketch on face", "", "Click a flat face to sketch on it"), ("Finish sketch", "Esc", "Close the sketch"),
+    ("Sketch on face", "", "Click a flat face to sketch on it"), ("Finish sketch", "Esc Esc", "Esc stops the tool, a second Esc closes the sketch"),
     ("Extrude", "E", "Pull the last sketch into a solid"), ("Revolve", "", "Spin the last sketch into a solid"),
     ("Sweep", "", "Sweep the last sketch along a path"), ("Loft", "", "Blend between the last two sketches"), ("Coil", "", "Sweep the last sketch along a helix: springs"),
     ("Sheet metal", "", "Bend an open line into a sheet"), ("Shell", "", "Hollow the part: pick faces to leave open"), ("Draft", "", "Tilt side faces for moulding"),
@@ -838,7 +838,7 @@ const MORE_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("While setting a value (after E, Q, F, Apply)", &[("0–9 . , + - * x / ^ ( )", "Type the value; a sum like 20/2+3 works"), ("↑ / ↓", "One more / less (Shift: 0.1)"), ("Drag the orange arrow", "Pull the extrude (Shift: fine)"), ("Enter", "Keep it"), ("Esc", "Cancel: the step is removed"), ("Backspace", "Delete the last typed character")]),
     ("Mouse", &[("Left or right drag", "Orbit"), ("Middle drag", "Pan (Blender mouse: orbit)"), ("Shift + left drag", "Window select edges, faces or sketch points"), ("Alt + left drag", "Freeform (lasso) select"), ("Ctrl + left drag", "Paint select: everything the stroke touches"), ("Drag on empty space", "Sketch select: window select"), ("Shift + middle drag", "Orbit (Blender mouse: pan)"), ("Wheel", "Zoom at the pointer"), ("Double-click", "Fit everything in view")]),
     ("View (number row or numpad)", &[("1 / 3 / 7", "Front / right / top"), ("Ctrl + 1 / 3 / 7", "Back / left / bottom"), ("2 / 4 / 6 / 8", "Turn the view 15°"), ("0", "Corner (iso) view"), ("5", "Orthographic / perspective"), ("Home or F6", "Fit everything in view"), ("+ / -", "Zoom in / out")]),
-    ("Sketch", &[("A", "Line tool: switch lines / tangent arcs"), ("X", "Selected shapes: construction on / off"), ("Enter", "Line or spline: finish, leave it open"), ("Backspace", "Remove the last point"), ("Delete", "Delete the selected shapes"), ("Esc", "Drop the shape, then the selection, then finish the sketch")]),
+    ("Sketch", &[("A", "Line tool: switch lines / tangent arcs"), ("X", "Selected shapes: construction on / off"), ("Enter", "Line or spline: finish, leave it open"), ("Backspace", "Remove the last point"), ("Delete", "Delete the selected shapes"), ("Esc", "Drop the shape, then the selection, then the tool, then finish the sketch")]),
     ("Anywhere", &[("S, F3, Shift+A or Ctrl+K", "Search all commands"), ("Delete", "Delete the selected step"), ("Ctrl+N / Ctrl+O", "New / open"), ("Ctrl+S / Ctrl+Shift+S", "Save / save as"), ("F1 or ?", "This sheet")]),
 ];
 
@@ -3306,6 +3306,8 @@ impl eframe::App for App {
         if !typing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             if !self.poly_pts.is_empty() { self.poly_pts.clear(); }
             else if !self.sel.is_empty() { self.sel.clear(); }
+            // Esc drops the drawing tool first and keeps the sketch open for dimensions; a second Esc finishes it.
+            else if self.sketching() && self.tool != Tool::SkSelect { self.sk_tool(Tool::SkSelect); self.sk_solve(); }
             else { if self.sketching() { self.finish_sketch(); } self.tool = Tool::Select; self.picked.clear(); }
         }
         if !typing && ui.input(|i| i.key_pressed(egui::Key::Backspace)) { self.poly_pts.pop(); self.poly_bulge.truncate(self.poly_pts.len().saturating_sub(1)); }
