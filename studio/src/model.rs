@@ -1891,6 +1891,8 @@ impl Doc {
                             },
                         };
                         body = b;
+                        // Allowed (a later step may add to it), but an empty view with no word looks like a fault.
+                        if before.is_some() && body.as_ref().is_none_or(|b| b.face_count() == 0) { warn = Some("nothing is left of the part after this step".into()); }
                     }
                     Err(e) => {
                         if disk && !self.no_batch && t0.elapsed().as_secs_f64() * 1e3 >= crate::stepcache::KEEP_MS { crate::stepcache::store_fail(keys0[i], &e); }
