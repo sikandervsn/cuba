@@ -98,3 +98,14 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
         Ok(crate::gui::start(cc, None, None))
     })).await
 }
+
+static STATE: Spin<(bool, String, String)> = Spin::new((false, String::new(), String::new()));
+pub fn note(busy: bool, status: &str, error: &str) {
+    let mut s = STATE.lock();
+    s.0 = busy;
+    if s.1 != status { s.1 = status.into(); }
+    if s.2 != error { s.2 = error.into(); }
+}
+/// What Cuba is doing, for tests and for the page: [busy, status, error].
+#[wasm_bindgen]
+pub fn state() -> String { let s = STATE.lock(); serde_json::json!([s.0, s.1, s.2]).to_string() }
