@@ -19,7 +19,11 @@ pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> 
         multisampling: 4,
         ..Default::default()
     };
-    eframe::run_native("Cuba", opts, Box::new(move |cc| {
+    eframe::run_native("Cuba", opts, Box::new(move |cc| Ok(start(cc, open, play)))).map_err(|e| e.to_string())
+}
+
+/// Set the look up and make the app, the same on a PC and in a browser.
+pub fn start(cc: &eframe::CreationContext<'_>, open: Option<String>, play: Option<Play>) -> Box<dyn eframe::App> {
         cc.egui_ctx.set_visuals(theme());
         // A double-click on a number selects all of it. egui selects one word, the 80 of "80.0", so
         // typing 62.5 made "62.5.0" and the size quietly became 62.
@@ -41,8 +45,7 @@ pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> 
             let total = p.cmds.len();
             app.play = Some(Playing { p, total, t0: None, finished: None, rx: None, fin: Vec::new(), goal: None });
         }
-        Ok(Box::new(app))
-    })).map_err(|e| e.to_string())
+        Box::new(app)
 }
 
 #[derive(PartialEq, Clone, Copy)]
