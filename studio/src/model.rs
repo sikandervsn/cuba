@@ -1568,11 +1568,14 @@ impl Doc {
             let (m, t) = (self.parts[*i].matrix(), self.part_mesh(*i));
             (t.pos.iter().map(|q| asm::apply(&m, q.map(|x| x as f64))).collect(), t.tris.clone())
         }).collect();
-        let mut hits = Vec::new();
-        for x in 0..placed.len() {
-            for y in x + 1..placed.len() {
+        // Every pair whose boxes touch, worked out on all processor cores.
+        let pairs: Vec<(usize, usize, [f64; 3], [f64; 3])> = (0..placed.len()).flat_map(|x| (x + 1..placed.len()).map(move |y| (x, y)))
+            .filter_map(|(x, y)| common_box(&meshes[x], &meshes[y]).map(|(lo, hi)| (x, y, lo, hi))).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut got = Vec::new();
+            while let Some(&(x, y, lo, hi)) = pairs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                 let (ma, mb) = (&meshes[x], &meshes[y]);
-                let Some((lo, hi)) = common_box(ma, mb) else { continue };
                 let exact = match solidcraft_kernel::boolean(&placed[x].1, &placed[y].1, BoolOp::Intersect) {
                     Ok(Some(b)) => crate::mass::volume(&b),
                     Ok(None) => Some(0.0),
@@ -1581,10 +1584,21 @@ impl Doc {
                 // A failed or empty intersection is checked against the meshes: an overlap must never
                 // be passed over in silence.
                 let rough = if exact.is_none_or(|v| v <= 1e-3) { mesh_overlap(ma, mb, lo, hi) } else { 0.0 };
+                got.push((x, y, exact, rough));
+            }
+            got
+        };
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(pairs.len());
+        let mut found: Vec<(usize, usize, Option<f64>, f64)> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+            hs.into_iter().map(|h| h.join().map_err(|_| "the interference check stopped unexpectedly".to_string())).collect::<Result<Vec<_>, _>>()
+        })?.into_iter().flatten().collect();
+        found.sort_by_key(|f| (f.0, f.1));
+        let mut hits = Vec::new();
+        for (x, y, exact, rough) in found {
                 let small = self.part_volume(placed[x].0).min(self.part_volume(placed[y].0));
                 let (vol, approx) = if rough > (small * 0.002).max(0.5) { (rough, true) } else { (exact.unwrap_or(0.0), false) };
                 if vol > 1e-3 { hits.push(json!({"a": placed[x].0, "b": placed[y].0, "names": [&self.parts[placed[x].0].name, &self.parts[placed[y].0].name], "overlap_mm3": if approx { vol.round() } else { (vol * 1000.0).round() / 1000.0 }, "approx": approx})); }
-            }
         }
         self.status = if hits.is_empty() { "No interference: parts do not overlap".into() } else { format!("{} overlapping pair(s)", hits.len()) };
         let mut v = self.info();
