@@ -1154,9 +1154,22 @@ impl App {
         let at = |q: [f64; 2]| { let p = to3(&pl, q); [p[0] as f64, p[1] as f64, p[2] as f64].map(|x| (x * 1e4).round() / 1e4) };
         shapes.iter().find_map(|s| match s {
             Shape2::Poly { pts, bulge, closed: false } if bulge.iter().all(|b| b.abs() < 1e-9) => Some((pts.iter().map(|q| at(*q)).collect(), false)),
-            Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. } => Some((s.points().into_iter().map(at).collect(), true)),
+            // A spline: its own points and three between each pair, enough for the same curve and quick to build.
+            Shape2::Spline { closed: false, .. } => Some((s.points().into_iter().step_by(4).map(at).collect(), true)),
+            Shape2::Poly { closed: false, .. } => Some((s.points().into_iter().map(at).collect(), true)),
             _ => None,
         })
+    }
+
+    /// Profile and path for a new sweep, from the last two sketches when one is an open line and the
+    /// other a closed shape (whichever was drawn first).
+    fn sweep_pair(&self) -> Option<(usize, (Vec<[f64; 3]>, bool))> {
+        let open = |k: usize| matches!(&self.doc.items[k].f, Feature::Sketch { shapes, construction, .. } if shapes.iter().enumerate().filter(|(i, _)| !construction.contains(i)).all(|(_, s)| matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })));
+        let used: Vec<usize> = self.doc.items.iter().flat_map(|it| crate::model::refs(&it.f)).collect();
+        let free: Vec<usize> = (0..self.doc.items.len()).rev().filter(|k| matches!(self.doc.items[*k].f, Feature::Sketch { .. }) && !used.contains(k)).take(2).collect();
+        let [b, a] = free[..] else { return None };
+        let (prof, path) = match (open(a), open(b)) { (true, false) => (b, a), (false, true) => (a, b), _ => return None };
+        Some((prof, self.path_from_sketch(path)?))
     }
 
     fn mid(&self) -> [f64; 3] { let [lo, hi] = self.doc.bbox; [0, 1, 2].map(|k| (((lo[k] + hi[k]) / 2.0) * 10.0).round() / 10.0) }
@@ -2024,7 +2037,10 @@ impl App {
             if tbtn(ui, false, has, "⟳", "Revolve", "Spin the last sketch about the sketch axis it sits on (X or Y)") { self.revolve(); }
             if tbtn(ui, false, has, "〰", "Sweep", "Sweep the last sketch along a path with bends (edit the points in Properties)") || has && self.pressed("Sweep") {
                 self.finish_sketch();
-                if let Some(k) = self.last_sketch() {
+                let drawn = self.sweep_pair();
+                if let Some((k, (path, smooth))) = drawn {
+                    self.add(Feature::Sweep { sketch: k, path, bend: 10.0, twist_deg: 0.0, scale: 1.0, op: Op::Join, smooth });
+                } else if let Some(k) = self.last_sketch() {
                     if let Some(Feature::Sketch { plane, offset, frame, .. }) = self.doc.items.get(k).map(|it| it.f.clone()) {
                         let p = crate::model::sketch_plane(plane, offset, frame.as_ref());
                         let (o, x, y) = ([p.origin.x, p.origin.y, p.origin.z], [p.x.x, p.x.y, p.x.z], [p.y.x, p.y.y, p.y.z]);

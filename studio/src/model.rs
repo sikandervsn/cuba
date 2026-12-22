@@ -1907,7 +1907,7 @@ fn hashes(items: &[Item]) -> Vec<u64> {
 }
 
 /// Earlier steps a feature builds on (sketch indices).
-fn refs(f: &Feature) -> Vec<usize> {
+pub fn refs(f: &Feature) -> Vec<usize> {
     match f {
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Sweep { sketch, .. } | Feature::Coil { sketch, .. } | Feature::SheetMetal { sketch, .. } => vec![*sketch],
         Feature::Loft { sketches, .. } | Feature::SurfaceLoft { sketches, .. } => sketches.clone(),
