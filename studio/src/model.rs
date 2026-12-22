@@ -694,8 +694,12 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
     for j in order {
         if j >= i { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", j + 1)); }
         if items[j].off { continue; }
-        let (tool, op) = tool_body(items, j)?;
-        let cs = copies(&tool)?;
+        // Already part of a listed pattern of it: copying it again would only double the work.
+        if features.iter().any(|&k| k != j && k < i && repeats(items, k, j)) { continue; }
+        for (tools, op) in tool_bodies(items, j)? {
+        let mut cs = Vec::new();
+        for t in &tools { cs.extend(copies(t)?); }
+        if cs.is_empty() { continue; }
         body = match (body, op) {
             // Joined copies: the part and every copy in one union (each piece in about log2(n)
             // unions), not the copies first and then the part with all of them.
@@ -706,13 +710,99 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
             }
             (body, op) => combine(body, join_all(cs)?, op)?,
         };
+        }
     }
     Ok(body)
 }
 
+/// The steps a pattern or mirror repeats (none for any other step, or when it repeats the whole part).
+fn pattern_of(f: &Feature) -> Option<&[usize]> {
+    match f {
+        Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } | Feature::PathPattern { features, .. } if !features.is_empty() => Some(features),
+        _ => None,
+    }
+}
+/// Whether pattern step `k` repeats step `j`, itself or through another pattern.
+fn repeats(items: &[Item], k: usize, j: usize) -> bool {
+    items.get(k).filter(|it| !it.off).and_then(|it| pattern_of(&it.f)).is_some_and(|v| v.iter().any(|&q| q < k && (q == j || repeats(items, q, j))))
+}
+
+/// Everything step `j` adds or removes. A pattern or mirror stands for its steps and all their copies,
+/// so a ring of holes can be mirrored to the other flange, or a row of slots turned round a hub.
+fn tool_bodies(items: &[Item], j: usize) -> Result<Vec<(Vec<Body>, Op)>, String> {
+    let Some(src) = pattern_of(&items[j].f) else { return tool_body(items, j).map(|(b, op)| vec![(vec![b], op)]) };
+    let copies = copier(&items[j].f)?;
+    let mut src = src.to_vec();
+    src.sort_unstable();
+    src.dedup();
+    let mut out = Vec::new();
+    for k in src {
+        if k >= j { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", k + 1)); }
+        if items[k].off { continue; }
+        for (mut v, op) in tool_bodies(items, k)? {
+            let mut more = Vec::new();
+            for b in &v { more.extend(copies(b)?); }
+            v.extend(more);
+            if v.len() > 2000 { return Err(format!("step {} already makes {} copies: too many to repeat again", j + 1, v.len())); }
+            out.push((v, op));
+        }
+    }
+    Ok(out)
+}
+
+/// How a pattern or mirror step places its copies of a solid (the original is not one of them).
+fn copier(f: &Feature) -> Result<Box<dyn Fn(&Body) -> Result<Vec<Body>, String> + '_>, String> {
+    Ok(match f {
+        Feature::Pattern { count, step, count2, step2, .. } => {
+            if !(1..=100).contains(count) { return Err(format!("pattern count {count} must be 1..100")); }
+            if !(1..=100).contains(count2) { return Err(format!("pattern count2 {count2} must be 1..100")); }
+            let (n1, n2) = (*count, *count2);
+            let copies = move |b: &Body| (1..n1 * n2).map(|q| {
+                let (k, j) = ((q % n1) as f64, (q / n1) as f64);
+                let t = Vec3::new(step[0] * k + step2[0] * j, step[1] * k + step2[1] * j, step[2] * k + step2[2] * j);
+                solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)
+            }).collect::<Result<Vec<_>, _>>();
+            Box::new(copies)
+        }
+        Feature::CircularPattern { count, axis, angle_deg, center, .. } => {
+            if !(1..=360).contains(count) { return Err(format!("pattern count {count} must be 1..360")); }
+            let n = *count;
+            let step = if (angle_deg - 360.0).abs() < 1e-9 { TAU / n as f64 } else { angle_deg.to_radians() / (n.max(2) - 1) as f64 };
+            let copies = move |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, v3(*center), axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
+            Box::new(copies)
+        }
+        Feature::PathPattern { path, count, align, .. } => {
+            if path.len() < 2 { return Err("a path needs at least 2 points".into()); }
+            if !(2..=200).contains(count) { return Err(format!("path pattern count {count} must be 2..200")); }
+            let total: f64 = path.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2) + (w[1][2] - w[0][2]).powi(2)).sqrt()).sum();
+            if total < 1e-9 { return Err("the path has no length".into()); }
+            let (p0, t0) = along_path(path, 0.0);
+            let n = *count;
+            let copies = move |b: &Body| (1..n).map(|k| {
+                let (pk, tk) = along_path(path, total * k as f64 / (n - 1) as f64);
+                let r = if *align { turn_between(t0, tk) } else { [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] };
+                // x' = R (x - p0) + pk
+                let rp = [r[0][0] * p0.x + r[0][1] * p0.y + r[0][2] * p0.z, r[1][0] * p0.x + r[1][1] * p0.y + r[1][2] * p0.z, r[2][0] * p0.x + r[2][1] * p0.y + r[2][2] * p0.z];
+                let m = [[r[0][0], r[0][1], r[0][2], pk.x - rp[0]], [r[1][0], r[1][1], r[1][2], pk.y - rp[1]], [r[2][0], r[2][1], r[2][2], pk.z - rp[2]]];
+                solidcraft_kernel::transform_matrix(b, asm::kernel(&m)).map_err(ke)
+            }).collect::<Result<Vec<_>, _>>();
+            Box::new(copies)
+        }
+        Feature::Mirror { plane, offset, .. } => {
+            let d = match plane { PlaneSel::XY => [1.0, 1.0, -1.0], PlaneSel::XZ => [1.0, -1.0, 1.0], PlaneSel::YZ => [-1.0, 1.0, 1.0] };
+            // x' = d·x + t, with t = 2·offset on the mirrored axis (column-major for the kernel).
+            let t = d.map(|k| if k < 0.0 { 2.0 * offset } else { 0.0 });
+            let m = [[d[0], 0.0, 0.0, 0.0], [0.0, d[1], 0.0, 0.0], [0.0, 0.0, d[2], 0.0], [t[0], t[1], t[2], 1.0]];
+            let copies = move |b: &Body| Ok(vec![solidcraft_kernel::transform_matrix(b, m).map_err(ke)?]);
+            Box::new(copies)
+        }
+        _ => return Err(format!("{} does not make copies", f.name())),
+    })
+}
+
 /// The steps a pattern or mirror can repeat (holes and shapes).
 pub fn repeatable(items: &[Item]) -> Vec<usize> {
-    items.iter().enumerate().filter(|(_, it)| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).map(|(i, _)| i).collect()
+    items.iter().enumerate().filter(|(_, it)| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }) || pattern_of(&it.f).is_some())).map(|(i, _)| i).collect()
 }
 /// The last step a new pattern repeats by default (the last hole or shape step), or none: the whole part.
 pub fn last_repeatable(items: &[Item]) -> Vec<usize> { repeatable(items).pop().filter(|&j| j > 0).into_iter().collect() }
@@ -1037,23 +1127,9 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let o: Vec<Vec3> = open.iter().map(|p| v3(*p)).collect();
             Some(solidcraft_kernel::shell(need(&body)?, &o, *thickness).map_err(ke)?)
         }
-        Feature::Pattern { count, step, features, count2, step2 } => {
-            if !(1..=100).contains(count) { return Err(format!("pattern count {count} must be 1..100")); }
-            if !(1..=100).contains(count2) { return Err(format!("pattern count2 {count2} must be 1..100")); }
-            let (n1, n2) = (*count, *count2);
-            let copies = |b: &Body| (1..n1 * n2).map(|q| {
-                let (k, j) = ((q % n1) as f64, (q / n1) as f64);
-                let t = Vec3::new(step[0] * k + step2[0] * j, step[1] * k + step2[1] * j, step[2] * k + step2[2] * j);
-                solidcraft_kernel::transform(b, t, Vec3::ZERO, Vec3::Z, 0.0).map_err(ke)
-            }).collect::<Result<Vec<_>, _>>();
-            repeat(items, i, features, body, &copies)?
-        }
-        Feature::CircularPattern { count, axis, angle_deg, features, center } => {
-            if !(1..=360).contains(count) { return Err(format!("pattern count {count} must be 1..360")); }
-            let n = *count;
-            let step = if (angle_deg - 360.0).abs() < 1e-9 { TAU / n as f64 } else { angle_deg.to_radians() / (n.max(2) - 1) as f64 };
-            let copies = |b: &Body| (1..n).map(|k| solidcraft_kernel::transform(b, Vec3::ZERO, v3(*center), axis_v(*axis), step * k as f64).map_err(ke)).collect::<Result<Vec<_>, _>>();
-            repeat(items, i, features, body, &copies)?
+        Feature::Pattern { features, .. } | Feature::CircularPattern { features, .. } | Feature::Mirror { features, .. } | Feature::PathPattern { features, .. } => {
+            let copies = copier(&items[i].f)?;
+            repeat(items, i, features, body, &*copies)?
         }
         Feature::Thread { .. } => {
             let before = crate::mass::volume(need(&body)?);
@@ -1069,23 +1145,6 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             let fi = b.face_at(v3(*face), 0.5).ok_or("no face at the dome point")?;
             let shape = if *spherical { solidcraft_kernel::DomeShape::Spherical } else { solidcraft_kernel::DomeShape::Elliptical };
             Some(solidcraft_kernel::dome(b, fi, height.abs(), shape, *height < 0.0).map_err(ke)?)
-        }
-        Feature::PathPattern { path, count, align, features } => {
-            if path.len() < 2 { return Err("a path needs at least 2 points".into()); }
-            if !(2..=200).contains(count) { return Err(format!("path pattern count {count} must be 2..200")); }
-            let total: f64 = path.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2) + (w[1][2] - w[0][2]).powi(2)).sqrt()).sum();
-            if total < 1e-9 { return Err("the path has no length".into()); }
-            let (p0, t0) = along_path(path, 0.0);
-            let n = *count;
-            let copies = |b: &Body| (1..n).map(|k| {
-                let (pk, tk) = along_path(path, total * k as f64 / (n - 1) as f64);
-                let r = if *align { turn_between(t0, tk) } else { [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] };
-                // x' = R (x - p0) + pk
-                let rp = [r[0][0] * p0.x + r[0][1] * p0.y + r[0][2] * p0.z, r[1][0] * p0.x + r[1][1] * p0.y + r[1][2] * p0.z, r[2][0] * p0.x + r[2][1] * p0.y + r[2][2] * p0.z];
-                let m = [[r[0][0], r[0][1], r[0][2], pk.x - rp[0]], [r[1][0], r[1][1], r[1][2], pk.y - rp[1]], [r[2][0], r[2][1], r[2][2], pk.z - rp[2]]];
-                solidcraft_kernel::transform_matrix(b, asm::kernel(&m)).map_err(ke)
-            }).collect::<Result<Vec<_>, _>>();
-            repeat(items, i, features, body, &copies)?
         }
         Feature::Scale { factor, center } => {
             if factor.iter().any(|f| !(*f > 1e-6 && *f < 1e6)) { return Err("scale factors must be more than 0".into()); }
@@ -1163,14 +1222,6 @@ fn apply_feature(items: &[Item], i: usize, body: Option<Body>) -> Result<Option<
             if width.abs() < 1e-6 { return Err("width is zero".into()); }
             let (s, e) = if *width > 0.0 { (0.0, *width) } else { (*width, 0.0) };
             combine(body, join_all(solidcraft_kernel::extrude(&pl, &regions(&[prof])?, s, e).map_err(ke)?)?, *op)?
-        }
-        Feature::Mirror { plane, features, offset } => {
-            let d = match plane { PlaneSel::XY => [1.0, 1.0, -1.0], PlaneSel::XZ => [1.0, -1.0, 1.0], PlaneSel::YZ => [-1.0, 1.0, 1.0] };
-            // x' = d·x + t, with t = 2·offset on the mirrored axis (column-major for the kernel).
-            let t = d.map(|k| if k < 0.0 { 2.0 * offset } else { 0.0 });
-            let m = [[d[0], 0.0, 0.0, 0.0], [0.0, d[1], 0.0, 0.0], [0.0, 0.0, d[2], 0.0], [t[0], t[1], t[2], 1.0]];
-            let copies = |b: &Body| Ok(vec![solidcraft_kernel::transform_matrix(b, m).map_err(ke)?]);
-            repeat(items, i, features, body, &copies)?
         }
     })
 }
@@ -2511,5 +2562,41 @@ mod part_edits {
         run(&mut d, json!({"cmd": "redo"}));
         d.refresh();
         assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
+    }
+}
+
+#[cfg(test)]
+mod patterns_of_patterns {
+    use super::*;
+    fn doc(steps: serde_json::Value) -> Doc {
+        let mut d = Doc::new();
+        for f in steps.as_array().unwrap() { d.run(serde_json::from_value(json!({"cmd": "add", "feature": f})).unwrap()).unwrap(); }
+        d.rebuild();
+        d
+    }
+    /// A ring of four holes on one end of a plate, mirrored to the other end, then the plate and all eight again.
+    #[test]
+    fn a_ring_of_holes_can_be_mirrored_and_repeated() {
+        let hole = std::f64::consts::PI * 9.0 * 10.0;
+        let plate = |last: serde_json::Value| json!([
+            {"type": "Box", "corner": [0, 0, 0], "size": [100, 40, 10], "op": "Join"},
+            {"type": "Cylinder", "base": [20, 10, -1], "axis": "Z", "radius": 3, "height": 12, "op": "Cut"},
+            {"type": "CircularPattern", "count": 4, "axis": "Z", "angle_deg": 360, "center": [20, 20, 0], "features": [1]},
+            last]);
+        // The ring alone, or with its own first hole listed too: the same eight holes.
+        for list in [json!([2]), json!([1, 2])] {
+            let d = doc(plate(json!({"type": "Mirror", "plane": "YZ", "offset": 50, "features": list})));
+            assert!(d.fail.is_none(), "{:?}", d.fail);
+            assert!((d.part_volume(0) - (40000.0 - 8.0 * hole)).abs() < 1e-3, "{}", d.part_volume(0));
+        }
+        let mut v = plate(json!({"type": "Mirror", "plane": "YZ", "offset": 50, "features": [2]}));
+        v.as_array_mut().unwrap().push(json!({"type": "Pattern", "count": 3, "step": [0, 60, 0], "features": [0, 3]}));
+        let d = doc(v);
+        assert!(d.fail.is_none(), "{:?}", d.fail);
+        assert!((d.part_volume(0) - 3.0 * (40000.0 - 8.0 * hole)).abs() < 1e-3, "{}", d.part_volume(0));
+        assert_eq!(repeatable(&d.items), vec![0, 1, 2, 3, 4]);
+        // A pattern of the whole part has no steps of its own to copy.
+        let d = doc(json!([{"type": "Box", "corner": [0, 0, 0], "size": [5, 5, 5], "op": "Join"}, {"type": "Pattern", "count": 2, "step": [9, 0, 0]}, {"type": "Mirror", "plane": "XY", "features": [1]}]));
+        assert!(d.fail.is_some());
     }
 }
