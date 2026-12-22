@@ -1352,17 +1352,17 @@ impl Doc {
     /// Move a part while dragging: no rebuild, the mates pull it back where they must.
     pub fn drag_part(&mut self, i: usize, at: [f64; 3]) {
         if let Some(p) = self.parts.get_mut(i) { p.at = at; }
-        if let Ok(r) = self.solve_mates() { self.asm = r; }
+        if let Ok(r) = self.solve_mates(Some(i)) { self.asm = r; }
     }
-    fn solve_mates(&mut self) -> Result<asm::Report, String> {
+    fn solve_mates(&mut self, hold: Option<usize>) -> Result<asm::Report, String> {
         let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
-        asm::solve(&mut self.parts, &self.mates, &meshes)
+        asm::solve(&mut self.parts, &self.mates, &meshes, hold)
     }
     /// Apply a mate change; on conflict put everything back and report.
-    fn try_mates(&mut self, f: impl FnOnce(&mut Vec<Mate>)) -> Result<(), String> {
+    fn try_mates(&mut self, hold: Option<usize>, f: impl FnOnce(&mut Vec<Mate>)) -> Result<(), String> {
         self.snapshot();
         f(&mut self.mates);
-        match self.solve_mates() {
+        match self.solve_mates(hold) {
             Ok(r) if r.ok => {
                 let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
                 asm::pin_dirs(&mut self.mates, &meshes);
@@ -1486,10 +1486,10 @@ impl Doc {
                 for mut m in mates { let (a, b) = m.parts_mut(); *a += base; *b += base; self.mates.push(m); }
                 self.rebuild();
             }
-            Command::AddMate { mate } => self.try_mates(|m| m.push(mate))?,
+            Command::AddMate { mate } => self.try_mates(Some(mate.parts().0), |m| m.push(mate))?,
             Command::EditMate { index, mate } => {
                 if index >= self.mates.len() { return Err("no such mate".into()); }
-                self.try_mates(|m| m[index] = mate)?;
+                self.try_mates(Some(mate.parts().0), |m| m[index] = mate)?;
             }
             Command::DeleteMate { index } => { if index >= self.mates.len() { return Err("no such mate".into()); } self.snapshot(); self.mates.remove(index); self.rebuild(); }
             Command::Interference => return self.interference(),
@@ -1778,7 +1778,7 @@ impl Doc {
         });
         for (i, c) in built { self.cache[i] = c; }
         self.asm_err = None;
-        match self.solve_mates() { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
+        match self.solve_mates(None) { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
         if self.assembly() {
             let ok = if self.mates.is_empty() { String::new() } else if self.asm.ok { format!(" · {} mates ok, {} DOF free", self.mates.len(), self.asm.dof) } else { " · mates conflict".into() };
             self.status = format!("{} · assembly of {} parts, {:.3} kg{ok}", self.status, self.parts.len(), self.total_mass());
@@ -2633,5 +2633,58 @@ mod patterns_of_patterns {
         assert_eq!(level_axis(&pipe.items, 1), Some((Axis::X, [0.0, 5.0, 7.0])));
         let hub = doc(json!([{"type": "Cylinder", "base": [0, 0, 0], "axis": "Z", "radius": 40, "height": 20, "op": "Join"}, {"type": "Cylinder", "base": [0, 0, 10], "axis": "X", "radius": 4, "height": 50, "op": "Cut"}]));
         assert_eq!(level_axis(&hub.items, 1), None);
+    }
+}
+
+#[cfg(test)]
+mod mates_move_no_more_than_needed {
+    use super::*;
+    fn cmd(d: &mut Doc, v: serde_json::Value) { d.run(serde_json::from_value(v).unwrap()).unwrap(); }
+    fn cyl(d: &mut Doc, base: [f64; 3], r: f64, h: f64, op: &str) { cmd(d, json!({"cmd": "add", "feature": {"type": "Cylinder", "base": base, "axis": "Z", "radius": r, "height": h, "op": op}})); }
+    /// A stem and a handwheel, both upright and free, far apart: flush tops slide the wheel, nothing tilts.
+    #[test]
+    fn level_faces_slide_and_never_tilt() {
+        for flip in [true, false] {
+            let mut d = Doc::new();
+            cyl(&mut d, [0.0; 3], 5.0, 110.0, "Join");
+            cmd(&mut d, json!({"cmd": "set_part", "index": 0, "fixed": false, "at": [110, 80, 0]}));
+            cmd(&mut d, json!({"cmd": "add_part", "name": "wheel"}));
+            cyl(&mut d, [0.0, 0.0, -8.0], 10.0, 16.0, "Join");
+            cmd(&mut d, json!({"cmd": "set_part", "index": 1, "at": [0, 120, 60]}));
+            // Flush: top to top. Touching: the stem's top to the wheel's underside.
+            let fb = if flip { [6, 0, 8] } else { [6, 0, -8] };
+            cmd(&mut d, json!({"cmd": "add_mate", "mate": {"mate": "Planar", "a": 0, "fa": [0, 0, 110], "b": 1, "fb": fb, "offset": 0, "flip": flip}}));
+            assert!(d.asm.ok);
+            assert_eq!(d.parts[0].at, [110.0, 80.0, 0.0]);
+            assert_eq!((d.parts[0].rot, d.parts[1].rot), ([0.0; 3], [0.0; 3]));
+            assert_eq!(d.parts[1].at, [0.0, 120.0, if flip { 102.0 } else { 118.0 }]);
+            // Dragging either one takes the other along.
+            d.drag_part(1, [0.0, 0.0, 200.0]);
+            assert_eq!(d.parts[1].at, [0.0, 0.0, 200.0]);
+            assert!((d.parts[0].at[2] - if flip { 98.0 } else { 82.0 }).abs() < 1e-6 && d.parts[0].rot == [0.0; 3]);
+        }
+    }
+    /// Two links pinned to a base and to each other: here the links do have to turn.
+    #[test]
+    fn a_linkage_still_turns_its_links() {
+        let mut d = Doc::new();
+        cmd(&mut d, json!({"cmd": "add", "feature": {"type": "Box", "corner": [-10, -10, -5], "size": [80, 20, 5], "op": "Join"}}));
+        cyl(&mut d, [0.0; 3], 3.0, 10.0, "Join");
+        cyl(&mut d, [60.0, 0.0, 0.0], 3.0, 10.0, "Join");
+        for (k, z) in [(1, 0.0), (2, 5.0)] {
+            cmd(&mut d, json!({"cmd": "add_part", "name": "link"}));
+            cmd(&mut d, json!({"cmd": "add", "feature": {"type": "Box", "corner": [-6, -6, 0], "size": [62, 12, 5], "op": "Join"}}));
+            cyl(&mut d, [0.0, 0.0, -1.0], 3.0, 7.0, "Cut");
+            cyl(&mut d, [50.0, 0.0, -1.0], 3.0, 7.0, "Cut");
+            cmd(&mut d, json!({"cmd": "set_part", "index": k, "at": [if k == 1 { 0 } else { 60 }, 0, z], "rot": [0, 0, if k == 1 { 40 } else { 120 }]}));
+        }
+        let con = |a: usize, fa: [f64; 3], b: usize, fb: [f64; 3]| json!({"cmd": "add_mate", "mate": {"mate": "Concentric", "a": a, "fa": fa, "b": b, "fb": fb}});
+        cmd(&mut d, con(0, [3.0, 0.0, 2.0], 1, [3.0, 0.0, 2.0]));
+        cmd(&mut d, con(0, [63.0, 0.0, 2.0], 2, [3.0, 0.0, 2.0]));
+        cmd(&mut d, con(1, [53.0, 0.0, 2.0], 2, [53.0, 0.0, 2.0]));
+        assert!(d.asm.ok);
+        let tip = |p: &Part| asm::apply(&p.matrix(), [50.0, 0.0, 0.0]);
+        let (a, b) = (tip(&d.parts[1]), tip(&d.parts[2]));
+        assert!((a[0] - 30.0).abs() < 1e-4 && (a[1].abs() - 40.0).abs() < 1e-4 && (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4, "{a:?} {b:?}");
     }
 }

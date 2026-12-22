@@ -254,7 +254,12 @@ fn residuals(mates: &[Mate], geos: &[(Geo, Geo)], mats: &[M], out: &mut Vec<f64>
 pub struct Report { pub ok: bool, pub dof: usize }
 
 /// Move the free parts as little as possible so every mate holds. `meshes[i]` is part i in its own coordinates.
-pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[Solid]) -> Result<Report, String> {
+///
+/// Parts turn only as far as the faces' directions need, then slide into place; both at once only when
+/// that is not enough (linkages). Solved together from the start, two faces already level but far apart
+/// were brought together by tilting both parts, since a small turn moves a far face a long way.
+/// `hold`: the part that stays put when nothing it is mated to is pinned (the first one picked, or the one dragged).
+pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[Solid], hold: Option<usize>) -> Result<Report, String> {
     let mut geos = Vec::new();
     for (k, mt) in mates.iter().enumerate() {
         let (a, b) = mt.parts();
@@ -279,12 +284,22 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[Solid]) -> Result<Rep
         residuals(mates, &geos, &mats, &mut r);
         return Ok(Report { ok: r.iter().all(|x| x.abs() < 1e-6), dof: 0 });
     }
+    // The held part's group, if nothing in it is pinned.
+    let held = hold.filter(|h| free.contains(h)).filter(|&h| {
+        let mut g = vec![h];
+        let mut k = 0;
+        while k < g.len() {
+            for m in mates { let (a, b) = m.parts(); for (p, q) in [(a, b), (b, a)] { if p == g[k] && !g.contains(&q) { g.push(q); } } }
+            k += 1;
+        }
+        g.iter().all(|&i| !parts[i].fixed)
+    });
     // Faces pointing the wrong way sit on a maximum of the residual: turn them over first.
     for (mt, (ga, gb)) in mates.iter().zip(&geos) {
         let (Mate::Planar { a, b, flip, .. }, Geo::Plane { p: pa, n: na }, Geo::Plane { p: pb, n: nb }) = (mt, ga, gb) else { continue };
         let (ma, mb) = (parts[*a].matrix(), parts[*b].matrix());
         let s = if *flip { 1.0 } else { -1.0 };
-        let (mover, cur, pivot, tgt) = if free.contains(b) { (*b, turn(&mb, *nb), apply(&mb, *pb), mul(turn(&ma, *na), s)) }
+        let (mover, cur, pivot, tgt) = if free.contains(b) && !(held == Some(*b) && free.contains(a)) { (*b, turn(&mb, *nb), apply(&mb, *pb), mul(turn(&ma, *na), s)) }
             else if free.contains(a) { (*a, turn(&ma, *na), apply(&ma, *pa), mul(turn(&mb, *nb), s)) } else { continue };
         if dot(cur, tgt) >= 0.0 { continue; }
         let ax = { let c = cross(cur, tgt); if dot(c, c) < 1e-12 { perp(cur) } else { unit(c) } };
@@ -307,33 +322,47 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[Solid]) -> Result<Rep
     residuals(mates, &geos, &mats_of(&x), &mut r);
     let cost = |r: &[f64]| r.iter().map(|v| v * v).sum::<f64>();
     let mut c = cost(&r);
-    let mut lam = 1e-3;
+    // Rows that only depend on which way the faces point.
+    let turns: Vec<bool> = mates.iter().flat_map(|m| (0..if matches!(m, Mate::Planar { .. }) { 4 } else { 6 }).map(|i| i < 3)).collect();
     let mut jac = vec![0.0; r.len() * n];
     let mut r2 = Vec::new();
-    for _ in 0..300 {
-        if c < 1e-20 { break; }
-        let m = r.len();
-        for j in 0..n {
-            let h = 1e-7;
-            let mut xp = x.clone();
-            xp[j] += h;
-            residuals(mates, &geos, &mats_of(&xp), &mut r2);
-            for i in 0..m { jac[i * n + j] = (r2[i] - r[i]) / h; }
+    for phase in 0..3 {
+        // 0: turn only, for the directions; 1: slide only; 2: everything.
+        let (start, cols): (Vec<f64>, Vec<usize>) = (x.clone(), (0..n).filter(|j| match phase { 0 => j % 6 >= 3, 1 => j % 6 < 3, _ => true } && (phase == 2 || held != Some(free[j / 6]))).collect());
+        let res = |x: &[f64], out: &mut Vec<f64>| { residuals(mates, &geos, &mats_of(x), out); if phase == 0 && out.len() == turns.len() { for (v, t) in out.iter_mut().zip(&turns) { if !t { *v = 0.0; } } } };
+        let w = cols.len();
+        res(&x, &mut r);
+        c = cost(&r);
+        let mut lam = 1e-3;
+        for _ in 0..300 {
+            if c < 1e-20 || w == 0 { break; }
+            let m = r.len();
+            for (j, &cj) in cols.iter().enumerate() {
+                let h = 1e-7;
+                let mut xp = x.clone();
+                xp[cj] += h;
+                res(&xp, &mut r2);
+                for i in 0..m { jac[i * w + j] = (r2[i] - r[i]) / h; }
+            }
+            let mut stepped = false;
+            for _ in 0..12 {
+                let mut a = vec![0.0; w * w];
+                let mut g = vec![0.0; w];
+                for i in 0..m { for p in 0..w { let jp = jac[i * w + p]; if jp == 0.0 { continue; } g[p] -= jp * r[i]; for q in 0..w { a[p * w + q] += jp * jac[i * w + q]; } } }
+                for p in 0..w { a[p * w + p] += lam; }
+                if !crate::sketch::gauss(&mut a, &mut g, w) { lam *= 10.0; continue; }
+                let mut xt = x.clone();
+                for (&cj, d) in cols.iter().zip(&g) { xt[cj] += d; }
+                res(&xt, &mut r2);
+                let ct = cost(&r2);
+                if ct < c { x = xt; std::mem::swap(&mut r, &mut r2); c = ct; lam = (lam / 3.0).max(1e-12); stepped = true; break; }
+                lam *= 4.0;
+            }
+            if !stepped { break; }
         }
-        let mut stepped = false;
-        for _ in 0..12 {
-            let mut a = vec![0.0; n * n];
-            let mut g = vec![0.0; n];
-            for i in 0..m { for p in 0..n { let jp = jac[i * n + p]; if jp == 0.0 { continue; } g[p] -= jp * r[i]; for q in 0..n { a[p * n + q] += jp * jac[i * n + q]; } } }
-            for p in 0..n { a[p * n + p] += lam; }
-            if !crate::sketch::gauss(&mut a, &mut g, n) { lam *= 10.0; continue; }
-            let xt: Vec<f64> = x.iter().zip(&g).map(|(a, b)| a + b).collect();
-            residuals(mates, &geos, &mats_of(&xt), &mut r2);
-            let ct = cost(&r2);
-            if ct < c { x = xt; std::mem::swap(&mut r, &mut r2); c = ct; lam = (lam / 3.0).max(1e-12); stepped = true; break; }
-            lam *= 4.0;
-        }
-        if !stepped { break; }
+        // Sliding alone cannot do it: let the last phase start from where the parts were.
+        if phase == 1 && c >= 1e-12 { x = start; }
+        if phase == 1 && c < 1e-20 { break; }
     }
     let m = r.len();
     jac.resize(m * n, 0.0);
