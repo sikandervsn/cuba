@@ -237,6 +237,8 @@ struct App {
     fit_after_build: bool,
     /// A menu command that opens a file dialog, run two frames later so the menu is gone first.
     later: Option<(&'static str, u8)>,
+    /// Two fingers are on the view: they zoom and move it, and nothing else, until both lift.
+    fingers: bool,
     /// Commands that need the finished model, held back until it is built (browser only).
     #[cfg(target_arch = "wasm32")]
     waiting: std::collections::VecDeque<Command>,
@@ -877,6 +879,7 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
+            fingers: false,
             #[cfg(target_arch = "wasm32")]
             waiting: Default::default(),
             #[cfg(target_arch = "wasm32")]
@@ -2560,9 +2563,40 @@ impl App {
         }
     }
 
+    fn pan(&mut self, by: Vec2, rect: Rect, href: f32) {
+        let v = View::new(&self.cam, rect, href);
+        let d = by * (self.cam.dist / v.focal);
+        for k in 0..3 { self.cam.target[k] += -v.r[k] * d.x + v.u[k] * d.y; }
+    }
+    fn zoom_to(&mut self, dist: f32, at: Option<Pos2>, rect: Rect, href: f32) {
+        let nd = dist.clamp(2.0, 20000.0);
+        let k = nd / self.cam.dist;
+        // Keep the point under the mouse (on the plane through the target) fixed on screen.
+        if let Some(h) = at {
+            let v = View::new(&self.cam, rect, href);
+            let d = v.ray(h); let eye = v.org(h);
+            let t = if v.ortho > 0.0 { self.cam.dist + 20000.0 } else { self.cam.dist / dot(d, v.f).max(1e-3) };
+            let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
+            for i in 0..3 { self.cam.target[i] = q[i] + (self.cam.target[i] - q[i]) * k; }
+        }
+        self.cam.dist = nd;
+    }
+
     fn viewport(&mut self, ui: &mut egui::Ui) {
-        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        // Two fingers zoom and move the view; what the first one began on its own is dropped.
+        let two = ui.input(|i| i.multi_touch());
+        let gesture = self.fingers || two.is_some();
+        self.fingers = gesture && ui.input(|i| i.any_touches());
+        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), if gesture { Sense::hover() } else { Sense::click_and_drag() });
         let href = (ui.ctx().content_rect().height() - 230.0).max(200.0);
+        if gesture {
+            self.drag = None; self.sel_drag = None; self.drag_pt = None; self.move_part = None;
+            if let Some(l) = &mut self.live { l.drag = None; }
+        }
+        if let Some(t) = two.filter(|t| rect.contains(t.start_pos)) {
+            self.zoom_to(self.cam.dist / t.zoom_delta.max(0.01), Some(t.center_pos), rect, href);
+            self.pan(t.translation_delta, rect, href);
+        }
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, Color32::from_rgb(30, 34, 42));
 
@@ -2605,29 +2639,16 @@ impl App {
         let orbit = !arrow_drag && !(sel_dragging && resp.dragged_by(egui::PointerButton::Primary)) && (mid_orbit || resp.dragged_by(egui::PointerButton::Secondary) || ((!pick_tool || click_picker) && resp.dragged_by(egui::PointerButton::Primary)));
         if orbit { let d = resp.drag_delta(); self.cam.yaw -= d.x * 0.008; self.cam.pitch = (self.cam.pitch + d.y * 0.008).clamp(-1.55, 1.55); }
         if mid && !mid_orbit {
-            let v = View::new(&self.cam, rect, href);
-            let d = resp.drag_delta() * (self.cam.dist / v.focal);
-            for k in 0..3 { self.cam.target[k] += -v.r[k] * d.x + v.u[k] * d.y; }
+            self.pan(resp.drag_delta(), rect, href);
         }
         if resp.hovered() {
             let s = ui.input(|i| i.smooth_scroll_delta.y);
-            if s != 0.0 {
-                let nd = (self.cam.dist * (1.0 - s * 0.0015)).clamp(2.0, 20000.0);
-                let k = nd / self.cam.dist;
-                // Keep the point under the mouse (on the plane through the target) fixed on screen.
-                if let Some(h) = resp.hover_pos() {
-                    let v = View::new(&self.cam, rect, href);
-                    let d = v.ray(h); let eye = v.org(h);
-                    let t = if v.ortho > 0.0 { self.cam.dist + 20000.0 } else { self.cam.dist / dot(d, v.f).max(1e-3) };
-                    let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
-                    for i in 0..3 { self.cam.target[i] = q[i] + (self.cam.target[i] - q[i]) * k; }
-                }
-                self.cam.dist = nd;
-            }
+            if s != 0.0 { self.zoom_to(self.cam.dist * (1.0 - s * 0.0015), resp.hover_pos(), rect, href); }
         }
         if resp.double_clicked() && !self.sketching() { self.fit(); }
         let v = View::new(&self.cam, rect, href);
-        let hover = resp.hover_pos();
+        // A finger that lifts is gone at once: the tap still happened where it was.
+        let hover = resp.hover_pos().or_else(|| if resp.clicked() { resp.interact_pointer_pos() } else { None });
 
         // Grid on the sketch plane.
         let gpl = if self.sketching() { self.sk_pl() } else { plane_of(PlaneSel::XY, 0.0) };
