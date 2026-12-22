@@ -2107,7 +2107,7 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                     ui.painter().rect_filled(r, 2.0, Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8));
                     let mut t = RichText::new(&p.name);
-                    if p.hidden { t = t.weak(); }
+                    if p.hidden && self.asm_sel != i { t = t.weak(); } // grey on the blue of a selected row cannot be read
                     if self.doc.part_fail(i).is_some() { t = t.color(Color32::from_rgb(240, 90, 70)); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -2531,7 +2531,7 @@ impl App {
                 let failed = self.doc.fail.as_ref().is_some_and(|f| f.0 == i);
                 ui.horizontal(|ui| {
                     let mut txt = RichText::new(format!("{}  {}", ficon(&it.f), it.f.name()));
-                    if it.off { txt = txt.weak().strikethrough(); }
+                    if it.off { txt = txt.strikethrough(); if self.selected != Some(i) { txt = txt.weak(); } }
                     if failed { txt = txt.color(Color32::from_rgb(240, 90, 70)); }
                     else if self.doc.warning(i).is_some() { txt = txt.color(Color32::from_rgb(240, 190, 60)); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2611,7 +2611,7 @@ impl App {
                         let on = self.selected == Some(i);
                         let fill = if failed { Color32::from_rgb(120, 40, 36) } else if on { ACCENT } else if self.doc.warning(i).is_some() { Color32::from_rgb(110, 84, 30) } else { Color32::from_rgb(56, 61, 72) };
                         let mut t = RichText::new(ficon(&it.f)).size(15.0);
-                        if it.off { t = t.weak(); }
+                        if it.off && !on { t = t.weak(); }
                         if ui.add(egui::Button::new(t).fill(fill).min_size(Vec2::new(30.0, 26.0))).on_hover_text(format!("{}. {}", i + 1, it.f.name())).clicked() { self.selected = Some(i); }
                     }
                 });
