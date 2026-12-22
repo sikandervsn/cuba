@@ -269,6 +269,9 @@ struct App {
     /// Still to see how big the screen is (then None).
     #[cfg(target_os = "linux")]
     fit_screen: Option<()>,
+    /// Where the last file was chosen: Linux file windows open in the home folder otherwise.
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    folder: Option<std::path::PathBuf>,
     #[cfg(not(any(windows, target_arch = "wasm32")))]
     waiting: Option<(std::sync::mpsc::Receiver<Result<Option<std::path::PathBuf>, ()>>, Then)>,
     /// A ribbon button pressed from the command palette (Ctrl+K), taken by that button when drawn.
@@ -951,6 +954,8 @@ impl App {
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false,
             #[cfg(not(target_arch = "wasm32"))]
             parent: rfd::FileDialog::new(),
+            #[cfg(not(any(windows, target_arch = "wasm32")))]
+            folder: None,
             #[cfg(not(any(windows, target_arch = "wasm32")))]
             waiting: None,
             #[cfg(target_os = "linux")]
@@ -1864,6 +1869,15 @@ impl App {
     /// because a program that stops answering is offered to be closed ("Cuba is not responding").
     #[cfg(not(target_arch = "wasm32"))]
     fn file_window(&mut self, d: rfd::FileDialog, save: bool, then: Then, ctx: &egui::Context) {
+        #[cfg(not(windows))]
+        let d = {
+            let own = self.path.as_ref().and_then(|p| std::fs::canonicalize(p).ok()).and_then(|p| p.parent().map(|p| p.to_path_buf()));
+            match if save { own.or(self.folder.clone()) } else { self.folder.clone().or(own) } {
+                None => d,
+                Some(f) if save => d.set_directory(f),
+                Some(f) => d.set_file_name(format!("{}/", f.display())).set_directory(f), // zenity only looks at the name, the desktop's own window only at the folder
+            }
+        };
         let run = move || if save { d.save_file() } else { d.pick_file() };
         #[cfg(windows)]
         if let Some(p) = run() { self.chosen(then, p.to_string_lossy().into_owned(), ctx); }
@@ -1899,6 +1913,7 @@ impl App {
             Ok(Ok(Some(p))) => {
                 let (then, mut p) = (then.clone(), p);
                 self.waiting = None;
+                self.folder = p.parent().map(|f| f.to_path_buf());
                 // These file windows give back the name as typed: add the ending, without replacing a file unasked.
                 if !matches!(then, Then::Pick(_)) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(then.kind().0)) {
                     p.as_mut_os_string().push(format!(".{}", then.kind().0));
