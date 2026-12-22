@@ -1727,6 +1727,7 @@ impl App {
         match rx.try_recv() {
             Ok((d, r)) => {
                 self.doc = d;
+                self.doc.forget_undo();
                 let restored = matches!(&r, Ok(Some(x)) if x.ends_with("autosave.restore.cuba"));
                 match r { Ok(p) => { self.path = p.filter(|x| !x.ends_with("autosave.restore.cuba")); self.error.clear(); } Err(e) => self.error = e }
                 if restored { self.saved = 0; } else { self.mark_saved(); }

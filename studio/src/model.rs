@@ -1125,6 +1125,8 @@ impl Doc {
         self.items = self.parts.get(self.active).map(|p| p.features.clone()).unwrap_or_default();
         self.material = self.parts.get(self.active).map(|p| p.material.clone()).unwrap_or_else(|| "steel".into());
     }
+    /// A design just opened starts here: undo never goes back to what was before it.
+    pub fn forget_undo(&mut self) { self.undo.clear(); self.redo.clear(); self.depth = 0; self.last_edit = None; }
     fn snapshot(&mut self) {
         self.last_edit = None;
         let s = self.snap();
