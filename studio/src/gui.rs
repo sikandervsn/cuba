@@ -993,7 +993,9 @@ impl App {
             if reads && (self.build.is_some() || self.doc.is_stale()) { self.waiting.push_back(c); return; }
             self.doc.defer = !matches!(c, Command::ExportStep { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } | Command::ExportDrawing { .. });
         }
+        let was = self.doc.active;
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
+        if self.doc.active != was { self.asm_sel = self.doc.active; } // the list shows the part being edited
         self.doc.defer = false;
     }
 
