@@ -262,6 +262,9 @@ struct App {
     /// Starting point of every file window: attached to Cuba's own window where that has to be said.
     #[cfg(not(target_arch = "wasm32"))]
     parent: rfd::FileDialog,
+    /// Still to see how big the screen is (then None).
+    #[cfg(target_os = "linux")]
+    fit_screen: Option<()>,
     #[cfg(not(any(windows, target_arch = "wasm32")))]
     waiting: Option<(std::sync::mpsc::Receiver<Result<Option<std::path::PathBuf>, ()>>, Then)>,
     /// A ribbon button pressed from the command palette (Ctrl+K), taken by that button when drawn.
@@ -945,7 +948,9 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             parent: rfd::FileDialog::new(),
             #[cfg(not(any(windows, target_arch = "wasm32")))]
-            waiting: None, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            waiting: None,
+            #[cfg(target_os = "linux")]
+            fit_screen: Some(()), fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             phone: false, reach: 1.0, fingers: false,
             #[cfg(target_arch = "wasm32")]
@@ -3644,6 +3649,12 @@ impl eframe::App for App {
         }
         #[cfg(not(any(windows, target_arch = "wasm32")))]
         self.waiting_ui(&ui.ctx().clone());
+        // On a small laptop screen the title bar and the system's own bar would push the bottom of the window out of sight.
+        #[cfg(target_os = "linux")]
+        if let (Some(()), Some(m)) = (self.fit_screen, ui.ctx().input(|i| i.viewport().monitor_size)) {
+            self.fit_screen = None;
+            if m.y > 1.0 && (m.y < 900.0 || m.x < 1300.0) { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(true)); }
+        }
         self.recovery_dialog(ui.ctx());
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing {
             if self.dirty() {
