@@ -715,8 +715,23 @@ pub fn repeatable(items: &[Item]) -> Vec<usize> {
     items.iter().enumerate().filter(|(_, it)| !it.off && (tool_op(&it.f).is_some() || matches!(it.f, Feature::Hole { .. } | Feature::Thread { .. }))).map(|(i, _)| i).collect()
 }
 /// The last step a new pattern repeats by default (the last hole or shape step), or none: the whole part.
-pub fn last_repeatable(items: &[Item]) -> Vec<usize> {
-    repeatable(items).pop().filter(|&j| j > 0).into_iter().collect()
+pub fn last_repeatable(items: &[Item]) -> Vec<usize> { repeatable(items).pop().filter(|&j| j > 0).into_iter().collect() }
+
+/// Where the upright axis of a round part is (its first solid was turned, or is a cylinder or a round
+/// plate): a circular pattern goes around that, not around the middle of whatever was added since.
+pub fn round_axis(items: &[Item]) -> Option<[f64; 2]> {
+    let it = items.iter().find(|it| !it.off && tool_op(&it.f).is_some())?;
+    let sketch = |k: usize| match &items.get(k)?.f { Feature::Sketch { plane, shapes, frame: None, construction, .. } => Some((*plane, solid_shapes(shapes, construction))), _ => None };
+    match &it.f {
+        Feature::Cylinder { base, axis: Axis::Z, dir: None, .. } => Some([base[0], base[1]]),
+        Feature::Revolve { sketch: k, axis_x: false, .. } => (sketch(*k)?.0 != PlaneSel::XY).then(|| match &items[*k].f { Feature::Sketch { plane: PlaneSel::XZ, offset, .. } => [0.0, *offset], Feature::Sketch { offset, .. } => [*offset, 0.0], _ => [0.0; 2] }),
+        Feature::Extrude { sketch: k, .. } => {
+            let (PlaneSel::XY, sh) = sketch(*k)? else { return None };
+            let size = |s: &Shape2| { let b = s.bbox(); b[2] - b[0] };
+            match sh.iter().max_by(|a, b| size(a).total_cmp(&size(b)))? { Shape2::Circle { cx, cy, .. } => Some([*cx, *cy]), _ => None }
+        }
+        _ => None,
+    }
 }
 
 /// The stand-alone solid step `j` adds or removes, and how it is applied.
@@ -2390,6 +2405,13 @@ mod pattern_and_wall {
         let v = wall(json!({"shape":"Poly","pts":[[0,0],[20,0],[20,16]],"bulge":[0,1],"closed":false}), 2.0);
         let want = (20.0 + PI * 8.0) * 20.0;
         assert!((v - want).abs() < 0.5, "{v} vs {want}");
+    }
+    #[test]
+    fn round_parts_know_their_axis() {
+        let d = run(json!([{"cmd":"add","feature":{"type":"Cylinder","base":[7,-3,0],"radius":10,"height":5}},{"cmd":"add","feature":{"type":"Box","corner":[7,-3,0],"size":[40,5,5]}}]));
+        assert_eq!(round_axis(&d.items), Some([7.0, -3.0]));
+        let d = run(json!([{"cmd":"add","feature":{"type":"Box","corner":[0,0,0],"size":[40,5,5]}}]));
+        assert_eq!(round_axis(&d.items), None);
     }
 }
 
