@@ -211,6 +211,16 @@ fn geo_from_mesh(m: &TriMesh, face: u32) -> Option<Geo> {
         along += dot(*v, d);
     }
     if !crate::sketch::gauss(&mut a, &mut rhs, 3) { return None; }
+    // A straight-sided face that is not part of a circle (a blade, a cam) has no axis.
+    if ns.iter().all(|(n, _)| dot(*n, d).abs() < 1e-3) {
+        let far = |v: &V| (dot(*v, u) + rhs[0] / 2.0).hypot(dot(*v, w) + rhs[1] / 2.0);
+        let (lo, hi) = verts.iter().map(far).fold((f64::MAX, 0.0f64), |a, r| (a.0.min(r), a.1.max(r)));
+        // Three or four lines along the face always fit some circle: too few to tell.
+        let mut lines: Vec<(i64, i64)> = verts.iter().map(|v| ((dot(*v, u) * 1e3).round() as i64, (dot(*v, w) * 1e3).round() as i64)).collect();
+        lines.sort_unstable();
+        lines.dedup_by(|a, b| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1);
+        if hi - lo > 1e-4 * hi + 1e-4 || lines.len() < 5 { return None; }
+    }
     let c = add(add(mul(u, -rhs[0] / 2.0), mul(w, -rhs[1] / 2.0)), mul(d, along / verts.len() as f64));
     Some(Geo::Axis { p: c, d })
 }

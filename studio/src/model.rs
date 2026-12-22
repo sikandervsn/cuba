@@ -2300,6 +2300,35 @@ mod file_version {
     }
 }
 
+
+#[cfg(test)]
+mod mates_on_exact_faces {
+    use super::*;
+    fn doc() -> Doc {
+        let mut d = Doc::default();
+        for c in json!([{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":4.9,"height":60}},{"cmd":"add_part"},
+            {"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":40,"height":4}},{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":12,"height":24}},
+            {"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":4,"constraints":[],"shapes":[{"shape":"Spline","pts":[[11,0],[22,-4],[30,-12],[36,-16]],"closed":false}]}},
+            {"cmd":"add","feature":{"type":"Extrude","sketch":2,"distance":14,"thin":2}},{"cmd":"add","feature":{"type":"CircularPattern","count":6,"axis":"Z","angle_deg":360,"features":[3]}},
+            {"cmd":"set_part","index":1,"at":[70,20,9]}]).as_array().unwrap() { d.run(serde_json::from_value(c.clone()).unwrap()).unwrap(); }
+        d
+    }
+    fn mate(d: &mut Doc, fb: [f64; 3]) { d.run(serde_json::from_value(json!({"cmd":"add_mate","mate":{"mate":"Concentric","a":0,"fa":[4.9,0,30],"b":1,"fb":fb}})).unwrap()).unwrap(); }
+    #[test]
+    fn a_concentric_mate_is_exact_and_never_takes_a_free_curve_for_round() {
+        // On the hub between two blades, on the flat top of the hub, on a blade's side and on a blade's end.
+        for fb in [[12.0 * 0.5f64.cos(), 12.0 * 0.5f64.sin(), 15.0], [-6.0, -6.0, 24.0], [22.0, -3.0, 10.0], [36.0, -16.0, 10.0]] {
+            let mut d = doc();
+            mate(&mut d, fb);
+            let p = &d.parts[1];
+            assert!(p.at[0].abs() < 1e-6 && p.at[1].abs() < 1e-6, "{fb:?}: {:?}", p.at);
+            assert!(p.rot[0].abs() < 1e-6 && p.rot[1].abs() < 1e-6, "{fb:?}: {:?}", p.rot);
+            d.rebuild();
+            assert!(d.asm_err.is_none() && d.asm.ok, "{fb:?}: {:?}", d.asm_err);
+        }
+    }
+}
+
 #[cfg(test)]
 mod part_edits {
     use super::*;
