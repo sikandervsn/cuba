@@ -2246,6 +2246,8 @@ impl App {
     /// Apply the picked edges or faces (Apply button or Enter).
     fn apply_picks(&mut self) {
         if !matches!(self.tool, Tool::PickEdges(_) | Tool::PickFaces) { return; }
+        // Push/pull, draft and delete need a face (a shell with none is a closed hollow, a fillet with none rounds every edge).
+        if self.tool == Tool::PickFaces && matches!(self.face_op, 1..=3) && self.picked.is_empty() { self.error = "Click a face first, then Apply".into(); return; }
         {
             {
                 let e = std::mem::take(&mut self.picked);
