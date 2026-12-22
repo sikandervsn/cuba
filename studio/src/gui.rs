@@ -2856,6 +2856,13 @@ impl App {
         if self.sketching() {
             let skpl = self.sk_pl();
             let at = |s: Pos2| v.on_plane(s, &skpl).map(snap);
+            // The Line tool lands level or upright with the last point when it is within a few pixels of it.
+            let last = if self.tool == Tool::Line && !self.arc_mode { self.poly_pts.last().copied() } else { None };
+            let mm = 9.0 * self.cam.dist as f64 / v.focal as f64;
+            let at = |s: Pos2| at(s).map(|mut q| { if let (Some(l), Some(r)) = (last, v.on_plane(s, &skpl)) {
+                let d = [(r[0] - l[0]).abs(), (r[1] - l[1]).abs()];
+                if d[1] < mm && d[0] > 3.0 * mm { q[1] = l[1]; } else if d[0] < mm && d[1] > 3.0 * mm { q[0] = l[0]; }
+            } q });
             let draw_tool = matches!(self.tool, Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot);
             // The shape starts where the button went down, not where egui noticed the drag (a quick drag moves first).
             let press = ui.input(|i| i.pointer.press_origin());
