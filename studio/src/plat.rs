@@ -8,7 +8,13 @@ mod native {
     pub use std::time::{Instant, UNIX_EPOCH};
     pub fn pid() -> u32 { std::process::id() }
     /// Cuba's own folder for the autosave, recent files and built steps.
+    #[cfg(windows)]
     pub fn data_dir() -> Option<std::path::PathBuf> { std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Cuba")) }
+    #[cfg(not(windows))]
+    pub fn data_dir() -> Option<std::path::PathBuf> {
+        let abs = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
+        Some(abs("XDG_DATA_HOME").or_else(|| abs("HOME").map(|h| h.join(".local/share")))?.join("cuba"))
+    }
     pub mod fs {
         pub use std::fs::*;
         use std::path::{Path, PathBuf};

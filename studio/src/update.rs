@@ -21,7 +21,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct Ready { pub version: String, pub installer: PathBuf }
 pub enum Found { Ready(Ready), UpToDate, Failed(String) }
 
-fn base() -> Option<PathBuf> { std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Cuba")) }
+fn base() -> Option<PathBuf> { crate::plat::data_dir() }
 fn dir() -> Option<PathBuf> { base().map(|b| b.join("update")) }
 fn off_path() -> Option<PathBuf> { base().map(|b| b.join("no-auto-update")) }
 /// A test feed (a local file or server) instead of GitHub; the signature is still required.
