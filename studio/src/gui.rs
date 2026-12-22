@@ -490,7 +490,7 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("Delete face", "", "Remove a feature by deleting its faces"), ("Split", "", "Cut the part with a plane, keep one side"),
     ("Linear pattern", "", "Repeat the last step in a row or grid"), ("Circular pattern", "", "Repeat the last step around an axis"), ("Mirror", "", "Mirror the last step across a plane"),
     ("Section", "", "Cut the view open to see inside"), ("Import STEP / IGES", "", "Bring in solids from other CAD"), ("Interference", "", "Find parts that overlap"),
-    ("Box", "", "Add a box"), ("Cylinder", "", "Add a cylinder"), ("Hole", "H", "Click a face to drill a hole"),
+    ("Box", "", "Add a box"), ("Cylinder", "", "Add a cylinder"), ("Hole", "H", "Click a face to drill: plain, thread (tapped), counterbore, countersink"),
     ("Fillet", "F", "Round edges"), ("Chamfer", "", "Bevel edges"), ("Push/pull", "Q", "Move faces in or out"),
     ("Measure", "I", "Distance between points, face area"), ("Move", "M", "Move or turn the whole part so far"), ("Delete step", "Del", "Delete the selected step"), ("Keyboard shortcuts", "F1", "Every shortcut on one sheet"), ("Joint", "J", "Join two parts with a mate (Assembly)"), ("Offset", "O", "Copy the selected sketch shape at a distance"), ("Show / hide part", "V", "Hide or show the selected part (Assembly)"), ("Mass properties", "", "Volume, area, mass, centre of mass"),
     ("View iso", "0", "Look from the corner"), ("View front", "1", "Look from the front"), ("View right", "3", "Look from the right"), ("View top", "7", "Look from above"),
