@@ -21,6 +21,8 @@ extern "C" {
     fn js_download(name: &str, data: &[u8]);
     #[wasm_bindgen(js_name = unsaved)]
     fn js_unsaved(yes: bool);
+    #[wasm_bindgen(js_name = numberKeys)]
+    pub fn number_keys(yes: bool);
     #[wasm_bindgen(js_name = failed)]
     fn js_failed(why: &str);
 }

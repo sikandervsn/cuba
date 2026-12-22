@@ -62,9 +62,22 @@ globalThis.cubaHost = {
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
   unsaved(yes) { dirty = yes; },
+  // Which keyboard a phone shows for the text field egui types through.
+  numberKeys(yes) { for (const i of document.querySelectorAll('input[type=text]')) i.inputMode = yes ? 'decimal' : 'text'; },
   failed(why) { fail('Cuba stopped: ' + why + '. Reload to go on; your last autosave is kept in this browser.'); },
 };
 addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+
+// A phone's keyboard covers the page: keep Cuba in the part that still shows.
+if (globalThis.visualViewport && matchMedia('(pointer: coarse)').matches) {
+  const fit = () => {
+    const v = visualViewport, up = innerHeight - v.height > 80;
+    $('#cuba').style.height = up ? v.height + 'px' : '';
+    $('#cuba').style.top = up ? v.offsetTop + 'px' : '';
+  };
+  visualViewport.addEventListener('resize', fit);
+  visualViewport.addEventListener('scroll', fit);
+}
 
 // The program, unpacked and compiled while it downloads.
 async function program() {
