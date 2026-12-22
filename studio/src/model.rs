@@ -1201,7 +1201,7 @@ impl Doc {
         if let Ok(r) = self.solve_mates() { self.asm = r; }
     }
     fn solve_mates(&mut self) -> Result<asm::Report, String> {
-        let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
+        let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
         asm::solve(&mut self.parts, &self.mates, &meshes)
     }
     /// Apply a mate change; on conflict put everything back and report.
@@ -1210,7 +1210,7 @@ impl Doc {
         f(&mut self.mates);
         match self.solve_mates() {
             Ok(r) if r.ok => {
-                let meshes: Vec<&TriMesh> = (0..self.parts.len()).map(|i| if i == self.active { &self.mesh } else { &self.cache[i].mesh }).collect();
+                let meshes: Vec<asm::Solid> = (0..self.parts.len()).map(|i| if i == self.active { (&self.mesh, self.body.as_ref()) } else { (&self.cache[i].mesh, self.cache[i].body.as_ref()) }).collect();
                 asm::pin_dirs(&mut self.mates, &meshes);
                 self.rebuild();
                 Ok(())

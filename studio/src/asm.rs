@@ -92,6 +92,9 @@ fn perp(a: V) -> V { unit(if a[0].abs() < 0.9 { cross(a, [1.0, 0.0, 0.0]) } else
 #[derive(Clone, Copy, Debug)]
 pub enum Geo { Plane { p: V, n: V }, Axis { p: V, d: V } }
 
+/// A part as the mates see it: its triangles, and its exact solid when it has one.
+pub type Solid<'a> = (&'a TriMesh, Option<&'a solidcraft_kernel::Body>);
+
 fn tri_dist(q: V, a: V, b: V, c: V) -> f64 {
     let n = cross(sub(b, a), sub(c, a));
     let nn = dot(n, n);
@@ -122,13 +125,11 @@ pub fn face_within(m: &TriMesh, q: V, tol: f64) -> Option<u32> {
     m.tri_face.get(ti).copied()
 }
 
-/// The face of `m` nearest to `q` (part coordinates), as a plane or, if curved, its axis.
-pub fn face_geo(m: &TriMesh, q: V) -> Option<Geo> { geo_of(m, face_at(m, q)?) }
-
 /// The face a mate means: the nearest one of the right kind (flat or round) whose normal or axis
 /// is parallel to `dir` (when known). Only when the nearest face does not fit are the others looked
 /// at, so a mate whose face is still there costs no more than before.
-pub fn mate_geo(m: &TriMesh, q: V, plane: bool, dir: Option<V>) -> Result<Geo, &'static str> {
+pub fn mate_geo(part: Solid, q: V, plane: bool, dir: Option<V>) -> Result<Geo, &'static str> {
+    let m = part.0;
     let fits = |g: &Geo| match (g, dir) {
         (Geo::Plane { .. }, _) if !plane => false,
         (Geo::Axis { .. }, _) if plane => false,
@@ -137,7 +138,7 @@ pub fn mate_geo(m: &TriMesh, q: V, plane: bool, dir: Option<V>) -> Result<Geo, &
         _ => true,
     };
     let near = face_at(m, q).ok_or("face not found")?;
-    if let Some(g) = geo_of(m, near).filter(fits) { return Ok(g); }
+    if let Some(g) = geo_of(part, near).filter(fits) { return Ok(g); }
     // The other faces, nearest to the picked point first.
     let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
     let mut best: Vec<(f64, u32)> = Vec::new();
@@ -146,12 +147,34 @@ pub fn mate_geo(m: &TriMesh, q: V, plane: bool, dir: Option<V>) -> Result<Geo, &
         match best.iter_mut().find(|b| b.1 == *f) { Some(b) => { if d < b.0 { b.0 = d; } } None => best.push((d, *f)) }
     }
     best.sort_by(|a, b| a.0.total_cmp(&b.0));
-    best.iter().filter(|b| b.1 != near).take(24).find_map(|b| geo_of(m, b.1).filter(fits))
+    best.iter().filter(|b| b.1 != near).take(24).find_map(|b| geo_of(part, b.1).filter(fits))
         .ok_or(if plane { "its flat face is gone (no face near it points the same way): delete the mate and pick the faces again" } else { "its round face is gone (no round face near it on the same axis): delete the mate and pick the faces again" })
 }
 
-/// Face `face` of `m` as a plane or, if curved, its axis.
-pub fn geo_of(m: &TriMesh, face: u32) -> Option<Geo> {
+/// Face `face` as a plane or, if round, its axis: exact from the solid, else worked out from the
+/// triangles (an imported mesh, or a round face held as a spline). None for a free curve.
+pub fn geo_of(part: Solid, face: u32) -> Option<Geo> {
+    use solidcraft_kernel::FaceSurface as S;
+    let rough = geo_from_mesh(part.0, face);
+    let arr = |v: solidcore_record::Vec3| [v.x, v.y, v.z];
+    let mid = match rough { Some(Geo::Plane { p, .. } | Geo::Axis { p, .. }) => p, None => [0.0; 3] };
+    // The point of the axis level with the middle of the face.
+    let axis = |o: V, d: V| { let d = unit(d); Some(Geo::Axis { p: add(o, mul(d, dot(sub(mid, o), d))), d }) };
+    match part.1.and_then(|b| solidcraft_kernel::face_surface(b, face as usize)) {
+        Some(S::Plane { normal, point }) => {
+            let n = unit(arr(normal.vec()));
+            let n = match rough { Some(Geo::Plane { n: r, .. }) if dot(n, r) < 0.0 => mul(n, -1.0), _ => n };
+            Some(Geo::Plane { p: sub(mid, mul(n, dot(sub(mid, arr(point)), n))), n })
+        }
+        Some(S::Cylinder { origin, axis: d, .. }) => axis(arr(origin), arr(d.vec())),
+        Some(S::Cone { apex, axis: d, .. }) => axis(arr(apex), arr(d.vec())),
+        Some(S::Torus { center, axis: d, .. }) => axis(arr(center), arr(d.vec())),
+        Some(S::Sphere { center, .. }) => match rough { Some(Geo::Axis { d, .. }) => Some(Geo::Axis { p: arr(center), d }), g => g },
+        None => rough,
+    }
+}
+
+fn geo_from_mesh(m: &TriMesh, face: u32) -> Option<Geo> {
     let p = |i: u32| m.pos[i as usize].map(|x| x as f64);
     let mut ns = Vec::new();
     let mut verts = Vec::new();
@@ -221,7 +244,7 @@ fn residuals(mates: &[Mate], geos: &[(Geo, Geo)], mats: &[M], out: &mut Vec<f64>
 pub struct Report { pub ok: bool, pub dof: usize }
 
 /// Move the free parts as little as possible so every mate holds. `meshes[i]` is part i in its own coordinates.
-pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<Report, String> {
+pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[Solid]) -> Result<Report, String> {
     let mut geos = Vec::new();
     for (k, mt) in mates.iter().enumerate() {
         let (a, b) = mt.parts();
@@ -229,7 +252,7 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
         if a >= parts.len() || b >= parts.len() || a == b { return Err(format!("mate {}: needs two different parts", k + 1)); }
         let want_plane = matches!(mt, Mate::Planar { .. });
         let side = |i: usize, f: V, d: Option<V>| -> Result<Geo, String> {
-            let m = meshes.get(i).ok_or(format!("mate {}: face not found on {}", k + 1, parts[i].name))?;
+            let m = *meshes.get(i).ok_or(format!("mate {}: face not found on {}", k + 1, parts[i].name))?;
             match mate_geo(m, f, want_plane, d) {
                 Ok(g) => Ok(g),
                 // A new mate on the wrong kind of face: say what it needs.
@@ -321,11 +344,13 @@ pub fn solve(parts: &mut [Part], mates: &[Mate], meshes: &[&TriMesh]) -> Result<
 }
 
 /// Remember which way each mate's faces point (once, when the mate is made), so later edits keep it on them.
-pub fn pin_dirs(mates: &mut [Mate], meshes: &[&TriMesh]) {
+pub fn pin_dirs(mates: &mut [Mate], meshes: &[Solid]) {
     for mt in mates.iter_mut() {
         let (a, b) = mt.parts();
         let (fa, fb, _, _) = mt.picks();
-        let dir = |i: usize, f: V| meshes.get(i).and_then(|m| face_geo(m, f)).map(|g| match g { Geo::Plane { n, .. } => n, Geo::Axis { d, .. } => d });
+        // The face the mate uses, which is not always the one nearest to the click.
+        let plane = matches!(mt, Mate::Planar { .. });
+        let dir = |i: usize, f: V| meshes.get(i).and_then(|m| mate_geo(*m, f, plane, None).ok()).map(|g| match g { Geo::Plane { n, .. } => n, Geo::Axis { d, .. } => d });
         let (na, nb) = (dir(a, fa), dir(b, fb));
         let (da, db) = mt.dirs_mut();
         if da.is_none() { *da = na; }
