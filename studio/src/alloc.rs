@@ -65,6 +65,18 @@ unsafe fn batch(c: usize) -> *mut Piece {
     p.cast()
 }
 
+/// Has this worker its own thread-locals yet? A new worker first asks for the memory they will live
+/// in, and until then every worker sees the same few bytes at the bottom of memory instead.
+#[cfg(target_arch = "wasm32")]
+fn started() -> bool {
+    let base: usize;
+    // SAFETY: only reads a global that the linker always makes in a build with threads.
+    unsafe { core::arch::asm!(".globaltype __tls_base, i32", "global.get __tls_base", "local.set {}", out(local) base, options(nomem, nostack, preserves_flags)); }
+    base != 0
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn started() -> bool { true }
+
 fn small(l: &Layout) -> bool { l.size() <= MAX && l.align() <= 16 }
 
 // SAFETY: a piece is handed to one owner at a time: it is in exactly one list while free, lists are
@@ -73,6 +85,8 @@ unsafe impl GlobalAlloc for Alloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         if !small(&l) { return System.alloc(l); }
         let c = class(l.size());
+        // Cut to the full size of its class, so that it can join the others when it is freed.
+        if !started() { return System.alloc(Layout::from_size_align_unchecked(class_size(c), 16)); }
         MINE.with(|m| {
             let b = &mut (&mut *m.0.get())[c];
             if b.head.is_null() {
@@ -87,6 +101,8 @@ unsafe impl GlobalAlloc for Alloc {
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         if !small(&l) { return System.dealloc(p, l); }
+        // Before the start there is no list to put it in: a handful of bytes are left unused.
+        if !started() { return; }
         let c = class(l.size());
         MINE.with(|m| {
             let b = &mut (&mut *m.0.get())[c];
