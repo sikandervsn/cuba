@@ -1689,7 +1689,7 @@ impl Doc {
         self.stale = true;
         self.gen += 1;
         self.cache.resize_with(self.parts.len(), Default::default);
-        if self.defer { self.status = format!("{} features", self.items.len()); return; }
+        if self.defer { self.status = format!("{} feature{}", self.items.len(), if self.items.len() == 1 { "" } else { "s" }); return; }
         self.refresh();
     }
 
@@ -1780,7 +1780,7 @@ impl Doc {
         self.asm_err = None;
         match self.solve_mates(None) { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
         if self.assembly() {
-            let ok = if self.mates.is_empty() { String::new() } else if self.asm.ok { format!(" · {} mates ok, {} DOF free", self.mates.len(), self.asm.dof) } else { " · mates conflict".into() };
+            let ok = if self.mates.is_empty() { String::new() } else if self.asm.ok { format!(" · {} mate{} ok, {} DOF free", self.mates.len(), if self.mates.len() == 1 { "" } else { "s" }, self.asm.dof) } else { " · mates conflict".into() };
             self.status = format!("{} · assembly of {} parts, {:.3} kg{ok}", self.status, self.parts.len(), self.total_mass());
         }
     }
@@ -2052,7 +2052,7 @@ impl Doc {
         }
         self.status = match &self.fail {
             Some((i, e)) => format!("Feature {} failed: {e}", i + 1),
-            None => format!("{} features · {:.1} cm³ · {:.3} kg", self.items.len(), self.volume / 1000.0, self.volume * 1e-9 * density(&self.material)),
+            None => format!("{} feature{} · {:.1} cm³ · {:.3} kg", self.items.len(), if self.items.len() == 1 { "" } else { "s" }, self.volume / 1000.0, self.volume * 1e-9 * density(&self.material)),
         };
     }
 
