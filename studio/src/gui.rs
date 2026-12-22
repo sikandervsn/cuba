@@ -3229,6 +3229,11 @@ impl App {
         if self.autosave.0.elapsed().as_secs() < 60 || self.recover.is_some() || self.loading.is_some() { return; }
         self.autosave.0 = std::time::Instant::now();
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() { return; }
+        // Nothing unsaved is nothing to recover after a crash.
+        if !self.dirty() {
+            if self.autosave.1 != 0 { if let Some(p) = autosave_path() { let _ = std::fs::remove_file(p); } self.autosave.1 = 0; }
+            return;
+        }
         let j = self.doc.design_json();
         let h = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); j.hash(&mut h); h.finish() };
         if h == self.autosave.1 { return; }
