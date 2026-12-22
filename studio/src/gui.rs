@@ -3582,10 +3582,15 @@ impl eframe::App for App {
         self.sk_track();
         // While a value is being set on the canvas, number keys, Enter, Esc and the arrows are its.
         let modal = self.ask.is_some() || self.recover.is_some();
+        // Esc closes the shortcut sheet or the mass window before anything behind them.
+        if !modal && (self.show_keys || self.show_mass) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if self.show_keys { self.show_keys = false; } else { self.show_mass = false; }
+        }
         let live_keys = self.live.is_some() && !typing && !modal;
         if live_keys { self.live_keys(&ui.ctx().clone()); }
         let typing = typing || live_keys || modal;
         if !typing && (ui.input(|i| i.key_pressed(egui::Key::F1) || i.key_pressed(egui::Key::Questionmark))) { self.show_keys = !self.show_keys; }
+        let typing = typing || self.show_keys; // the sheet covers the model: keys must not change it unseen
         if !typing && ui.input(|i| i.key_pressed(egui::Key::F3) || (i.modifiers.shift_only() && i.key_pressed(egui::Key::A))) { self.palette = Some((String::new(), 0)); }
         if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::N)) { self.act("New design", &ui.ctx().clone()); }
         if !typing && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::O)) { self.later = Some(("Open…", 1)); }
