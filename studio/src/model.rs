@@ -1155,14 +1155,19 @@ impl Doc {
         self.material = self.parts[i].material.clone();
         self.stale = true;
     }
+    /// What is built of part i: nothing yet for one just added (it is built right after).
+    fn built(&self, i: usize) -> &PartCache {
+        static NONE: std::sync::OnceLock<PartCache> = std::sync::OnceLock::new();
+        self.cache.get(i).unwrap_or_else(|| NONE.get_or_init(PartCache::default))
+    }
     /// Part i's triangles in its own coordinates.
-    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.cache[i].mesh } }
-    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.cache[i].edges } }
-    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.cache[i].body.as_ref() } }
-    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.cache[i].volume } }
+    pub fn part_mesh(&self, i: usize) -> &TriMesh { if i == self.active { &self.mesh } else { &self.built(i).mesh } }
+    pub fn part_edges(&self, i: usize) -> &[Vec<[f32; 3]>] { if i == self.active { &self.edges } else { &self.built(i).edges } }
+    pub fn part_body(&self, i: usize) -> Option<&Body> { if i == self.active { self.body.as_ref() } else { self.built(i).body.as_ref() } }
+    pub fn part_volume(&self, i: usize) -> f64 { if i == self.active { self.volume } else { self.built(i).volume } }
     /// The warning step `i` of the edited part gave on its last build (a pick that fell back).
     pub fn warning(&self, i: usize) -> Option<String> { self.step_warn.get(i).cloned().flatten() }
-    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.cache[i].fail.as_ref() } }
+    pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.built(i).fail.as_ref() } }
     pub fn assembly(&self) -> bool { self.parts.len() > 1 }
     /// Bounding box of every visible part, placed.
     pub fn asm_bbox(&self) -> [[f64; 3]; 2] {
@@ -1500,6 +1505,7 @@ impl Doc {
     pub fn rebuild(&mut self) {
         self.stale = true;
         self.gen += 1;
+        self.cache.resize_with(self.parts.len(), Default::default);
         if self.defer { self.status = format!("{} features", self.items.len()); return; }
         self.refresh();
     }
@@ -2202,5 +2208,33 @@ mod file_version {
             let p = write(&format!("cuba_format_{n}.cuba"), &format!(r#"{{"cuba": {n}, "parts": [{{"name": "P", "features": []}}], "mates": []}}"#));
             assert!(read_file(&p).is_ok(), "format {n}");
         }
+    }
+}
+
+#[cfg(test)]
+mod part_edits {
+    use super::*;
+    /// The window runs a command first and builds after it: nothing may read a part that is not built yet.
+    #[test]
+    fn copying_and_deleting_parts_never_reads_an_unbuilt_one() {
+        let run = |d: &mut Doc, v: serde_json::Value| {
+            d.defer = true;
+            d.run(serde_json::from_value(v).unwrap()).unwrap();
+            d.defer = false;
+            for i in 0..d.parts.len() { d.part_mesh(i); d.part_edges(i); d.part_body(i); d.part_volume(i); d.part_fail(i); }
+            d.asm_bbox(); d.total_mass(); d.info();
+        };
+        let mut d = Doc::new();
+        run(&mut d, json!({"cmd": "add", "feature": {"type": "Box", "corner": [0, 0, 0], "size": [10, 10, 10], "op": "Join"}}));
+        run(&mut d, json!({"cmd": "copy_part", "index": 0}));
+        run(&mut d, json!({"cmd": "copy_part", "index": 1}));
+        d.refresh();
+        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
+        run(&mut d, json!({"cmd": "delete_part", "index": 0}));
+        run(&mut d, json!({"cmd": "undo"}));
+        run(&mut d, json!({"cmd": "undo"}));
+        run(&mut d, json!({"cmd": "redo"}));
+        d.refresh();
+        assert_eq!((0..3).map(|i| d.part_volume(i).round()).sum::<f64>(), 3000.0);
     }
 }
