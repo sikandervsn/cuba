@@ -16,7 +16,7 @@ pub fn run(open: Option<String>) -> Result<(), String> { run_with(open, None) }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_with(open: Option<String>, play: Option<Play>) -> Result<(), String> {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba").with_icon(std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon-64.rgba").to_vec(), width: 64, height: 64 })).with_maximized(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]).with_title("Cuba").with_app_id("cuba").with_icon(std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon-64.rgba").to_vec(), width: 64, height: 64 })).with_maximized(true),
         depth_buffer: 24,
         multisampling: 4,
         ..Default::default()
@@ -130,10 +130,12 @@ fn ficon(f: &Feature) -> &'static str {
 
 /// Use the OS UI font and its symbol/emoji fonts (no bytes added to the exe); egui's own font stays as fallback.
 fn system_fonts(ctx: &egui::Context) {
+    // Where Debian and Ubuntu, Fedora, and Arch keep it.
+    const DEJAVU: [&str; 3] = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"];
     use egui::epaint::text::{FontData, FontInsert, FontPriority, InsertFontFamily};
     let fonts: [(&str, bool, &[&str]); 3] = [
-        ("ui", true, &["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]),
-        ("sym", false, &["C:/Windows/Fonts/seguisym.ttf", "/System/Library/Fonts/Apple Symbols.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]),
+        ("ui", true, &["C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf", DEJAVU[0], DEJAVU[1], DEJAVU[2]]),
+        ("sym", false, &["C:/Windows/Fonts/seguisym.ttf", "/System/Library/Fonts/Apple Symbols.ttf", DEJAVU[0], DEJAVU[1], DEJAVU[2]]),
         ("emoji", false, &["C:/Windows/Fonts/seguiemj.ttf", "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf"]),
     ];
     for (name, main, paths) in fonts {
@@ -3310,7 +3312,7 @@ impl App {
     fn remember(&mut self, p: &str) {
         if p.ends_with("autosave.restore.cuba") { return; }
         let abs = crate::plat::fs::canonicalize(p).map(|x| x.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or(p.to_string());
-        self.recent.retain(|r| !r.eq_ignore_ascii_case(&abs));
+        self.recent.retain(|r| if cfg!(windows) { !r.eq_ignore_ascii_case(&abs) } else { *r != abs });
         self.recent.insert(0, abs);
         self.recent.truncate(8);
         if let Some(f) = recent_path() { if let Some(d) = f.parent() { let _ = crate::plat::fs::create_dir_all(d); } let _ = crate::plat::fs::write(f, self.recent.join("\n")); }
