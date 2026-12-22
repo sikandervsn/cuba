@@ -48,7 +48,7 @@ File paths (`save`, `load`, exports, `render`, `import_part`) must stay inside t
 `save{path}` (.cuba) · `load{path}` · `export_stl{path}` · `export_step{path}` · `export3mf{path}` · `export_drawing{path}` (A4 SVG, 4 views, dimensions)
 `render{path, view, size}`: PNG picture of the design, so you can look at what you built. `view`: iso (default), top, bottom, front, back, left, right; `size` 64–1024 px (default 800)
 `info` · `interference`
-Parts: `add_part{name}` · `select_part{index}` · `set_part{index,name,at,rot,fixed,hidden}` · `copy_part{index}` · `delete_part{index}` · `import_part{path}`
+Parts: `add_part{name}` · `select_part{index}` · `set_part{index,name,at,rot,fixed,hidden}` · `copy_part{index}` · `delete_part{index}` · `import_part{path}` (.cuba, .step, .igs, .stl, .3mf; every solid in it becomes a part)
 Mates: `add_mate{mate}` · `edit_mate` · `delete_mate`; `Planar{a,fa,b,fb,offset,flip}`, `Concentric{a,fa,b,fb}` (fa/fb = a point on the face, part coordinates).
 
 ## 5. Features (`"type"`)

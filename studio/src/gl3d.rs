@@ -165,7 +165,16 @@ impl Renderer {
                 gl.polygon_offset(1.0, 1.0);
                 gl.uniform_1_f32(u("u_lit").as_ref(), 1.0);
                 gl.bind_vertex_array(Some(g.vao));
+                if cam.clip[3] < 1e29 {
+                    // Section: where two parts touch, the inside of the cut part wins over the face it touches.
+                    gl.enable(glow::CULL_FACE);
+                    gl.cull_face(glow::FRONT);
+                    gl.draw_arrays(glow::TRIANGLES, 0, g.ntri);
+                    gl.cull_face(glow::BACK);
+                    gl.polygon_offset(2.0, 4.0);
+                }
                 gl.draw_arrays(glow::TRIANGLES, 0, g.ntri);
+                gl.disable(glow::CULL_FACE);
                 gl.disable(glow::POLYGON_OFFSET_FILL);
                 gl.uniform_1_f32(u("u_lit").as_ref(), 0.0);
                 gl.bind_vertex_array(Some(g.lvao));

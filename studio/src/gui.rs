@@ -607,7 +607,8 @@ fn hole_kind_ui(ui: &mut egui::Ui, k: &mut HoleKind, d: f64) -> bool {
     *k != before
 }
 
-fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
+/// `can`: the earlier steps a pattern or mirror can repeat.
+fn feature_ui(ui: &mut egui::Ui, f: &mut Feature, can: &[usize]) -> bool {
     match f {
         Feature::Sketch { plane, offset, shapes, .. } => {
             let mut c = plane_ui(ui, plane) | num(ui, "Offset", offset);
@@ -727,7 +728,7 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
             for (i, p) in path.iter_mut().enumerate() { ui.horizontal(|ui| { c |= vec3(ui, &format!("{}", i + 1), p); if ui.small_button("✖").clicked() { del = Some(i); } }); }
             if let Some(i) = del { if path.len() > 2 { path.remove(i); c = true; } }
             if ui.small_button("+ Add point").clicked() { let l = path[path.len() - 1]; path.push([l[0] + 20.0, l[1], l[2]]); c = true; }
-            c | ui.checkbox(align, "Turn copies with the path").changed() | repeat_ui(ui, features)
+            c | ui.checkbox(align, "Turn copies with the path").changed() | repeat_ui(ui, features, can)
         }
         Feature::Scale { factor, center } => vec3(ui, "Factor X Y Z", factor) | vec3(ui, "About point", center),
         Feature::Boss { at, axis, dir, height, outer_d, hole_d, hole_depth, draft_deg, ribs, rib_thickness } => {
@@ -769,18 +770,18 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature) -> bool {
         Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step, features, count2, step2 } => {
             let (mut k, mut k2) = (*count as f64, *count2 as f64);
-            let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
+            let c = repeat_ui(ui, features, can) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
             *count = k.clamp(1.0, 100.0) as u32; *count2 = k2.clamp(1.0, 100.0) as u32;
             c
         }
-        Feature::CircularPattern { count, axis, angle_deg, features, center } => { let mut k = *count as f64; let c = repeat_ui(ui, features) | int(ui, "Count", &mut k) | axis_ui(ui, axis) | vec3(ui, "Axis through", center) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
-        Feature::Mirror { plane, features, offset } => repeat_ui(ui, features) | plane_ui(ui, plane) | num(ui, "Plane offset", offset),
+        Feature::CircularPattern { count, axis, angle_deg, features, center } => { let mut k = *count as f64; let c = repeat_ui(ui, features, can) | int(ui, "Count", &mut k) | axis_ui(ui, axis) | vec3(ui, "Axis through", center) | num(ui, "Angle °", angle_deg); *count = k.clamp(1.0, 360.0) as u32; c }
+        Feature::Mirror { plane, features, offset } => repeat_ui(ui, features, can) | plane_ui(ui, plane) | num(ui, "Plane offset", offset),
     }
 }
 
 
 /// Which steps a pattern or mirror repeats: a list of step numbers, or none for the whole part.
-fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
+fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>, can: &[usize]) -> bool {
     let mut c = false;
     if features.is_empty() {
         ui.label("Repeats: the whole part so far");
@@ -797,7 +798,9 @@ fn repeat_ui(ui: &mut egui::Ui, features: &mut Vec<usize>) -> bool {
         }
         if let Some(i) = del { features.remove(i); c = true; }
     }
-    if ui.small_button("+ Add step").clicked() { let l = features.last().map_or(0, |l| l + 1); features.push(l); c = true; }
+    // The nearest earlier step that is not repeated yet, kept in the order they were made.
+    let next = can.iter().rev().find(|k| !features.contains(k)).copied();
+    if ui.add_enabled(next.is_some(), egui::Button::new("+ Add step").small()).clicked() { features.extend(next); features.sort_unstable(); c = true; }
     c
 }
 
@@ -1896,8 +1899,8 @@ impl App {
     fn asm_ribbon(&mut self, ui: &mut egui::Ui) {
         group(ui, "PARTS", |ui| {
             if tbtn(ui, false, true, "＋", "New part", "Start a new part and model it") { self.exec(Command::AddPart { name: None }); self.set_rib(Rib::Sketch); self.cam.target = [0.0; 3]; self.cam.dist = 220.0; }
-            if tbtn(ui, false, true, "⇪", "Insert", "Bring the parts of another .cuba design into this assembly") {
-                if let Some(p) = self.file_dialog(false, "cuba", "Cuba design") { self.exec(Command::ImportPart { path: p }); self.fit(); }
+            if tbtn(ui, false, true, "⇪", "Insert", "Bring the parts of another design into this assembly: .cuba, STEP, IGES, STL or 3MF") {
+                if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "step", "stp", "igs", "iges", "stl", "3mf"]).pick_file() { self.exec(Command::ImportPart { path: p.to_string_lossy().into_owned() }); self.fit(); }
             }
         });
         group(ui, "MATES", |ui| {
@@ -2099,7 +2102,10 @@ impl App {
 
     fn extrude(&mut self) {
         self.finish_sketch();
-        if let Some(k) = self.last_sketch() { self.add(Feature::Extrude { sketch: k, distance: 10.0, symmetric: false, op: Op::Join, taper_deg: 0.0, through_all: false, thin: 0.0 }); self.set_rib(Rib::Solid); self.live_start(); }
+        if let Some(k) = self.last_sketch() {
+            // Open lines have no inside to fill: they become a wall.
+            let open = matches!(&self.doc.items[k].f, Feature::Sketch { shapes, construction, .. } if { let s = crate::model::solid_shapes(shapes, construction); !s.is_empty() && s.iter().all(|s| matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })) });
+            self.add(Feature::Extrude { sketch: k, distance: 10.0, symmetric: false, op: Op::Join, taper_deg: 0.0, through_all: false, thin: if open { 2.0 } else { 0.0 } }); self.set_rib(Rib::Solid); self.live_start(); }
     }
 
     /// Open the on-canvas value for the step just added, if it is set by one number.
@@ -2239,7 +2245,7 @@ impl App {
         group(ui, "PATTERN", |ui| {
             let features = crate::model::last_repeatable(&self.doc.items);
             if tbtn(ui, false, solid, "⋯", "Linear", "Repeat the last step in a row (a hole stays a hole); set the steps in its panel") || solid && self.pressed("Linear pattern") { self.add(Feature::Pattern { count: 3, step: [50.0, 0.0, 0.0], features: features.clone(), count2: 1, step2: [0.0; 3] }); }
-            if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") || solid && self.pressed("Circular pattern") { let c = self.mid(); self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone(), center: [c[0], c[1], 0.0] }); }
+            if tbtn(ui, false, solid, "✲", "Circular", "Repeat the last step around an axis; set the steps in its panel") || solid && self.pressed("Circular pattern") { let m = self.mid(); let c = crate::model::round_axis(&self.doc.items).unwrap_or([m[0], m[1]]); self.add(Feature::CircularPattern { count: 6, axis: Axis::Z, angle_deg: 360.0, features: features.clone(), center: [c[0], c[1], 0.0] }); }
             if tbtn(ui, false, solid, "⇋", "Mirror", "Mirror the last step across a plane; set the steps in its panel") || solid && self.pressed("Mirror") { let c = self.mid(); self.add(Feature::Mirror { plane: PlaneSel::YZ, features, offset: c[0] }); }
             if tbtn(ui, false, solid, "✥", "Move", "Move or turn the whole part so far") { self.add(Feature::Move { at: [0.0; 3], rot: [0.0; 3] }); }
         });
@@ -2346,7 +2352,8 @@ impl App {
                 if ui.button("✎ Edit sketch").clicked() { self.start_edit(i); self.look_at_plane(); self.rib = Rib::Sketch; return; }
             }
             let mut f = self.doc.items[i].f.clone();
-            let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
+            let can = crate::model::repeatable(&self.doc.items[..i]);
+            let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f, &can)).inner;
             if changed {
                 // Typing 1, 2 in one field (or dragging it) is one change to undo, not one per keystroke.
                 let wid = ui.ctx().memory(|m| m.focused()).or(ui.ctx().dragged_id());
@@ -2406,6 +2413,8 @@ impl App {
     /// Assembly view: part edges, picking faces for mates, selecting and dragging parts.
     fn asm_view(&mut self, p: &egui::Painter, v: &View, zb: &ZBuf, owner: &[(usize, u32, Vec<V3>)], resp: &egui::Response, hover: Option<Pos2>, _rect: Rect) {
         use crate::asm::{apply, unapply, Mate};
+        // A drag moves the part it was started on: by the time it counts as a drag the pointer has moved on.
+        let hover = if self.tool == Tool::Move && resp.drag_started_by(egui::PointerButton::Primary) { resp.ctx.input(|i| i.pointer.press_origin()).or(hover) } else { hover };
         // Part edges are drawn by the GPU view.
         let found = hover.and_then(|h| zb.at(h)).map(|k| zb.id[k]).filter(|&id| id != u32::MAX)
             .and_then(|id| owner.iter().rev().find(|o| id >= o.1).map(|o| (o, (id - o.1) as usize)));
@@ -3220,6 +3229,11 @@ impl App {
         if self.autosave.0.elapsed().as_secs() < 60 || self.recover.is_some() || self.loading.is_some() { return; }
         self.autosave.0 = std::time::Instant::now();
         if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() { return; }
+        // Nothing unsaved is nothing to recover after a crash.
+        if !self.dirty() {
+            if self.autosave.1 != 0 { if let Some(p) = autosave_path() { let _ = std::fs::remove_file(p); } self.autosave.1 = 0; }
+            return;
+        }
         let j = self.doc.design_json();
         let h = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); j.hash(&mut h); h.finish() };
         if h == self.autosave.1 { return; }
