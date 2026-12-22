@@ -14,7 +14,7 @@ server); a phone viewer without sketching (smaller, but not really Cuba); the en
 ## Steps
 1. **Browser on a computer:** the full window, with open, save and export.
 2. **Speed:** engine in the background on several cores, saved designs shown at once, small rebuilds.
-3. **Phone layout:** one finger orbits, two zoom and pan, large buttons, panels that slide up.
+3. **Phone layout** (done): one finger orbits, two zoom and pan, large buttons, panels that slide up. It is in `studio/src/gui/phone.rs`, and is used when the page is under 640 wide or 480 high.
 4. **Offline:** opens without internet after the first visit, and installs on the home screen.
 
 ## How it works

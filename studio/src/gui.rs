@@ -73,6 +73,15 @@ enum Rib { Sketch, Solid, Modify, Inspect, Assemble }
 
 const ACCENT: Color32 = Color32::from_rgb(38, 120, 220);
 
+#[cfg(target_arch = "wasm32")]
+mod phone;
+
+/// A small button in a list; full finger size in the phone layout.
+fn sbtn<'a>(ui: &egui::Ui, t: &'a str) -> egui::Button<'a> {
+    let b = egui::Button::new(t);
+    if ui.spacing().interact_size.y > 30.0 { b.min_size(Vec2::splat(36.0)) } else { b.small() }
+}
+
 /// Ribbon tool button: big icon over a short label (like other CAD ribbons). True when clicked.
 fn tbtn(ui: &mut egui::Ui, on: bool, enabled: bool, icon: &str, label: &str, hint: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(66.0, 56.0), if enabled { Sense::click() } else { Sense::hover() });
@@ -237,8 +246,24 @@ struct App {
     fit_after_build: bool,
     /// A menu command that opens a file dialog, run two frames later so the menu is gone first.
     later: Option<(&'static str, u8)>,
+    /// Phone layout (browser only, see gui/phone.rs), and how far from a point a click still takes it.
+    phone: bool,
+    reach: f32,
     /// Two fingers are on the view: they zoom and move it, and nothing else, until both lift.
     fingers: bool,
+    #[cfg(target_arch = "wasm32")]
+    num_keys: bool,
+    #[cfg(target_arch = "wasm32")]
+    typing: bool,
+    /// Fit the view when the running build is done.
+    #[cfg(target_arch = "wasm32")]
+    fit_built: bool,
+    #[cfg(target_arch = "wasm32")]
+    sheet_tool: Tool,
+    #[cfg(target_arch = "wasm32")]
+    sheet: phone::Sheet,
+    #[cfg(target_arch = "wasm32")]
+    sheet_sel: Option<usize>,
     /// Commands that need the finished model, held back until it is built (browser only).
     #[cfg(target_arch = "wasm32")]
     waiting: std::collections::VecDeque<Command>,
@@ -436,7 +461,13 @@ impl ZBuf {
 fn wide(ui: &mut egui::Ui, w: f32, v: egui::DragValue) -> egui::Response {
     ui.scope(|ui| { ui.spacing_mut().interact_size.x = w; ui.add(v) }).inner
 }
-fn dv<N: egui::emath::Numeric>(v: &mut N) -> egui::DragValue<'_> { egui::DragValue::new(v).custom_parser(calc) }
+/// In the phone layout a finger that scrolls past a number must not change it: numbers are typed.
+static TYPED_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn per_px(v: f64) -> f64 { if TYPED_ONLY.load(std::sync::atomic::Ordering::Relaxed) { 0.0 } else { v } }
+fn dv<N: egui::emath::Numeric>(v: &mut N) -> egui::DragValue<'_> {
+    let d = egui::DragValue::new(v).custom_parser(calc);
+    if TYPED_ONLY.load(std::sync::atomic::Ordering::Relaxed) { d.speed(0.0).custom_formatter(|x, _| format!("{}", (x * 1e4).round() / 1e4)) } else { d }
+}
 
 pub fn calc(src: &str) -> Option<f64> {
     struct P<'a> { s: &'a [u8], i: usize }
@@ -521,17 +552,17 @@ fn autosave_path() -> Option<std::path::PathBuf> {
 }
 
 fn num(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
-    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(0.5).max_decimals(3)).changed() }).inner
+    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(per_px(0.5)).max_decimals(3)).changed() }).inner
 }
 /// A whole-number field (counts, step numbers): no decimals shown.
 fn int(ui: &mut egui::Ui, label: &str, v: &mut f64) -> bool {
-    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(0.1).max_decimals(0)).changed() }).inner
+    ui.horizontal(|ui| { ui.label(label); ui.add(dv(v).speed(per_px(0.1)).max_decimals(0)).changed() }).inner
 }
 fn vec3(ui: &mut egui::Ui, label: &str, v: &mut [f64; 3]) -> bool {
     ui.horizontal(|ui| {
         ui.label(label);
         let mut c = false;
-        for x in v.iter_mut() { c |= ui.add(dv(x).speed(0.5).max_decimals(3)).changed(); }
+        for x in v.iter_mut() { c |= ui.add(dv(x).speed(per_px(0.5)).max_decimals(3)).changed(); }
         c
     }).inner
 }
@@ -879,7 +910,19 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
-            fingers: false,
+            phone: false, reach: 1.0, fingers: false,
+            #[cfg(target_arch = "wasm32")]
+            num_keys: false,
+            #[cfg(target_arch = "wasm32")]
+            typing: false,
+            #[cfg(target_arch = "wasm32")]
+            fit_built: false,
+            #[cfg(target_arch = "wasm32")]
+            sheet_tool: Tool::Select,
+            #[cfg(target_arch = "wasm32")]
+            sheet: phone::Sheet::None,
+            #[cfg(target_arch = "wasm32")]
+            sheet_sel: None,
             #[cfg(target_arch = "wasm32")]
             waiting: Default::default(),
             #[cfg(target_arch = "wasm32")]
@@ -1087,6 +1130,7 @@ impl App {
         let Some(p) = self.ask.clone() else { return };
         let name = self.path.as_deref().and_then(|x| std::path::Path::new(x).file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "this design".into());
         let r = egui::Modal::new(egui::Id::NULL.with("save_changes")).show(ctx, |ui| {
+            if self.phone { ui.set_max_width(ctx.content_rect().width() - 60.0); }
             ui.heading("Save changes?");
             ui.label(format!("Save changes to {name} before {}?", match p { Pending::Close => "closing", Pending::New => "starting a new design", Pending::Open(_) => "opening another file" }));
             ui.add_space(6.0);
@@ -1401,7 +1445,7 @@ impl App {
         let mut best: Option<(Ent, f32)> = None;
         for (si, s) in self.sk_shapes.iter().enumerate() {
             for (i, q) in sk::ref_points(s).into_iter().enumerate() {
-                if let Some(c) = pr(q) { let d = (c - h).length(); if d < 9.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::P([si, i]), d)); } }
+                if let Some(c) = pr(q) { let d = (c - h).length(); if d < 9.0 * self.reach && best.is_none_or(|b| d < b.1) { best = Some((Ent::P([si, i]), d)); } }
             }
         }
         if best.is_some() { return best.map(|b| b.0); }
@@ -1414,7 +1458,7 @@ impl App {
                     let ab = b - a;
                     let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
                     let d = (a + ab * t - h).length();
-                    if d < 6.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::L([si, j]), d)); }
+                    if d < 6.0 * self.reach && best.is_none_or(|b| d < b.1) { best = Some((Ent::L([si, j]), d)); }
                 }
             }
             if matches!(s, Shape2::Circle { .. } | Shape2::Polygon { .. }) {
@@ -1422,12 +1466,12 @@ impl App {
                 let r = self.radius(si);
                 let ring: Vec<Pos2> = (0..32).filter_map(|k| { let a = std::f64::consts::TAU * k as f64 / 32.0; pr([c[0] + r * a.cos(), c[1] + r * a.sin()]) }).collect();
                 let d = ring.iter().map(|q| (*q - h).length()).fold(f32::MAX, f32::min);
-                if d < 7.0 && best.is_none_or(|b| d < b.1) { best = Some((Ent::C(si), d)); }
+                if d < 7.0 * self.reach && best.is_none_or(|b| d < b.1) { best = Some((Ent::C(si), d)); }
             }
         }
         if best.is_some() { return best.map(|b| b.0); }
         // Nothing of the sketch there: the origin, then the axes.
-        if pr([0.0, 0.0]).is_some_and(|c| (c - h).length() < 9.0) { return Some(Ent::O); }
+        if pr([0.0, 0.0]).is_some_and(|c| (c - h).length() < 9.0 * self.reach) { return Some(Ent::O); }
         let near_line = |a: [f64; 2], b: [f64; 2]| -> f32 {
             let (Some(a), Some(b)) = (pr(a), pr(b)) else { return f32::MAX };
             let ab = b - a;
@@ -1436,8 +1480,8 @@ impl App {
         };
         let e = 1e4;
         let (dx, dy) = (near_line([-e, 0.0], [e, 0.0]), near_line([0.0, -e], [0.0, e]));
-        if dx < 6.0 && dx <= dy { return Some(Ent::AX); }
-        if dy < 6.0 { return Some(Ent::AY); }
+        if dx < 6.0 * self.reach && dx <= dy { return Some(Ent::AX); }
+        if dy < 6.0 * self.reach { return Some(Ent::AY); }
         None
     }
 
@@ -1652,7 +1696,7 @@ impl App {
         ui.horizontal(|ui| {
             let corner = only(1, 0, 0) && matches!(self.sk_shapes[ps[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(corner, egui::Button::new("◜ Round corner")).on_hover_text("1 vertex between two straight sides").clicked() { self.round_corner(ps[0]); }
-            wide(ui, 66.0, dv(&mut self.round_r).prefix("r ").suffix(" mm").speed(0.2).range(0.01..=1e4));
+            wide(ui, 66.0, dv(&mut self.round_r).prefix("r ").suffix(" mm").speed(per_px(0.2)).range(0.01..=1e4));
             let side = only(0, 1, 0) && matches!(self.sk_shapes[ls[0][0]], Shape2::Poly { .. });
             if ui.add_enabled(side, egui::Button::new("⌒ Arc ⇄ line")).on_hover_text("Bend a straight side into an arc, or straighten an arc").clicked() {
                 let l = ls[0];
@@ -1668,7 +1712,7 @@ impl App {
             if ui.add_enabled(shapes_sel.len() == 1, egui::Button::new("⧈ Offset")).on_hover_text("Copy the selected shape at a distance (+ outward, − inward)").clicked() {
                 match geom2::offset(&self.sk_shapes[shapes_sel[0]], self.offset_d) { Ok(s) => { self.sk_shapes.push(s); self.sk_solve(); } Err(e) => self.error = e }
             }
-            wide(ui, 66.0, dv(&mut self.offset_d).prefix("d ").suffix(" mm").speed(0.2));
+            wide(ui, 66.0, dv(&mut self.offset_d).prefix("d ").suffix(" mm").speed(per_px(0.2)));
         });
         ui.horizontal(|ui| {
             if ui.add_enabled(!shapes_sel.is_empty(), egui::Button::new("┄ Construction")).on_hover_text("Make the selected shapes guides only (dashed): they hold constraints but never become solid. Click again to make them solid").clicked() {
@@ -1681,7 +1725,7 @@ impl App {
         ui.separator();
         ui.label(format!("Constraints ({})", self.sk_cons.len()));
         let mut change: Option<Vec<Con>> = None;
-        egui::ScrollArea::vertical().id_salt("cons").show(ui, |ui| {
+        egui::ScrollArea::new([false, !self.phone]).id_salt("cons").show(ui, |ui| {
             for i in 0..self.sk_cons.len() {
                 ui.horizontal(|ui| {
                     let mut c = self.sk_cons[i];
@@ -1698,7 +1742,7 @@ impl App {
                             ui.memory_mut(|m| if !m.has_focus(id) { m.request_focus(id) });
                             ui.ctx().request_repaint();
                         }
-                        let r = ui.add(dv(v).speed(0.2).max_decimals(3));
+                        let r = ui.add(dv(v).speed(per_px(0.2)).max_decimals(3));
                         if go { r.scroll_to_me(None); }
                         if r.changed() {
                             let mut all = self.sk_cons.clone();
@@ -1791,62 +1835,85 @@ impl App {
         self.cam.yaw = yaw; self.cam.pitch = pitch;
     }
 
+    /// The file's name, with a dot when it has unsaved changes.
+    fn design_name(&self) -> String {
+        let name = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
+        if self.title_gen.1 { format!("● {name}") } else { name }
+    }
+    fn file_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(RichText::new("File").size(13.5), |ui| {
+            if ui.button("🗋  New").clicked() { self.request(Pending::New, ui.ctx()); ui.close(); }
+            if ui.button("📂  Open…").clicked() { self.later = Some(("Open…", 2)); ui.close(); }
+            if !self.recent.is_empty() {
+                ui.menu_button("🕘  Open recent", |ui| {
+                    for p in self.recent.clone() {
+                        let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p.clone());
+                        if ui.button(name).on_hover_text(&p).clicked() { self.request(Pending::Open(p), ui.ctx()); ui.close(); }
+                    }
+                });
+            }
+            if ui.button("⌘  Command palette").on_hover_text("Ctrl+K").clicked() { self.palette = Some((String::new(), 0)); ui.close(); }
+            if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.later = Some(("Save", 2)); ui.close(); }
+            if ui.button("💾  Save as…").clicked() { self.later = Some(("Save as…", 2)); ui.close(); }
+            ui.separator();
+            if ui.button("⇪  Import STEP / IGES…").clicked() { self.later = Some(("Import STEP / IGES", 2)); ui.close(); }
+            ui.menu_button("⇩  Export", |ui| {
+                if ui.button("STEP (other CAD)").clicked() { self.later = Some(("Export STEP", 2)); ui.close(); }
+                if ui.button("STL (3D printing)").clicked() { self.later = Some(("Export STL", 2)); ui.close(); }
+                if ui.button("3MF (slicers, keeps parts)").clicked() { self.later = Some(("Export 3MF", 2)); ui.close(); }
+                if ui.button("Drawing (SVG, 4 views)").clicked() { self.later = Some(("Export drawing", 2)); ui.close(); }
+            });
+            if crate::update::managed() {
+                ui.separator();
+                ui.menu_button("⟳  Updates", |ui| {
+                    let mut on = crate::update::enabled();
+                    if ui.checkbox(&mut on, "Update automatically").on_hover_text("Once a day Cuba asks GitHub for a newer version, downloads it and installs it when you close Cuba. Nothing about you or your designs is sent.").changed() { crate::update::set_enabled(on); }
+                    if ui.add_enabled(self.upd_rx.is_none(), egui::Button::new("Check for updates now")).clicked() {
+                        self.upd_forced = true; self.upd_msg = Some("Checking for updates…".into());
+                        self.upd_rx = crate::update::check(ui.ctx(), true); ui.close();
+                    }
+                });
+            }
+        });
+    }
+    fn part_box(&mut self, ui: &mut egui::Ui) {
+        let mut a = self.doc.active;
+        egui::ComboBox::from_id_salt("part").selected_text(format!("✎ {}", self.doc.parts[a].name)).show_ui(ui, |ui| { for (i, p) in self.doc.parts.iter().enumerate() { ui.selectable_value(&mut a, i, &p.name); } }).response.on_hover_text("The part you are editing");
+        if a != self.doc.active { self.finish_sketch(); self.tool = Tool::Select; self.selected = None; self.exec(Command::SelectPart { index: a }); self.fit(); }
+    }
+    fn material_box(&mut self, ui: &mut egui::Ui) {
+        let mut m = self.doc.material.clone();
+        egui::ComboBox::from_id_salt("mat").selected_text(format!("◼ {m}")).show_ui(ui, |ui| { for n in MATERIALS { ui.selectable_value(&mut m, n.to_string(), n); } }).response.on_hover_text("Material of the part");
+        if m != self.doc.material { self.exec(Command::Material { name: m }); }
+    }
+    fn ribbon(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| match self.rib {
+            Rib::Sketch => self.rib_sketch(ui),
+            Rib::Solid => self.rib_solid(ui),
+            Rib::Modify => self.rib_modify(ui),
+            Rib::Inspect => self.rib_inspect(ui),
+            Rib::Assemble => self.asm_ribbon(ui),
+        });
+    }
+
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let logo = self.logo.get_or_insert_with(|| ui.ctx().load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([64, 64], include_bytes!("../assets/icon-64.rgba")), egui::TextureOptions::LINEAR)).clone();
             ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(20.0)));
             ui.label(RichText::new("Cuba").strong().size(16.0).color(Color32::from_gray(235)));
             ui.add_space(8.0);
-            ui.menu_button(RichText::new("File").size(13.5), |ui| {
-                if ui.button("🗋  New").clicked() { self.request(Pending::New, ui.ctx()); ui.close(); }
-                if ui.button("📂  Open…").clicked() { self.later = Some(("Open…", 2)); ui.close(); }
-                if !self.recent.is_empty() {
-                    ui.menu_button("🕘  Open recent", |ui| {
-                        for p in self.recent.clone() {
-                            let name = std::path::Path::new(&p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(p.clone());
-                            if ui.button(name).on_hover_text(&p).clicked() { self.request(Pending::Open(p), ui.ctx()); ui.close(); }
-                        }
-                    });
-                }
-                if ui.button("⌘  Command palette").on_hover_text("Ctrl+K").clicked() { self.palette = Some((String::new(), 0)); ui.close(); }
-                if ui.button("💾  Save").on_hover_text("Ctrl+S").clicked() { self.later = Some(("Save", 2)); ui.close(); }
-                if ui.button("💾  Save as…").clicked() { self.later = Some(("Save as…", 2)); ui.close(); }
-                ui.separator();
-                if ui.button("⇪  Import STEP / IGES…").clicked() { self.later = Some(("Import STEP / IGES", 2)); ui.close(); }
-                ui.menu_button("⇩  Export", |ui| {
-                    if ui.button("STEP (other CAD)").clicked() { self.later = Some(("Export STEP", 2)); ui.close(); }
-                    if ui.button("STL (3D printing)").clicked() { self.later = Some(("Export STL", 2)); ui.close(); }
-                    if ui.button("3MF (slicers, keeps parts)").clicked() { self.later = Some(("Export 3MF", 2)); ui.close(); }
-                    if ui.button("Drawing (SVG, 4 views)").clicked() { self.later = Some(("Export drawing", 2)); ui.close(); }
-                });
-                if crate::update::managed() {
-                    ui.separator();
-                    ui.menu_button("⟳  Updates", |ui| {
-                        let mut on = crate::update::enabled();
-                        if ui.checkbox(&mut on, "Update automatically").on_hover_text("Once a day Cuba asks GitHub for a newer version, downloads it and installs it when you close Cuba. Nothing about you or your designs is sent.").changed() { crate::update::set_enabled(on); }
-                        if ui.add_enabled(self.upd_rx.is_none(), egui::Button::new("Check for updates now")).clicked() {
-                            self.upd_forced = true; self.upd_msg = Some("Checking for updates…".into());
-                            self.upd_rx = crate::update::check(ui.ctx(), true); ui.close();
-                        }
-                    });
-                }
-            });
+            self.file_menu(ui);
             ui.add_space(4.0);
             if ui.add(egui::Button::new(RichText::new("⟲").size(16.0)).frame(false)).on_hover_text("Undo (Ctrl+Z)").clicked() { self.exec(Command::Undo); }
             if ui.add(egui::Button::new(RichText::new("⟳").size(16.0)).frame(false)).on_hover_text("Redo (Ctrl+Y)").clicked() { self.exec(Command::Redo); }
             ui.separator();
             if self.doc.assembly() {
-                let mut a = self.doc.active;
-                egui::ComboBox::from_id_salt("part").selected_text(format!("✎ {}", self.doc.parts[a].name)).show_ui(ui, |ui| { for (i, p) in self.doc.parts.iter().enumerate() { ui.selectable_value(&mut a, i, &p.name); } }).response.on_hover_text("The part you are editing");
-                if a != self.doc.active { self.finish_sketch(); self.tool = Tool::Select; self.selected = None; self.exec(Command::SelectPart { index: a }); self.fit(); }
+                self.part_box(ui);
             }
-            let name = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
-            ui.label(RichText::new(if self.title_gen.1 { format!("● {name}") } else { name }).color(Color32::from_gray(200))).on_hover_text(if self.title_gen.1 { "Unsaved changes (Ctrl+S saves)" } else { "Saved" });
+            ui.label(RichText::new(self.design_name()).color(Color32::from_gray(200))).on_hover_text(if self.title_gen.1 { "Unsaved changes (Ctrl+S saves)" } else { "Saved" });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.toggle_value(&mut self.beginner, "❓ Hints").on_hover_text("Show tips for beginners");
-                let mut m = self.doc.material.clone();
-                egui::ComboBox::from_id_salt("mat").selected_text(format!("◼ {m}")).show_ui(ui, |ui| { for n in MATERIALS { ui.selectable_value(&mut m, n.to_string(), n); } }).response.on_hover_text("Material of the part");
-                if m != self.doc.material { self.exec(Command::Material { name: m }); }
+                self.material_box(ui);
             });
         });
         ui.add_space(2.0);
@@ -1862,13 +1929,7 @@ impl App {
         egui::Frame::new().fill(Color32::from_rgb(44, 48, 57)).inner_margin(egui::Margin::symmetric(8, 5)).corner_radius(4.0).show(ui, |ui| {
             ui.set_min_height(74.0);
             ui.set_max_height(74.0);
-            ui.horizontal(|ui| match self.rib {
-                Rib::Sketch => self.rib_sketch(ui),
-                Rib::Solid => self.rib_solid(ui),
-                Rib::Modify => self.rib_modify(ui),
-                Rib::Inspect => self.rib_inspect(ui),
-                Rib::Assemble => self.asm_ribbon(ui),
-            });
+            self.ribbon(ui);
         });
     }
 
@@ -2013,7 +2074,7 @@ impl App {
         let n = self.doc.parts.len();
         self.asm_sel = self.asm_sel.min(n - 1);
         let mut act = None;
-        egui::ScrollArea::vertical().id_salt("parts").max_height(ui.available_height() * 0.4).show(ui, |ui| {
+        egui::ScrollArea::new([false, !self.phone]).id_salt("parts").max_height(ui.available_height() * 0.4).show(ui, |ui| {
             for (i, p) in self.doc.parts.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let c = PALETTE[i % PALETTE.len()];
@@ -2024,11 +2085,11 @@ impl App {
                     if self.doc.part_fail(i).is_some() { t = t.color(Color32::from_rgb(240, 90, 70)); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        if ui.small_button("🗑").on_hover_text("Delete part").clicked() { act = Some(Command::DeletePart { index: i }); }
-                        if ui.small_button("⧉").on_hover_text("Copy part").clicked() { act = Some(Command::CopyPart { index: i }); }
-                        if ui.small_button(if p.hidden { "◌" } else { "👁" }).on_hover_text("Show / hide").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: None, hidden: Some(!p.hidden) }); }
-                        if ui.small_button(if p.fixed { "📌" } else { "○" }).on_hover_text("Grounded: mates never move it").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: Some(!p.fixed), hidden: None }); }
-                        if ui.small_button("✎").on_hover_text("Edit this part's features").clicked() { act = Some(Command::SelectPart { index: i }); }
+                        if ui.add(sbtn(ui, "🗑")).on_hover_text("Delete part").clicked() { act = Some(Command::DeletePart { index: i }); }
+                        if ui.add(sbtn(ui, "⧉")).on_hover_text("Copy part").clicked() { act = Some(Command::CopyPart { index: i }); }
+                        if ui.add(sbtn(ui, if p.hidden { "◌" } else { "👁" })).on_hover_text("Show / hide").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: None, hidden: Some(!p.hidden) }); }
+                        if ui.add(sbtn(ui, if p.fixed { "📌" } else { "○" })).on_hover_text("Grounded: mates never move it").clicked() { act = Some(Command::SetPart { index: i, name: None, at: None, rot: None, fixed: Some(!p.fixed), hidden: None }); }
+                        if ui.add(sbtn(ui, "✎")).on_hover_text("Edit this part's features").clicked() { act = Some(Command::SelectPart { index: i }); }
                         // The name takes what room is left and is cut short with … if it does not fit.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if ui.add(egui::Button::selectable(self.asm_sel == i, t).truncate()).on_hover_text(&p.name).clicked() { self.asm_sel = i; }
@@ -2059,12 +2120,12 @@ impl App {
             let (a, b) = m.parts();
             ui.horizontal(|ui| {
                 ui.label(format!("{}. {}: {} ↔ {}", k + 1, m.name(), names.get(a).map_or("?", |s| s), names.get(b).map_or("?", |s| s)));
-                if ui.small_button("🗑").clicked() { act = Some(Command::DeleteMate { index: k }); }
+                if ui.add(sbtn(ui, "🗑")).clicked() { act = Some(Command::DeleteMate { index: k }); }
             });
             if let crate::asm::Mate::Planar { offset, flip, .. } = m {
                 let (mut o, mut f) = (*offset, *flip);
                 ui.horizontal(|ui| {
-                    wide(ui, 88.0, dv(&mut o).prefix("   gap ").suffix(" mm").speed(0.2));
+                    wide(ui, 88.0, dv(&mut o).prefix("   gap ").suffix(" mm").speed(per_px(0.2)));
                     ui.checkbox(&mut f, "flush");
                 });
                 if o != *offset || f != *flip {
@@ -2090,20 +2151,28 @@ impl App {
         if self.beginner { ui.weak("Tip: + New part to model another piece, then come back and use mates: Concentric puts a pin in a hole, Planar sits faces together. 📌 parts never move."); }
     }
 
+    fn plane_offset(&mut self, ui: &mut egui::Ui) {
+        wide(ui, 96.0, dv(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(per_px(0.5))).on_hover_text("Move the sketch plane along its normal");
+    }
+
     fn rib_sketch(&mut self, ui: &mut egui::Ui) {
         group(ui, "PLANE", |ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     let mut p = self.sk_plane;
                     let mut clicked = false;
-                    for (o, n, h) in [(PlaneSel::XY, "Top XY", "Sketch on the ground plane"), (PlaneSel::XZ, "Front XZ", "Sketch on the front plane"), (PlaneSel::YZ, "Right YZ", "Sketch on the side plane")] {
-                        clicked |= ui.selectable_value(&mut p, o, n).on_hover_text(h).clicked();
+                    let planes = [(PlaneSel::XY, "Top XY", "Sketch on the ground plane"), (PlaneSel::XZ, "Front XZ", "Sketch on the front plane"), (PlaneSel::YZ, "Right YZ", "Sketch on the side plane")];
+                    if self.phone {
+                        let now = planes.iter().find(|x| x.0 == p).map_or("", |x| x.1);
+                        egui::ComboBox::from_id_salt("sk_plane").width(92.0).selected_text(now).show_ui(ui, |ui| for (o, n, _) in planes { clicked |= ui.selectable_value(&mut p, o, n).clicked(); });
+                    } else {
+                        for (o, n, h) in planes { clicked |= ui.selectable_value(&mut p, o, n).on_hover_text(h).clicked(); }
                     }
-                    if self.sk_frame.is_some() { ui.weak("(on an angled plane)"); }
+                    if self.sk_frame.is_some() && !self.phone { ui.weak("(on an angled plane)"); }
                     if p != self.sk_plane || (self.sk_frame.is_some() && clicked) { self.sk_plane = p; self.sk_frame = None; self.sk_shapes.clear(); self.sk_cons.clear(); self.sk_constr.clear(); self.sk_info = None; self.look_at_plane(); }
                 });
                 ui.horizontal(|ui| {
-                    wide(ui, 96.0, dv(&mut self.sk_off).prefix("offset ").suffix(" mm").speed(0.5)).on_hover_text("Move the sketch plane along its normal");
+                    if !self.phone { self.plane_offset(ui); }
                     let on = self.tool == Tool::SketchFace;
                     if ui.selectable_label(on, "⬚ On face").on_hover_text("Click a flat face of the part: the sketch plane moves onto it").clicked() { self.tool = if on { Tool::Select } else { Tool::SketchFace }; }
                 });
@@ -2122,6 +2191,8 @@ impl App {
         if self.tool == Tool::Polygon {
             group(ui, "OPTIONS", |ui| { let mut k = self.poly_n as f64; wide(ui, 62.0, dv(&mut k).prefix("sides ").range(3.0..=64.0)); self.poly_n = k as u32; });
         }
+        // The drawing tools come first on a phone; the offset is further along.
+        if self.phone { group(ui, "PLANE OFFSET", |ui| self.plane_offset(ui)); }
         let on = self.sketching();
         if big_btn(ui, on, "✔", "Finish sketch", Color32::from_rgb(46, 140, 80)) { self.finish_sketch(); self.set_rib(Rib::Solid); }
     }
@@ -2174,7 +2245,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| { thread_ui(ui, &mut self.hole_thread); });
                     ui.horizontal(|ui| {
-                        if self.hole_thread.is_empty() { wide(ui, 70.0, dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(0.2)); }
+                        if self.hole_thread.is_empty() { wide(ui, 70.0, dv(&mut self.hole_d).prefix("Ø ").suffix(" mm").speed(per_px(0.2))); }
                         let d = head_base(&self.hole_thread, self.hole_d);
                         hole_kind_ui(ui, &mut self.hole_kind, d);
                     });
@@ -2290,6 +2361,30 @@ impl App {
         let failed = self.doc.fail.as_ref().filter(|f| f.0 == l.item).map(|f| f.1.clone());
         let bad = bad || failed.is_some();
         let mut end = None;
+        // No keys on a phone: a box that opens the number keyboard, and buttons for a step up or down.
+        if self.phone {
+            let mut x = v;
+            egui::Area::new(egui::Id::NULL.with("live_phone")).pivot(egui::Align2::CENTER_BOTTOM).fixed_pos(Pos2::new(rect.center().x, rect.max.y - 10.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+                    ui.set_width((rect.width() - 50.0).min(360.0));
+                    ui.label(RichText::new(name).strong());
+                    if let Some(e) = &failed { let e: String = e.chars().take(150).collect(); ui.label(RichText::new(format!("Does not build: {e}")).size(12.0).color(Color32::from_rgb(240, 110, 90))); }
+                    ui.horizontal(|ui| {
+                        let step = if v.abs() < 10.0 { 0.5 } else { 1.0 };
+                        if ui.add(egui::Button::new(RichText::new("−").size(20.0)).min_size(Vec2::splat(44.0))).clicked() { x -= step; }
+                        ui.add_sized([108.0, 44.0], dv(&mut x).suffix(format!(" {unit}")).max_decimals(3).speed(0.2));
+                        if ui.add(egui::Button::new(RichText::new("+").size(20.0)).min_size(Vec2::splat(44.0))).clicked() { x += step; }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.add(egui::Button::new("Cancel").min_size(Vec2::new(92.0, 42.0))).clicked() { end = Some(false); }
+                        if ui.add(egui::Button::new(RichText::new("✔ OK").strong().color(Color32::WHITE)).fill(Color32::from_rgb(46, 140, 80)).min_size(Vec2::new(92.0, 42.0))).clicked() { end = Some(true); }
+                    });
+                });
+            });
+            if x != v && self.doc.items.get(l.item).is_some_and(|it| live_ok(&it.f, x)) { self.live_set(x); }
+            if let Some(k) = end { self.live_end(k); }
+            return;
+        }
         egui::Area::new(egui::Id::NULL.with("live_value")).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.center().x - 210.0, rect.max.y - 38.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.set_width(396.0);
@@ -2405,7 +2500,7 @@ impl App {
         ui.separator();
         let mut act = None;
         let n_items = self.doc.items.len();
-        egui::ScrollArea::vertical().id_salt("tl").show(ui, |ui| {
+        egui::ScrollArea::new([false, !self.phone]).id_salt("tl").show(ui, |ui| {
             for (i, it) in self.doc.items.iter().enumerate() {
                 let failed = self.doc.fail.as_ref().is_some_and(|f| f.0 == i);
                 ui.horizontal(|ui| {
@@ -2414,10 +2509,10 @@ impl App {
                     if failed { txt = txt.color(Color32::from_rgb(240, 90, 70)); }
                     else if self.doc.warning(i).is_some() { txt = txt.color(Color32::from_rgb(240, 190, 60)); }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("🗑").on_hover_text("Delete").clicked() { act = Some(Command::Delete { index: i }); }
-                        if ui.add_enabled(i + 1 < n_items, egui::Button::new("▼").small()).on_hover_text("Move later in the history").clicked() { act = Some(Command::Reorder { index: i, to: i + 1 }); }
-                        if ui.add_enabled(i > 0, egui::Button::new("▲").small()).on_hover_text("Move earlier in the history").clicked() { act = Some(Command::Reorder { index: i, to: i - 1 }); }
-                        if ui.small_button(if it.off { "○" } else { "●" }).on_hover_text("Suppress / enable").clicked() { act = Some(Command::Suppress { index: i, off: !it.off }); }
+                        if ui.add(sbtn(ui, "🗑")).on_hover_text("Delete").clicked() { act = Some(Command::Delete { index: i }); }
+                        if ui.add_enabled(i + 1 < n_items, sbtn(ui, "▼")).on_hover_text("Move later in the history").clicked() { act = Some(Command::Reorder { index: i, to: i + 1 }); }
+                        if ui.add_enabled(i > 0, sbtn(ui, "▲")).on_hover_text("Move earlier in the history").clicked() { act = Some(Command::Reorder { index: i, to: i - 1 }); }
+                        if ui.add(sbtn(ui, if it.off { "○" } else { "●" })).on_hover_text("Suppress / enable").clicked() { act = Some(Command::Suppress { index: i, off: !it.off }); }
                         // The name takes what room is left and is cut short with … if it does not fit.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if ui.add(egui::Button::selectable(self.selected == Some(i), txt).truncate()).on_hover_text(format!("Step {}: {} (click to edit)", i + 1, it.f.name())).clicked() { self.selected = Some(i); }
@@ -2441,7 +2536,7 @@ impl App {
             }
             let mut f = self.doc.items[i].f.clone();
             let can = crate::model::repeatable(&self.doc.items[..i]);
-            let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f, &can)).inner;
+            let changed = egui::ScrollArea::new([false, !self.phone]).id_salt("props").show(ui, |ui| feature_ui(ui, &mut f, &can)).inner;
             if changed {
                 // Typing 1, 2 in one field (or dragging it) is one change to undo, not one per keystroke.
                 let wid = ui.ctx().memory(|m| m.focused()).or(ui.ctx().dragged_id());
@@ -2588,7 +2683,8 @@ impl App {
         let gesture = self.fingers || two.is_some();
         self.fingers = gesture && ui.input(|i| i.any_touches());
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), if gesture { Sense::hover() } else { Sense::click_and_drag() });
-        let href = (ui.ctx().content_rect().height() - 230.0).max(200.0);
+        let win = ui.ctx().content_rect().size();
+        let href = (if self.phone { win.x.min(win.y - 230.0) } else { win.y - 230.0 }).max(200.0);
         if gesture {
             self.drag = None; self.sel_drag = None; self.drag_pt = None; self.move_part = None;
             if let Some(l) = &mut self.live { l.drag = None; }
@@ -2608,7 +2704,7 @@ impl App {
         let arrow = if self.live.is_some() { self.live_arrow_px(&View::new(&self.cam, rect, href)) } else { None };
         if let (Some((b, t, _)), true) = (arrow, resp.drag_started_by(egui::PointerButton::Primary)) {
             if let (Some(h), Some(v)) = (resp.interact_pointer_pos(), self.live_cur()) {
-                let near = { let ab = t - b; let k = ((h - b).dot(ab) / ab.length_sq()).clamp(0.0, 1.0); (b + ab * k - h).length() < 14.0 };
+                let near = { let ab = t - b; let k = ((h - b).dot(ab) / ab.length_sq()).clamp(0.0, 1.0); (b + ab * k - h).length() < 14.0 * self.reach };
                 if near { if let Some(l) = &mut self.live { l.drag = Some((v, h)); l.text.clear(); } }
             }
         }
@@ -2773,7 +2869,7 @@ impl App {
                         let ab = b - a;
                         let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
                         let dd = (a + ab * t - h).length();
-                        if dd < 8.0 && hover_edge.is_none_or(|x| dd < x.1) { hover_edge = Some((ei, dd)); }
+                        if dd < 8.0 * self.reach && hover_edge.is_none_or(|x| dd < x.1) { hover_edge = Some((ei, dd)); }
                     }
                 }
             }
@@ -2960,12 +3056,12 @@ impl App {
                             // The ends of an edge are the corners.
                             for (q, sp, z, end) in [(w[0], pa, za, k == 0), (w[1], pb, zb2, k + 2 == e.len())] {
                                 let d = (sp - h).length();
-                                if end && d < 12.0 && zb.visible(sp, z) && corner.is_none_or(|c| d < c.1) { corner = Some((q, d)); }
+                                if end && d < 12.0 * self.reach && zb.visible(sp, z) && corner.is_none_or(|c| d < c.1) { corner = Some((q, d)); }
                             }
                             let ab = pb - pa;
                             let t = ((h - pa).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
                             let d = (pa + ab * t - h).length();
-                            if d < 6.0 && on_edge.is_none_or(|c| d < c.1) {
+                            if d < 6.0 * self.reach && on_edge.is_none_or(|c| d < c.1) {
                                 let q = [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t, w[0][2] + (w[1][2] - w[0][2]) * t];
                                 if zb.visible(pa + ab * t, za + (zb2 - za) * t) { on_edge = Some((q, d)); }
                             }
@@ -2988,7 +3084,7 @@ impl App {
                 p.line_segment([*pa, *pb], Stroke::new(2.0, Color32::from_rgb(120, 230, 255)));
                 let dd = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let l = (dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2]).sqrt();
-                let g = p.layout_no_wrap(format!("{l:.3} mm  (dx {:.2}, dy {:.2}, dz {:.2})", dd[0], dd[1], dd[2]), egui::FontId::proportional(15.0), Color32::WHITE);
+                let g = p.layout_no_wrap(format!("{l:.3} mm  (dx {:.2}, dy {:.2}, dz {:.2})", dd[0], dd[1], dd[2]), egui::FontId::proportional(if self.phone { 13.5 } else { 15.0 }), Color32::WHITE);
                 // Above the middle of the line, and never past the edge of the view.
                 let at = *pa + (*pb - *pa) * 0.5 - Vec2::new(g.size().x / 2.0, 16.0 + g.size().y);
                 let x = at.x.min(rect.max.x - g.size().x - 6.0).max(rect.min.x + 6.0);
@@ -3024,7 +3120,7 @@ impl App {
             if matches!(self.tool, Tool::Line | Tool::Spline) && resp.clicked() {
                 if let Some(q) = resp.interact_pointer_pos().and_then(at) {
                     let first = self.poly_pts.first().and_then(|f| v.project(to3(&self.sk_pl(), *f))).map(|x| x.0);
-                    let close = self.poly_pts.len() >= 3 && first.zip(resp.interact_pointer_pos()).is_some_and(|(f, h)| (f - h).length() < 10.0);
+                    let close = self.poly_pts.len() >= 3 && first.zip(resp.interact_pointer_pos()).is_some_and(|(f, h)| (f - h).length() < 10.0 * self.reach);
                     if close {
                         self.take_poly(true);
                     } else if self.poly_pts.last() != Some(&q) {
@@ -3081,7 +3177,7 @@ impl App {
             }
             // Trim: highlight the piece under the pointer, click to delete it.
             if self.tool == Tool::Trim {
-                let tol = 8.0 * self.cam.dist as f64 / v.focal as f64;
+                let tol = 8.0 * self.reach as f64 * self.cam.dist as f64 / v.focal as f64;
                 if let Some(h) = hover.and_then(|h| v.on_plane(h, &skpl)) {
                     let all: Vec<usize> = (0..self.sk_shapes.len()).collect();
                     let pcs = geom2::pieces(&self.sk_shapes, &all);
@@ -3146,6 +3242,7 @@ impl App {
         }
 
         // View cube-ish buttons and hint.
+        if !self.phone {
         let mut b = |label: &str, at: Vec2, yaw: f32, pitch: f32| {
             let r = Rect::from_min_size(rect.right_top() + at, Vec2::new(54.0, 22.0));
             let resp = ui.put(r, egui::Button::new(label).small());
@@ -3158,8 +3255,16 @@ impl App {
         if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 62.0), Vec2::new(112.0, 22.0)), egui::Button::new("Fit view").small()).clicked() { self.fit(); }
         let o = self.cam.ortho;
         if ui.put(Rect::from_min_size(rect.right_top() + Vec2::new(-120.0, 88.0), Vec2::new(112.0, 22.0)), egui::Button::new(if o { "▣ Orthographic" } else { "◩ Perspective" }).small().selected(o)).on_hover_text("Switch between perspective and orthographic (true-scale) view (5)").clicked() { self.cam.ortho = !o; self.persp_back = false; }
-
-        if self.beginner {
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self.phone {
+            if self.beginner {
+                let g = p.layout(self.phone_hint().into(), egui::FontId::proportional(13.5), Color32::from_gray(190), (rect.width() - 24.0).max(80.0));
+                p.galley(rect.left_top() + Vec2::new(12.0, 8.0), g, Color32::from_gray(190));
+            }
+            self.phone_actions(&ui.ctx().clone(), rect);
+        }
+        if self.beginner && !self.phone {
             let hint = match self.tool {
                 Tool::Select => if self.blender_nav { "Left or middle drag: orbit · Shift+middle drag: pan · Scroll: zoom · Double-click: fit" } else { "Left-drag: orbit · Middle-drag: pan · Scroll: zoom · Double-click: fit" },
                 Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot => "Drag on the grid to draw (snaps to 1 mm). Shapes inside shapes become holes. Then Finish or Extrude.",
@@ -3315,13 +3420,14 @@ impl App {
             if i.key_pressed(egui::Key::Enter) { run = hits.get(sel).map(|h| h.0); }
             if i.key_pressed(egui::Key::Escape) { close = true; }
         });
-        egui::Window::new("palette").title_bar(false).resizable(false).fixed_size([440.0, 0.0]).anchor(egui::Align2::CENTER_TOP, [0.0, 90.0]).show(ctx, |ui| {
+        egui::Window::new("palette").title_bar(false).resizable(false).fixed_size([(ctx.content_rect().width() - 40.0).min(440.0), 0.0]).anchor(egui::Align2::CENTER_TOP, [0.0, if self.phone { 52.0 } else { 90.0 }]).show(ctx, |ui| {
             let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Type a command: extrude, fillet, top view, export…").desired_width(f32::INFINITY));
             te.request_focus();
             ui.add_space(4.0);
-            for (k, (n, key, h)) in hits.iter().take(10).enumerate() {
+            for (k, (n, key, h)) in hits.iter().take(if self.phone { 5 } else { 10 }).enumerate() {
                 let r = ui.horizontal(|ui| {
                     let t = ui.selectable_label(k == sel, RichText::new(*n).strong());
+                    if self.phone { return t; }
                     ui.label(RichText::new(*h).size(12.0).color(Color32::from_gray(150)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if !key.is_empty() { ui.label(RichText::new(*key).size(11.5).color(Color32::from_gray(130))); } });
                     t
@@ -3361,6 +3467,7 @@ impl App {
         }).unwrap_or_default();
         // Modal, and it stays until Restore or Discard: Esc must never throw away recoverable work.
         egui::Modal::new(egui::Id::NULL.with("recover")).show(ctx, |ui| {
+            if self.phone { ui.set_max_width(ctx.content_rect().width() - 60.0); }
             ui.heading("Recover unsaved work?");
             ui.label(format!("Cuba closed without saving last time. A copy of that design was kept ({when})."));
             ui.add_space(6.0);
@@ -3380,7 +3487,7 @@ impl App {
         let (area, com) = crate::model::mass_props(&self.doc.mesh);
         let rho = crate::model::density(&self.doc.material);
         let mut open = true;
-        egui::Window::new("Mass properties").open(&mut open).resizable(false).default_pos([320.0, 140.0]).show(ctx, |ui| {
+        egui::Window::new("Mass properties").open(&mut open).resizable(false).default_pos(if self.phone { [12.0, 70.0] } else { [320.0, 140.0] }).show(ctx, |ui| {
             egui::Grid::new("mass").num_columns(2).striped(true).show(ui, |ui| {
                 ui.label("Material"); ui.label(RichText::new(&self.doc.material).strong()); ui.end_row();
                 ui.label("Volume"); ui.label(RichText::new(format!("{:.3} cm³", self.doc.volume / 1000.0)).strong()); ui.end_row();
@@ -3523,6 +3630,12 @@ impl eframe::App for App {
         }
         if !modal && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { let as_new = ui.input(|i| i.modifiers.shift); self.save(as_new); }
         if self.show_keys { self.keys_window(&ui.ctx().clone()); }
+        #[cfg(target_arch = "wasm32")]
+        if self.phone_check(&ui.ctx().clone()) {
+            self.phone_ui(ui);
+            self.box_keys = ui.ctx().text_edit_focused();
+            return;
+        }
         egui::Panel::top("top").frame(egui::Frame::new().fill(Color32::from_rgb(33, 36, 43)).inner_margin(egui::Margin::symmetric(8, 6))).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status").frame(egui::Frame::new().fill(Color32::from_rgb(33, 36, 43)).inner_margin(egui::Margin::symmetric(8, 4))).show(ui, |ui| {
             if self.tab == Tab::Design { self.timeline_strip(ui); ui.separator(); }
