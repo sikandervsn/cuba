@@ -433,9 +433,10 @@ fn thin_regions(shapes: &[Shape2], t: f64) -> Result<Vec<Region2>, String> {
     for s in shapes {
         let open = matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. });
         if open {
-            let Shape2::Poly { .. } = s else { return Err("a thin extrude of an open curve needs a line (Line tool), not a spline".into()) };
-            let (prof, _) = crate::geom2::sheet_profile(s, t, t * 0.5, 0.5)?;
-            out.extend(regions(&[prof])?);
+            match s {
+                Shape2::Spline { pts, .. } => out.push(Region2 { outer: thin_spline(pts, t)?, holes: vec![] }),
+                _ => out.extend(regions(&[crate::geom2::thin_line(s, t)?])?),
+            }
         } else {
             let outer = crate::geom2::offset(s, t / 2.0)?.outline()?;
             let inner = crate::geom2::offset(s, -t / 2.0)?.outline()?;
@@ -444,6 +445,55 @@ fn thin_regions(shapes: &[Shape2], t: f64) -> Result<Vec<Region2>, String> {
     }
     if out.is_empty() { return Err("the sketch has nothing to thicken".into()); }
     Ok(out)
+}
+
+/// The outline of a wall `t` thick along an open spline: a smooth curve on each side, square ends.
+fn thin_spline(pts: &[[f64; 2]], t: f64) -> Result<Loop2, String> {
+    let v = |p: [f64; 2]| Vec2::new(p[0], p[1]);
+    let side = |h: f64| -> Result<Vec<[[f64; 2]; 4]>, String> {
+        let mut out = Vec::new();
+        for b in crate::geom2::spline_bez(pts, false) {
+            // The curve moved sideways by `h` at parameter `u`, and its derivative there.
+            let at = |u: f64| -> Result<([f64; 2], [f64; 2]), String> {
+                let w = 1.0 - u;
+                let p = [0, 1].map(|k| w * w * w * b[0][k] + 3.0 * w * w * u * b[1][k] + 3.0 * w * u * u * b[2][k] + u * u * u * b[3][k]);
+                let d = [0, 1].map(|k| 3.0 * (w * w * (b[1][k] - b[0][k]) + 2.0 * w * u * (b[2][k] - b[1][k]) + u * u * (b[3][k] - b[2][k])));
+                let e = [0, 1].map(|k| 6.0 * (w * (b[2][k] - 2.0 * b[1][k] + b[0][k]) + u * (b[3][k] - 2.0 * b[2][k] + b[1][k])));
+                let l = d[0].hypot(d[1]);
+                if l < 1e-9 { return Err("two points of the curve are at the same place".into()); }
+                let f = 1.0 - h * (d[0] * e[1] - d[1] * e[0]) / (l * l * l);
+                if f <= 1e-3 { return Err("the curve bends too tightly for this wall: make the wall thinner".into()); }
+                Ok(([p[0] - h * d[1] / l, p[1] + h * d[0] / l], [d[0] * f, d[1] * f]))
+            };
+            // As few pieces as keep within 2 microns of the true curve: every piece is a face.
+            let mut n = 1;
+            loop {
+                let k = 1.0 / n as f64;
+                let (mut c, mut off) = (Vec::new(), 0.0f64);
+                for i in 0..n {
+                    let ((p, dp), (q, dq)) = (at(i as f64 * k)?, at((i + 1) as f64 * k)?);
+                    let b = [p, [p[0] + dp[0] * k / 3.0, p[1] + dp[1] * k / 3.0], [q[0] - dq[0] * k / 3.0, q[1] - dq[1] * k / 3.0], q];
+                    for u in [0.25, 0.5, 0.75] {
+                        let (w, (r, d)) = (1.0 - u, at((i as f64 + u) * k)?);
+                        let g = [0, 1].map(|j| w * w * w * b[0][j] + 3.0 * w * w * u * b[1][j] + 3.0 * w * u * u * b[2][j] + u * u * u * b[3][j] - r[j]);
+                        off = off.max((g[0] * d[1] - g[1] * d[0]).abs() / d[0].hypot(d[1]).max(1e-12));
+                    }
+                    c.push(b);
+                }
+                if off < 0.002 || n >= 16 { out.extend(c); break; }
+                n += 1;
+            }
+        }
+        Ok(out)
+    };
+    let (right, left) = (side(-t / 2.0)?, side(t / 2.0)?);
+    let (Some(r0), Some(r1), Some(l0), Some(l1)) = (right.first(), right.last(), left.first(), left.last()) else { return Err("the curve needs at least 2 points".into()) };
+    let (from, to) = (Seg2::Line { a: v(l0[0]), b: v(r0[0]) }, Seg2::Line { a: v(r1[3]), b: v(l1[3]) });
+    let mut segs: Vec<Seg2> = right.iter().map(|c| Seg2::Cubic { p0: v(c[0]), p1: v(c[1]), p2: v(c[2]), p3: v(c[3]) }).collect();
+    segs.push(to);
+    segs.extend(left.iter().rev().map(|c| Seg2::Cubic { p0: v(c[3]), p1: v(c[2]), p2: v(c[1]), p3: v(c[0]) }));
+    segs.push(from);
+    Ok(Loop2 { segs })
 }
 
 /// A shape as a chain of sketch segments, open or closed (for surfaces).
@@ -478,7 +528,7 @@ pub fn regions(shapes: &[Shape2]) -> Result<Vec<Region2>, String> {
             out.push((Region2 { outer: lp, holes: vec![] }, b));
         }
     }
-    if out.is_empty() { return Err("sketch is empty".into()); }
+    if out.is_empty() { return Err(if shapes.is_empty() { "sketch is empty" } else { "the lines are open: close the outline, or give Extrude a thin wall" }.into()); }
     Ok(out.into_iter().map(|r| r.0).collect())
 }
 
@@ -2300,6 +2350,30 @@ mod file_version {
     }
 }
 
+#[cfg(test)]
+mod pattern_and_wall {
+    use super::*;
+    fn cmd(v: Value) -> Command { serde_json::from_value(v).unwrap() }
+    fn run(cs: Value) -> Doc { let mut d = Doc::default(); for c in cs.as_array().unwrap() { d.run(cmd(c.clone())).unwrap(); } assert!(d.fail.is_none(), "{:?}", d.fail); d }
+    fn vol(d: &Doc) -> f64 { d.info()["volume_mm3"].as_f64().unwrap() }
+    #[test]
+    fn thin_wall_along_open_curves() {
+        let wall = |shape: Value, t: f64| vol(&run(json!([{"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":0,"constraints":[],"shapes":[shape]}},
+            {"cmd":"add","feature":{"type":"Extrude","sketch":0,"distance":10,"thin":t}}])));
+        // A wall centred on a curve holds length x thickness x height, however it bends.
+        let pts = [[11.0, 0.0], [22.0, -4.0], [34.0, -14.0], [42.0, -20.0]];
+        let len: f64 = crate::geom2::spline_bez(&pts, false).iter().map(|b| {
+            let p = |u: f64| { let w = 1.0 - u; [0, 1].map(|k| w * w * w * b[0][k] + 3.0 * w * w * u * b[1][k] + 3.0 * w * u * u * b[2][k] + u * u * u * b[3][k]) };
+            (0..2000).map(|i| { let (a, c) = (p(i as f64 / 2000.0), p((i + 1) as f64 / 2000.0)); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()
+        }).sum();
+        let v = wall(json!({"shape":"Spline","pts":pts,"closed":false}), 2.5);
+        assert!((v - len * 25.0).abs() < 0.002 * v, "{v} vs {}", len * 25.0);
+        // A line running into a tangent half circle.
+        let v = wall(json!({"shape":"Poly","pts":[[0,0],[20,0],[20,16]],"bulge":[0,1],"closed":false}), 2.0);
+        let want = (20.0 + PI * 8.0) * 20.0;
+        assert!((v - want).abs() < 0.5, "{v} vs {want}");
+    }
+}
 
 #[cfg(test)]
 mod mates_on_exact_faces {

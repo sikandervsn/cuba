@@ -2099,7 +2099,10 @@ impl App {
 
     fn extrude(&mut self) {
         self.finish_sketch();
-        if let Some(k) = self.last_sketch() { self.add(Feature::Extrude { sketch: k, distance: 10.0, symmetric: false, op: Op::Join, taper_deg: 0.0, through_all: false, thin: 0.0 }); self.set_rib(Rib::Solid); self.live_start(); }
+        if let Some(k) = self.last_sketch() {
+            // Open lines have no inside to fill: they become a wall.
+            let open = matches!(&self.doc.items[k].f, Feature::Sketch { shapes, construction, .. } if { let s = crate::model::solid_shapes(shapes, construction); !s.is_empty() && s.iter().all(|s| matches!(s, Shape2::Poly { closed: false, .. } | Shape2::Spline { closed: false, .. })) });
+            self.add(Feature::Extrude { sketch: k, distance: 10.0, symmetric: false, op: Op::Join, taper_deg: 0.0, through_all: false, thin: if open { 2.0 } else { 0.0 } }); self.set_rib(Rib::Solid); self.live_start(); }
     }
 
     /// Open the on-canvas value for the step just added, if it is set by one number.
