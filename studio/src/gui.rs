@@ -2318,7 +2318,7 @@ impl App {
             ui.separator();
             if let Feature::Sketch { constraints, .. } = &self.doc.items[i].f {
                 ui.label(format!("{} constraints", constraints.len()));
-                if ui.button("✎ Edit sketch").clicked() { self.start_edit(i); self.rib = Rib::Sketch; return; }
+                if ui.button("✎ Edit sketch").clicked() { self.start_edit(i); self.look_at_plane(); self.rib = Rib::Sketch; return; }
             }
             let mut f = self.doc.items[i].f.clone();
             let changed = egui::ScrollArea::vertical().id_salt("props").show(ui, |ui| feature_ui(ui, &mut f)).inner;
