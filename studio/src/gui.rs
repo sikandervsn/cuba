@@ -1905,7 +1905,7 @@ impl App {
                 let (ic, lb) = n.split_once(' ').unwrap_or(("", n));
                 if tbtn(ui, self.tool == Tool::Mate(k as u8), true, ic, lb, h) { self.tool = Tool::Mate(k as u8); self.mate_a = None; }
             }
-            if tbtn(ui, self.tool == Tool::Move, true, "✥", "Move", "Drag a part; mates keep it where they must") { self.tool = Tool::Move; }
+            if tbtn(ui, self.tool == Tool::Move, true, "✥", "Move", "Drag a part; mates keep it where they must") { self.tool = if self.tool == Tool::Move { Tool::Select } else { Tool::Move }; }
         });
         group(ui, "CHECK", |ui| {
             if tbtn(ui, false, true, "⚠", "Interference", "Find parts that overlap") || self.pressed("Interference") {
