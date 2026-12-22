@@ -686,7 +686,12 @@ fn repeat(items: &[Item], i: usize, features: &[usize], body: Option<Body>, copi
         return Ok(Some(join_all(v)?));
     }
     let mut body = body;
-    for &j in features {
+    // In the order they were made, whatever order they were listed in: a hole listed before the
+    // boss it goes through would be filled again by the next boss.
+    let mut order = features.to_vec();
+    order.sort_unstable();
+    order.dedup();
+    for j in order {
         if j >= i { return Err(format!("a pattern can only repeat earlier steps (step {} is not before it)", j + 1)); }
         if items[j].off { continue; }
         let (tool, op) = tool_body(items, j)?;
@@ -2356,6 +2361,15 @@ mod pattern_and_wall {
     fn cmd(v: Value) -> Command { serde_json::from_value(v).unwrap() }
     fn run(cs: Value) -> Doc { let mut d = Doc::default(); for c in cs.as_array().unwrap() { d.run(cmd(c.clone())).unwrap(); } assert!(d.fail.is_none(), "{:?}", d.fail); d }
     fn vol(d: &Doc) -> f64 { d.info()["volume_mm3"].as_f64().unwrap() }
+    #[test]
+    fn a_pattern_repeats_steps_in_the_order_they_were_made() {
+        let with = |f: Value| run(json!([{"cmd":"add","feature":{"type":"Cylinder","base":[0,0,0],"radius":30,"height":5}},
+            {"cmd":"add","feature":{"type":"Cylinder","base":[24,0,0],"radius":4,"height":15}},
+            {"cmd":"add","feature":{"type":"Hole","at":[24,0,15],"axis":"Z","diameter":3,"depth":15,"thread":"","kind":{"style":"Simple"}}},
+            {"cmd":"add","feature":{"type":"CircularPattern","count":4,"axis":"Z","angle_deg":360,"features":f}}]));
+        let want = PI * (900.0 * 5.0 + 4.0 * (16.0 * 10.0 - 2.25 * 15.0));
+        for f in [json!([1, 2]), json!([2, 1]), json!([2, 1, 2])] { let v = vol(&with(f)); assert!((v - want).abs() < 1.0, "{v} vs {want}"); }
+    }
     #[test]
     fn thin_wall_along_open_curves() {
         let wall = |shape: Value, t: f64| vol(&run(json!([{"cmd":"add","feature":{"type":"Sketch","plane":"XY","offset":0,"constraints":[],"shapes":[shape]}},

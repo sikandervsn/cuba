@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Changes whenever anything that can change a step's result changes: the engine, this format.
-const SALT: &str = concat!("cuba-steps-1|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
+const SALT: &str = concat!("cuba-steps-2|engine solidcraft v0.59.0|cuba ", env!("CARGO_PKG_VERSION"));
 const MAGIC: &[u8; 8] = b"CUBASTP3";
 /// The folder's size cap.
 const MAX_BYTES: u64 = 1 << 30;
