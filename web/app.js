@@ -79,11 +79,15 @@ if (globalThis.visualViewport && matchMedia('(pointer: coarse)').matches) {
   visualViewport.addEventListener('scroll', fit);
 }
 
+// Everything is fetched from next to this file: each version of Cuba lives in a folder of its own, so a
+// browser that kept files of an older version cannot mix the two.
+const here = (f) => new URL(f, import.meta.url);
+
 // The program, unpacked and compiled while it downloads.
 async function program() {
-  const r = await fetch('cuba_bg.wasm.gz');
+  const r = await fetch(here('cuba_bg.wasm.gz'));
   if (!r.ok) throw Error('Cuba could not be downloaded (' + r.status + '). Check the connection and reload.');
-  const size = await fetch('size.json').then((x) => x.json()).catch(() => ({ gz: 0 }));
+  const size = await fetch(here('size.json')).then((x) => x.json()).catch(() => ({ gz: 0 }));
   let got = 0;
   const count = new TransformStream({ transform(c, o) {
     got += c.length;
@@ -103,7 +107,7 @@ try {
   const asked = +new URLSearchParams(location.search).get('workers'); // for tests
   const n = asked || Math.max(2, Math.min(navigator.hardwareConcurrency || 4, phone ? 4 : 8));
   for (let i = 0; i < n; i++) {
-    const w = new Worker('worker.js', { type: 'module', name: 'cuba-' + i });
+    const w = new Worker(here('worker.js'), { type: 'module', name: 'cuba-' + i });
     w.onerror = (e) => cubaHost.failed(e.message || 'a worker did not start');
     w.onmessage = (e) => { if (e.data.failed) cubaHost.failed(e.data.failed); };
     w.postMessage({ module, memory: wasm.memory });
