@@ -237,6 +237,9 @@ struct App {
     fit_after_build: bool,
     /// A menu command that opens a file dialog, run two frames later so the menu is gone first.
     later: Option<(&'static str, u8)>,
+    /// Commands that need the finished model, held back until it is built (browser only).
+    #[cfg(target_arch = "wasm32")]
+    waiting: std::collections::VecDeque<Command>,
     /// Edit count the window title was last worked out at, and its unsaved mark.
     title_gen: (u64, bool),
     picked: Vec<[f64; 3]>,
@@ -870,6 +873,8 @@ impl App {
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
             sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
+            #[cfg(target_arch = "wasm32")]
+            waiting: Default::default(),
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (crate::plat::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
     }
@@ -884,6 +889,12 @@ impl App {
         self.doc.defer = c.is_modelling();
         // An overlap found before a change may no longer be true: check again rather than show it.
         if c.is_modelling() || matches!(c, Command::AddMate { .. } | Command::EditMate { .. } | Command::DeleteMate { .. } | Command::ImportPart { .. }) { self.interf = None; }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let reads = !c.is_modelling() && !matches!(c, Command::Save { .. });
+            if reads && (self.build.is_some() || self.doc.is_stale()) { self.waiting.push_back(c); return; }
+            self.doc.defer = !matches!(c, Command::ExportStep { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } | Command::ExportDrawing { .. });
+        }
         self.error = match self.doc.run(c) { Ok(_) => String::new(), Err(e) => e };
         self.doc.defer = false;
     }
@@ -891,9 +902,10 @@ impl App {
     /// Once a frame in a browser: files the user picked, files to hand over, work done by the workers.
     #[cfg(target_arch = "wasm32")]
     fn web_tick(&mut self, ctx: &egui::Context) {
-        let busy = self.build.is_some() || self.loading.is_some() || self.play.is_some() || self.doc.is_stale();
+        let busy = self.build.is_some() || self.loading.is_some() || self.play.is_some() || !self.waiting.is_empty() || self.doc.is_stale();
         if busy { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         while let Some((what, p)) = crate::web::next_file() { self.picked_file(what, p, ctx); }
+        if self.build.is_none() && !self.doc.is_stale() { if let Some(c) = self.waiting.pop_front() { self.exec(c); } }
         crate::web::hand_over(self.title_gen.1);
     }
 
