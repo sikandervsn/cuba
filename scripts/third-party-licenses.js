@@ -1,4 +1,4 @@
-// Writes THIRD_PARTY_LICENSES.txt: the licence and notice texts of every crate built into cuba.exe.
+// Writes THIRD_PARTY_LICENSES.txt: the licence and notice texts of every crate built into cuba (Windows and Linux).
 // Run from the repo root after changing dependencies:  node scripts/third-party-licenses.js
 const { execFileSync } = require("child_process");
 const fs = require("fs");
@@ -6,7 +6,7 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const meta = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--locked",
-  "--filter-platform", "x86_64-pc-windows-msvc", "--manifest-path", path.join(root, "studio", "Cargo.toml")],
+  "--filter-platform", "x86_64-pc-windows-msvc", "--filter-platform", "x86_64-unknown-linux-gnu", "--manifest-path", path.join(root, "studio", "Cargo.toml")],
   { maxBuffer: 1 << 28 }).toString());
 
 // Crates reachable from cuba through normal (non-dev, non-build) dependencies.
@@ -115,7 +115,10 @@ for (const p of pkgs) {
 
 let out = `Third-party software in Cuba\n\n` +
   `cuba.exe is built from the crates below. Each is used under its own licence (shown in brackets),\n` +
-  `which the Cuba License does not change. Their licence and notice texts follow.\n\n`;
+  `which the Cuba License does not change. Their licence and notice texts follow.\n\n` +
+  `The Linux version also carries a few symbols taken from Noto Sans Math, Noto Sans Symbols, Noto Sans\n` +
+  `Symbols 2 and Noto Emoji (SIL Open Font License 1.1, copyright the Noto Project Authors) and from Hack.\n` +
+  `The texts of both licences are below, with epaint_default_fonts.\n\n`;
 for (const p of pkgs) out += `  ${p.name} ${p.version} [${p.license || "see text"}]\n`;
 for (const [text, g] of groups)
   out += `\n${"=".repeat(78)}\n${g.name}, used by: ${[...new Set(g.crates)].join(", ")}\n${"=".repeat(78)}\n\n${text}\n`;
