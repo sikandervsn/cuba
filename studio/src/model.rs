@@ -2166,6 +2166,15 @@ fn first_part() -> Part { Part { fixed: true, ..Part::new("Part 1".into()) } }
 pub const FILE_FORMAT: u64 = 3;
 
 fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
+    // Another CAD's file: each solid in it is a part.
+    if [".step", ".stp", ".igs", ".iges", ".stl", ".3mf"].iter().any(|e| path.to_ascii_lowercase().ends_with(e)) {
+        std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+        let part = |name: String, body: Option<usize>| Part { features: vec![Item { f: Feature::Import { path: path.into(), op: Op::Join, body }, off: false }], ..Part::new(name) };
+        let names = step_solids(path);
+        if names.len() > 1 { return Ok((names.into_iter().enumerate().map(|(k, n)| part(n, Some(k))).collect(), vec![])); }
+        let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
+        return Ok((vec![part(name, None)], vec![]));
+    }
     let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
     if let Some(f) = v.get("cuba").and_then(|f| f.as_u64()).filter(|f| *f > FILE_FORMAT) {

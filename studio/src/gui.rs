@@ -1899,8 +1899,8 @@ impl App {
     fn asm_ribbon(&mut self, ui: &mut egui::Ui) {
         group(ui, "PARTS", |ui| {
             if tbtn(ui, false, true, "＋", "New part", "Start a new part and model it") { self.exec(Command::AddPart { name: None }); self.set_rib(Rib::Sketch); self.cam.target = [0.0; 3]; self.cam.dist = 220.0; }
-            if tbtn(ui, false, true, "⇪", "Insert", "Bring the parts of another .cuba design into this assembly") {
-                if let Some(p) = self.file_dialog(false, "cuba", "Cuba design") { self.exec(Command::ImportPart { path: p }); self.fit(); }
+            if tbtn(ui, false, true, "⇪", "Insert", "Bring the parts of another design into this assembly: .cuba, STEP, IGES, STL or 3MF") {
+                if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "step", "stp", "igs", "iges", "stl", "3mf"]).pick_file() { self.exec(Command::ImportPart { path: p.to_string_lossy().into_owned() }); self.fit(); }
             }
         });
         group(ui, "MATES", |ui| {
