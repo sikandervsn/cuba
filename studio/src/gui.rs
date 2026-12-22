@@ -1864,8 +1864,8 @@ impl App {
             std::thread::spawn(move || {
                 let t = std::time::Instant::now();
                 let p = run();
-                // Closed by a person takes longer than this: no window came up at all.
-                let failed = p.is_none() && t.elapsed().as_millis() < 250;
+                // Closed this soon, it may never have come up: say so instead of nothing.
+                let failed = p.is_none() && t.elapsed().as_millis() < 1500;
                 let _ = tx.send(if failed { Err(()) } else { Ok(p) });
                 ctx.request_repaint();
             });
@@ -1896,7 +1896,7 @@ impl App {
                 self.chosen(then, p.to_string_lossy().into_owned(), ctx);
             }
             Ok(Ok(None)) => self.waiting = None,
-            _ => { self.waiting = None; self.error = "No file window could be opened: install xdg-desktop-portal or zenity".into(); }
+            _ => { self.waiting = None; self.error = "No file chosen. If no file window came up, install xdg-desktop-portal-gtk or zenity".into(); }
         }
     }
     fn chosen(&mut self, then: Then, path: String, ctx: &egui::Context) {
