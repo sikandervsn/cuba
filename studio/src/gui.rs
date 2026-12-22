@@ -961,7 +961,8 @@ impl App {
     /// Changed since it was opened or saved (an empty new design never counts).
     fn dirty(&mut self) -> bool {
         if self.sketch_pending() { return true; }
-        if self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
+        // An empty design is nothing to save, unless it was emptied: then its file still holds the old one.
+        if self.path.is_none() && self.doc.parts.iter().all(|p| p.features.is_empty()) && self.doc.items.is_empty() && self.doc.parts.len() < 2 { return false; }
         self.design_hash() != self.saved
     }
     /// A sketch is open with work in it that is not in the design yet.
