@@ -851,6 +851,9 @@ const MORE_KEYS: &[(&str, &[(&str, &str)])] = &[
 /// An action that would throw away unsaved changes.
 #[derive(Clone)]
 enum Pending { Close, New, Open(String) }
+/// What a picked file is for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pick { Open, Insert, Import }
 
 impl App {
     fn new() -> App {
@@ -1671,6 +1674,23 @@ impl App {
         }
     }
 
+    /// Let the user choose a file, then open, insert or import it.
+    fn pick(&mut self, what: Pick, ctx: &egui::Context) {
+        let (label, exts): (&str, &[&str]) = match what {
+            Pick::Open => ("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]),
+            Pick::Insert => ("All supported", &["cuba", "step", "stp", "igs", "iges", "stl", "3mf"]),
+            Pick::Import => ("STEP / IGES", &["step", "stp", "igs", "iges"]),
+        };
+        if let Some(p) = rfd::FileDialog::new().add_filter(label, exts).pick_file() { self.picked_file(what, p.to_string_lossy().into_owned(), ctx); }
+    }
+    fn picked_file(&mut self, what: Pick, p: String, ctx: &egui::Context) {
+        match what {
+            Pick::Open => self.request(Pending::Open(p), ctx),
+            Pick::Insert => { self.exec(Command::ImportPart { path: p }); self.fit(); }
+            Pick::Import => self.import_file(p),
+        }
+    }
+
     fn file_dialog(&mut self, save: bool, ext: &str, desc: &str) -> Option<String> {
         let d = rfd::FileDialog::new().add_filter(desc, &[ext]);
         let stem = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().into_owned())
@@ -1903,7 +1923,7 @@ impl App {
         group(ui, "PARTS", |ui| {
             if tbtn(ui, false, true, "＋", "New part", "Start a new part and model it") { self.exec(Command::AddPart { name: None }); self.set_rib(Rib::Sketch); self.cam.target = [0.0; 3]; self.cam.dist = 220.0; }
             if tbtn(ui, false, true, "⇪", "Insert", "Bring the parts of another design into this assembly: .cuba, STEP, IGES, STL or 3MF") {
-                if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "step", "stp", "igs", "iges", "stl", "3mf"]).pick_file() { self.exec(Command::ImportPart { path: p.to_string_lossy().into_owned() }); self.fit(); }
+                self.pick(Pick::Insert, &ui.ctx().clone());
             }
         });
         group(ui, "MATES", |ui| {
@@ -2098,7 +2118,7 @@ impl App {
         });
         group(ui, "INSERT", |ui| {
             if tbtn(ui, false, true, "⇪", "Import", "Bring in a STEP or IGES solid from other CAD") {
-                if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.import_file(p.to_string_lossy().into_owned()); }
+                self.pick(Pick::Import, &ui.ctx().clone());
             }
         });
     }
@@ -3111,7 +3131,7 @@ impl App {
         let sk = |me: &mut App, t: Tool| { if me.rib != Rib::Sketch { me.set_rib(Rib::Sketch); } me.sk_tool(t); };
         match name {
             "New design" => self.request(Pending::New, ctx),
-            "Open…" => { if let Some(p) = rfd::FileDialog::new().add_filter("All supported", &["cuba", "json", "stl", "3mf", "step", "stp", "igs", "iges"]).pick_file() { self.request(Pending::Open(p.to_string_lossy().into_owned()), ctx); } }
+            "Open…" => { self.pick(Pick::Open, ctx); }
             "Save" => self.save(false), "Save as…" => self.save(true),
             "Undo" => self.exec(Command::Undo), "Redo" => self.exec(Command::Redo),
             "Line" => sk(self, Tool::Line), "Rectangle" => sk(self, Tool::Rect), "Circle" => sk(self, Tool::Circle), "Polygon" => sk(self, Tool::Polygon),
@@ -3136,7 +3156,7 @@ impl App {
             "Section" => { self.set_rib(Rib::Inspect); self.press = Some(name.to_string()); }
             "Interference check" => match self.doc.run(Command::Interference) { Ok(v) => { self.interf = v.get("interference").cloned(); self.error.clear(); } Err(e) => { self.interf = None; self.error = e; } },
             "Interference" => { self.set_rib(Rib::Assemble); self.press = Some(name.to_string()); }
-            "Import STEP / IGES" => { if let Some(p) = rfd::FileDialog::new().add_filter("STEP / IGES", &["step", "stp", "igs", "iges"]).pick_file() { self.import_file(p.to_string_lossy().into_owned()); } }
+            "Import STEP / IGES" => self.pick(Pick::Import, ctx),
             "View back" => self.view(FRAC_PI_2, 0.0), "View left" => self.view(std::f32::consts::PI, 0.0), "View bottom" => self.view(-FRAC_PI_2, -1.5499),
             "Move" => { if self.tab == Tab::Assembly { self.tool = Tool::Move; } else if !self.doc.mesh.tris.is_empty() { self.finish_sketch(); self.set_rib(Rib::Modify); self.tool = Tool::Select; self.add(Feature::Move { at: [0.0; 3], rot: [0.0; 3] }); } else { self.error = "Move: make a solid first".into(); } }
             "Delete step" => { if let Some(i) = self.selected.filter(|&i| i < self.doc.items.len()) { self.live = None; self.exec(Command::Delete { index: i }); if self.error.is_empty() { self.selected = None; } } }
