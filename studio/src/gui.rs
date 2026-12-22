@@ -920,6 +920,7 @@ impl App {
     #[cfg(target_arch = "wasm32")]
     fn web_tick(&mut self, ctx: &egui::Context) {
         let busy = self.build.is_some() || self.loading.is_some() || self.checking.is_some() || self.play.is_some() || !self.waiting.is_empty() || self.doc.is_stale();
+        if self.doc.status.contains("/files/") { self.doc.status = self.doc.status.replace("/files/", ""); }
         crate::web::note(busy, &self.doc.status, &self.error);
         if busy { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         while let Some((what, p)) = crate::web::next_file() { self.picked_file(what, p, ctx); }
