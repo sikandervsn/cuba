@@ -19,6 +19,8 @@ mod meshio;
 mod model;
 mod names;
 mod sketch;
+#[cfg(any(target_arch = "wasm32", test))]
+mod alloc;
 mod plat;
 mod stepcache;
 #[cfg(feature = "gui")]
@@ -147,6 +149,10 @@ fn mcp(args: &[String]) {
         let _ = out.flush();
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOC: alloc::Alloc = alloc::Alloc;
 
 /// In a browser the page starts Cuba itself: see web.rs.
 #[cfg(target_arch = "wasm32")]
