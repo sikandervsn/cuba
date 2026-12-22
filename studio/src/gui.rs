@@ -283,6 +283,7 @@ struct App {
     /// The window may close now (changes saved or dropped on purpose).
     closing: bool,
     interf: Option<Value>,
+    focus_con: Option<(usize, u8)>,
     edit_from: (Vec<Shape2>, Vec<Con>, Vec<usize>),
     persp_back: bool,
 }
@@ -841,7 +842,7 @@ impl App {
             logo: None,
             r3d: Default::default(), geo: std::sync::Arc::new(crate::gl3d::Geometry { gen: u64::MAX, ..Default::default() }),
             doc, tab: Tab::Design, tool: Tool::Select, cam: Cam { yaw: -0.9, pitch: 0.55, dist: 220.0, target: [0.0; 3], ortho: false },
-            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            sk_plane: PlaneSel::XY, sk_off: 0.0, sk_frame: None, sk_constr: vec![], sk_shapes: vec![], sk_cons: vec![], sk_info: None, editing: None, poly_pts: vec![], poly_bulge: vec![], arc_mode: false, round_r: 5.0, sel: vec![], drag_pt: None, poly_n: 6, drag: None, click_a: None, click_preview: None, drag_done: false, sk_undo: vec![], sk_redo: vec![], sk_seen: (vec![], vec![]), sk_on: false, edit_group: None, pending_add: None, press: None, upd_rx: None, upd_ready: None, upd_msg: crate::update::just_updated().map(|v| format!("Updated to Cuba {v}")), upd_forced: false, fit_after_build: false, later: None, title_gen: (u64::MAX, false), focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             asm_sel: 0, mate_a: None, move_part: None, interf: None, offset_d: 2.0, meas: vec![], loading: None, build: None, play: None, rib: Rib::Sketch, path: None, face_op: 0, section: None, analysis: (0, 2, 1.0), hole_kind: HoleKind::Simple, hole_thread: String::new(), autosave: (std::time::Instant::now(), 0), recover: autosave_path().filter(|p| p.exists()), show_mass: false, palette: None, recent: load_recent(), saved: 0, ask: None, closing: false, zcache: ZCache::default(), live: None, sel_drag: None, box_keys: false, show_keys: false, blender_nav: blender_nav_path().is_some_and(|p| p.exists()),
         }
@@ -1276,8 +1277,12 @@ impl App {
     fn add_con(&mut self, c: Con) {
         let mut v = self.sk_cons.clone();
         v.push(c);
+        let n = v.len();
         self.try_cons(v, c.name());
         self.sel.clear();
+        // A new dimension takes the next number typed.
+        let mut c = c;
+        if self.sk_cons.len() == n && c.value_mut().is_some() { self.focus_con = Some((n - 1, 4)); }
     }
 
     fn delete_shapes(&mut self, del: &[usize]) {
@@ -1587,7 +1592,20 @@ impl App {
                     let mut c = self.sk_cons[i];
                     ui.label(format!("{}. {}", i + 1, c.name()));
                     if let Some(v) = c.value_mut() {
-                        if ui.add(dv(v).speed(0.2).max_decimals(3)).changed() {
+                        // Focused before it is drawn, so its text is selected and typing replaces it.
+                        // Asked for over a few frames: the click that added it, or a button above that
+                        // changes state, can take the focus away again on the next one.
+                        let left = self.focus_con.filter(|f| f.0 == i).map(|f| f.1);
+                        let go = left.is_some();
+                        if let Some(k) = left {
+                            self.focus_con = (k > 1).then_some((i, k - 1));
+                            let id = ui.next_auto_id();
+                            ui.memory_mut(|m| if !m.has_focus(id) { m.request_focus(id) });
+                            ui.ctx().request_repaint();
+                        }
+                        let r = ui.add(dv(v).speed(0.2).max_decimals(3));
+                        if go { r.scroll_to_me(None); }
+                        if r.changed() {
                             let mut all = self.sk_cons.clone();
                             all[i] = c;
                             change = Some(all);
