@@ -118,6 +118,9 @@ fn group(ui: &mut egui::Ui, title: &str, f: impl FnOnce(&mut egui::Ui)) {
     ui.add(egui::Separator::default().vertical().spacing(12.0));
 }
 
+/// "1 edge", "2 edges".
+fn count(n: usize, what: &str) -> String { format!("{n} {what}{}", if n == 1 { "" } else { "s" }) }
+
 fn ficon(f: &Feature) -> &'static str {
     match f {
         Feature::Sketch { .. } => "✏", Feature::Extrude { .. } => "⬆", Feature::Revolve { .. } => "⟳", Feature::Sweep { .. } => "〰", Feature::Loft { .. } => "⏢",
@@ -755,9 +758,9 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature, can: &[usize]) -> bool {
             let d = head_base(thread, *diameter);
             c | num(ui, "Depth", depth) | hole_kind_ui(ui, kind, d)
         }
-        Feature::Fillet { radius, edges, .. } => { ui.label(format!("{} edges (0 = all)", edges.len())); num(ui, "Radius", radius) }
+        Feature::Fillet { radius, edges, .. } => { ui.label(if edges.is_empty() { "All sharp edges".into() } else { count(edges.len(), "edge") }); num(ui, "Radius", radius) }
         Feature::Chamfer { distance, edges, distance2, .. } => {
-            ui.label(format!("{} edges (0 = all)", edges.len()));
+            ui.label(if edges.is_empty() { "All sharp edges".into() } else { count(edges.len(), "edge") });
             let mut c = num(ui, "Distance", distance);
             let mut two = distance2.is_some();
             if ui.checkbox(&mut two, "Two distances").changed() { *distance2 = if two { Some(*distance) } else { None }; c = true; }
@@ -825,11 +828,11 @@ fn feature_ui(ui: &mut egui::Ui, f: &mut Feature, can: &[usize]) -> bool {
             c
         }
         Feature::Import { path, op, .. } => { ui.label("File"); let c = ui.text_edit_singleline(path).lost_focus(); c | op_ui(ui, op) }
-        Feature::PushPull { faces, distance, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Distance (+ out, − in)", distance) }
-        Feature::Draft { faces, angle_deg, pull, neutral, .. } => { ui.label(format!("{} faces", faces.len())); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
-        Feature::DeleteFace { faces, .. } => { ui.label(format!("{} faces removed", faces.len())); false }
+        Feature::PushPull { faces, distance, .. } => { ui.label(count(faces.len(), "face")); num(ui, "Distance (+ out, − in)", distance) }
+        Feature::Draft { faces, angle_deg, pull, neutral, .. } => { ui.label(count(faces.len(), "face")); num(ui, "Angle °", angle_deg) | axis_ui(ui, pull) | num(ui, "Neutral plane at", neutral) }
+        Feature::DeleteFace { faces, .. } => { ui.label(count(faces.len(), "face") + " removed"); false }
         Feature::Split { plane, offset, flip } => plane_ui(ui, plane) | num(ui, "Offset", offset) | ui.checkbox(flip, "Keep the other side").changed(),
-        Feature::Shell { thickness, open, .. } => { ui.label(format!("{} open faces", open.len())); num(ui, "Thickness", thickness) }
+        Feature::Shell { thickness, open, .. } => { ui.label(count(open.len(), "open face")); num(ui, "Thickness", thickness) }
         Feature::Pattern { count, step, features, count2, step2 } => {
             let (mut k, mut k2) = (*count as f64, *count2 as f64);
             let c = repeat_ui(ui, features, can) | int(ui, "Count", &mut k) | vec3(ui, "Step", step) | int(ui, "Rows (2nd direction)", &mut k2) | vec3(ui, "Row step", step2);
