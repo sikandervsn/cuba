@@ -3063,7 +3063,8 @@ impl App {
                 Tool::Measure => "Click two points on the part (they snap to corners) to measure; hover a face to see its area. Esc to stop.",
                 Tool::Move => "Drag a part to move it; mates keep it on its axis/face. Drag empty space to orbit.",
             };
-            p.text(rect.left_bottom() + Vec2::new(12.0, -10.0), egui::Align2::LEFT_BOTTOM, hint, egui::FontId::proportional(14.0), Color32::from_gray(190));
+            let g = p.layout(hint.to_string(), egui::FontId::proportional(14.0), Color32::from_gray(190), (rect.width() - 24.0).max(80.0));
+            p.galley(rect.left_bottom() + Vec2::new(12.0, -10.0 - g.size().y), g, Color32::from_gray(190));
         }
         if need_pick { self.zcache.0 = Some((zkey, zb)); }
         if let Some((b, t, _)) = self.live_arrow_px(&View::new(&self.cam, rect, href)) {
