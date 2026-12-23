@@ -18,6 +18,27 @@ mod native {
     pub mod fs {
         pub use std::fs::*;
         use std::path::{Path, PathBuf};
+        /// Replace a file in one step: a full disk or a crash half-way leaves the old one as it was.
+        pub fn replace(path: &str, data: &[u8]) -> std::io::Result<()> {
+            use std::io::Write;
+            // The file itself, not a link to it: the link stays.
+            let old = canonicalize(path).ok().and_then(|p| metadata(&p).ok().filter(|m| m.is_file() && !m.permissions().readonly()).map(|m| (p, m)));
+            let Some((real, meta)) = old else { return write(path, data) };
+            let tmp = real.with_file_name(format!(".{}.{}.saving", real.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+            // A folder that takes no new files, or a file that belongs to someone else: write into it, as before.
+            let Ok(mut f) = File::options().write(true).create_new(true).open(&tmp) else { return write(path, data) };
+            #[cfg(unix)]
+            let same = { use std::os::unix::fs::MetadataExt; f.metadata().is_ok_and(|t| t.uid() == meta.uid() && t.gid() == meta.gid()) && meta.nlink() == 1 };
+            #[cfg(not(unix))]
+            let same = true;
+            let done = f.write_all(data).and_then(|_| f.sync_all());
+            drop(f);
+            let swapped = done.is_ok() && same && set_permissions(&tmp, meta.permissions()).is_ok() && rename(&tmp, &real).is_ok();
+            if !swapped { let _ = remove_file(&tmp); }
+            // It fitted on the disk just now, but could not take the old one's place.
+            if done.is_ok() && !swapped { return write(path, data); }
+            done
+        }
         /// Mark a file as used just now.
         pub fn touch(p: &Path) { let _ = File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
         /// The files in a folder: when each last changed, its size and its path.
@@ -54,6 +75,8 @@ mod browser {
     pub mod fs {
         //! Files kept in memory. Everything under /data and /files is also kept by the browser.
         use super::{Spin, SystemTime};
+        /// One step anyway: the file is only in memory.
+        pub fn replace(path: &str, data: &[u8]) -> Result<()> { write(path, data) }
         use std::collections::BTreeMap;
         use std::io::{Error, ErrorKind, Result};
         use std::path::{Path, PathBuf};
@@ -219,5 +242,21 @@ pub fn background() {
         extern "C" { fn setpriority(which: i32, who: u32, prio: i32) -> i32; }
         // SAFETY: plain system call; which = 0 (PRIO_PROCESS) with who = 0 is the calling thread on Linux.
         unsafe { setpriority(0, 0, 10); }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #[test]
+    fn saving_replaces_the_file_and_leaves_nothing_behind() {
+        let d = std::env::temp_dir().join(format!("cuba-save-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("a b.cuba");
+        for t in ["first", "second, longer", "3"] {
+            super::fs::replace(&p.to_string_lossy(), t.as_bytes()).unwrap();
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), t);
+        }
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

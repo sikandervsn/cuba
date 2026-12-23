@@ -1587,7 +1587,7 @@ impl Doc {
             Command::Save { path } => {
                 self.sync();
                 let v = json!({ "cuba": FILE_FORMAT, "parts": self.parts, "mates": self.mates });
-                crate::plat::fs::write(&path, serde_json::to_string_pretty(&v).map_err(ke)?).map_err(|e| format!("{path}: {e}"))?;
+                crate::plat::fs::replace(&path, serde_json::to_string_pretty(&v).map_err(ke)?.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
                 self.status = format!("Saved {path}");
             }
             Command::Load { path } => {

@@ -3602,7 +3602,7 @@ impl App {
         if h == self.autosave.1 { return; }
         if let Some(p) = autosave_path() {
             if let Some(d) = p.parent() { let _ = crate::plat::fs::create_dir_all(d); }
-            if crate::plat::fs::write(&p, j).is_ok() { self.autosave.1 = h; }
+            if crate::plat::fs::replace(&p.to_string_lossy(), j.as_bytes()).is_ok() { self.autosave.1 = h; }
         }
     }
 
