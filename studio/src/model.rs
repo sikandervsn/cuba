@@ -1327,14 +1327,16 @@ impl Doc {
     pub fn part_fail(&self, i: usize) -> Option<&(usize, String)> { if i == self.active { self.fail.as_ref() } else { self.built(i).fail.as_ref() } }
     pub fn assembly(&self) -> bool { self.parts.len() > 1 }
     /// Bounding box of every visible part, placed.
-    pub fn asm_bbox(&self) -> [[f64; 3]; 2] {
+    pub fn asm_bbox(&self) -> [[f64; 3]; 2] { self.bbox_from(0).unwrap_or([[0.0; 3]; 2]) }
+    /// The same for the parts from `first` on; None when there is nothing to see.
+    fn bbox_from(&self, first: usize) -> Option<[[f64; 3]; 2]> {
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for (i, p) in self.parts.iter().enumerate() {
+        for (i, p) in self.parts.iter().enumerate().skip(first) {
             if p.hidden { continue; }
             let m = p.matrix();
             for q in &self.part_mesh(i).pos { let w = asm::apply(&m, q.map(|x| x as f64)); for k in 0..3 { lo[k] = lo[k].min(w[k]); hi[k] = hi[k].max(w[k]); } }
         }
-        if lo[0] > hi[0] { [[0.0; 3]; 2] } else { [lo, hi] }
+        (lo[0] <= hi[0]).then_some([lo, hi])
     }
     /// All visible parts placed and merged into one mesh (STL export).
     fn asm_mesh(&self) -> TriMesh {
@@ -1481,10 +1483,15 @@ impl Doc {
                 let (parts, mates) = read_file(&path)?;
                 self.snapshot();
                 let base = self.parts.len();
-                let shift = self.asm_bbox()[1][0].max(0.0) + 20.0;
-                for mut p in parts { p.at[0] += shift; p.fixed = false; self.parts.push(p); }
+                let had = self.bbox_from(0);
+                for mut p in parts { p.fixed = false; self.parts.push(p); }
                 for mut m in mates { let (a, b) = m.parts_mut(); *a += base; *b += base; self.mates.push(m); }
                 self.rebuild();
+                // Beside what is there, wherever the new parts were drawn: their size is known once built.
+                if let (Some(old), Some(new)) = (had, self.bbox_from(base)) {
+                    for p in &mut self.parts[base..] { p.at[0] += old[1][0] + 20.0 - new[0][0]; }
+                    self.rebuild();
+                }
             }
             Command::AddMate { mate } => self.try_mates(Some(mate.parts().0), |m| m.push(mate))?,
             Command::EditMate { index, mate } => {
