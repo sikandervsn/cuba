@@ -1014,7 +1014,7 @@ impl App {
         {
             let mut d = self.doc.fork_build();
             let (tx, rx) = std::sync::mpsc::channel();
-            crate::plat::thread::spawn(move || { let _ = tx.send(d.run(Command::Interference).map(|v| (v.get("interference").cloned(), d.status.clone()))); });
+            crate::plat::thread::spawn(move || { crate::plat::background(); let _ = tx.send(d.run(Command::Interference).map(|v| (v.get("interference").cloned(), d.status.clone()))); });
             self.checking = Some(rx);
         }
     }
@@ -1122,7 +1122,7 @@ impl App {
         let mut b = self.doc.fork_build();
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
-        crate::plat::thread::spawn(move || { b.refresh(); let _ = tx.send(b); wake(&c); });
+        crate::plat::thread::spawn(move || { crate::plat::background(); b.refresh(); let _ = tx.send(b); wake(&c); });
         self.build = Some((rx, crate::plat::Instant::now()));
     }
 
@@ -2071,7 +2071,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let c = ctx.clone();
         let path = p.clone();
-        crate::plat::thread::spawn(move || {
+        crate::plat::thread::spawn(move || { crate::plat::background();
             let mut d = Doc::new();
             let ext = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             if matches!(ext.as_str(), "stl" | "3mf" | "step" | "stp" | "igs" | "iges") {

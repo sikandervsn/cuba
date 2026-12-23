@@ -209,3 +209,15 @@ mod browser {
 }
 #[cfg(target_arch = "wasm32")]
 pub use browser::*;
+
+/// Called first on a thread that builds the model: the window goes before it. A big build keeps every
+/// core busy, and on Linux the window then waited its turn behind all of its threads (10 s for a click
+/// on a small laptop). The threads it starts are the same; with nothing else to do it is as fast as before.
+pub fn background() {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" { fn setpriority(which: i32, who: u32, prio: i32) -> i32; }
+        // SAFETY: plain system call; which = 0 (PRIO_PROCESS) with who = 0 is the calling thread on Linux.
+        unsafe { setpriority(0, 0, 10); }
+    }
+}
