@@ -923,7 +923,7 @@ fn blender_nav_path() -> Option<std::path::PathBuf> { autosave_path().map(|p| p.
 /// Extra rows of the shortcut sheet: what is not a command in ACTIONS.
 const MORE_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("While setting a value (after E, Q, F, Apply)", &[("0–9 . , + - * x / ^ ( )", "Type the value; a sum like 20/2+3 works"), ("↑ / ↓", "One more / less (Shift: 0.1)"), ("Drag the orange arrow", "Pull the extrude (Shift: fine)"), ("Enter", "Keep it"), ("Esc", "Cancel: the step is removed"), ("Backspace", "Delete the last typed character")]),
-    ("Mouse", &[("Left or right drag", "Orbit"), ("Middle drag", "Pan (Blender mouse: orbit)"), ("Shift + left drag", "Window select edges, faces or sketch points"), ("Alt + left drag", "Freeform (lasso) select"), ("Ctrl + left drag", "Paint select: everything the stroke touches"), ("Drag on empty space", "Sketch select: window select"), ("Shift + middle drag", "Orbit (Blender mouse: pan)"), ("Wheel", "Zoom at the pointer"), ("Double-click", "Fit everything in view")]),
+    ("Mouse", &[("Left or right drag", "Orbit"), ("Middle drag", "Pan (Blender mouse: orbit)"), ("Shift + left drag", "Window select edges, faces or sketch points"), (if cfg!(target_os = "linux") { "Ctrl + Shift + left drag" } else { "Alt + left drag" }, "Freeform (lasso) select"), ("Ctrl + left drag", "Paint select: everything the stroke touches"), ("Drag on empty space", "Sketch select: window select"), ("Shift + middle drag", "Orbit (Blender mouse: pan)"), ("Wheel", "Zoom at the pointer"), ("Double-click", "Fit everything in view")]),
     ("View (number row or numpad)", &[("1 / 3 / 7", "Front / right / top"), ("Ctrl + 1 / 3 / 7", "Back / left / bottom"), ("2 / 4 / 6 / 8", "Turn the view 15°"), ("0", "Corner (iso) view"), ("5", "Orthographic / perspective"), ("Home or F6", "Fit everything in view"), ("+ / -", "Zoom in / out")]),
     ("Sketch", &[("A", "Line tool: switch lines / tangent arcs"), ("X", "Selected shapes: construction on / off"), ("Enter", "Line or spline: finish, leave it open"), ("Backspace", "Remove the last point"), ("Delete", "Delete the selected shapes"), ("Esc", "Drop the shape, then the selection, then the tool, then finish the sketch")]),
     ("Anywhere", &[("S, F3, Shift+A or Ctrl+K", "Search all commands"), ("Delete", "Delete the selected step"), ("Ctrl+N / Ctrl+O", "New / open"), ("Ctrl+S / Ctrl+Shift+S", "Save / save as"), ("F1 or ?", "This sheet")]),
@@ -2848,7 +2848,8 @@ impl App {
             let m = ui.input(|i| i.modifiers);
             let h0 = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
             let on_point = self.tool == Tool::SkSelect && h0.is_some_and(|h| matches!(self.sk_pick(&View::new(&self.cam, rect, href), h), Some(Ent::P(_))));
-            let mode = if m.shift { Some(0) } else if m.alt { Some(1) } else if m.command { Some(2) } else if self.tool == Tool::SkSelect && !on_point { Some(3) } else { None };
+            // Ctrl+Shift too: many Linux desktops keep Alt+drag for moving windows.
+            let mode = if m.alt || m.command && m.shift { Some(1) } else if m.shift { Some(0) } else if m.command { Some(2) } else if self.tool == Tool::SkSelect && !on_point { Some(3) } else { None };
             if let (Some(k), Some(h)) = (mode, h0) { self.sel_drag = Some((k, vec![h])); }
         }
         if let (Some((_, path)), Some(h)) = (&mut self.sel_drag, resp.interact_pointer_pos()) { if path.last().is_none_or(|l| l.distance(h) > 2.0) { path.push(h); } }
