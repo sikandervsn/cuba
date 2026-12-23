@@ -22,7 +22,7 @@ miniz_oxide = "0.8"
 
 [features]
 default = ["gui"]
-gui = ["dep:eframe", "dep:rfd", "dep:ed25519-dalek", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
+gui = ["dep:eframe", "dep:rfd", "dep:ed25519-dalek", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys", "dep:winit"]
 setup = ["gui", "dep:winreg"]
 
 [dependencies]
@@ -46,6 +46,10 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"], optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
 winreg = { version = "0.55", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Wayland: a title bar with the name of the design where the desktop draws none (GNOME).
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"], optional = true }
 
 [dependencies.eframe]
 version = "0.37"

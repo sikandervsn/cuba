@@ -3677,6 +3677,7 @@ impl eframe::App for App {
         #[cfg(target_os = "linux")]
         if let (Some(()), Some(m)) = (self.fit_screen, ui.ctx().input(|i| i.viewport().monitor_size)) {
             self.fit_screen = None;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark)); // a dark title bar on a dark window
             if m.y > 1.0 && (m.y < 900.0 || m.x < 1300.0) { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(true)); }
         }
         self.recovery_dialog(ui.ctx());
