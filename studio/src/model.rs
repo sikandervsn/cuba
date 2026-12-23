@@ -2255,7 +2255,9 @@ fn file_solids(path: &str) -> Solids {
     if let Some((s, r)) = &*last { if *s == stamp { return r.clone(); } }
     let low = path.to_ascii_lowercase();
     let read = || -> Solids {
-        let text = crate::plat::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        // Older programs write names with accents in one byte each (Latin-1).
+        let text = String::from_utf8(crate::plat::fs::read(path).map_err(|e| format!("{path}: {e}"))?)
+            .unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
         let imp = if low.ends_with(".igs") || low.ends_with(".iges") { solidcraft_kernel::iges_import(&text) } else { solidcraft_kernel::step_import(&text) }.map_err(ke)?;
         Ok(std::sync::Arc::new(imp.bodies.into_iter().enumerate().map(|(k, b)| {
             let n = b.path.last().filter(|s| !s.trim().is_empty()).cloned().unwrap_or(b.name);
