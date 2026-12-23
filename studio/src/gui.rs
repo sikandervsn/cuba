@@ -47,6 +47,8 @@ pub fn start(cc: &eframe::CreationContext<'_>, open: Option<String>, play: Optio
         app.upd_rx = crate::update::check(&cc.egui_ctx, false);
         #[cfg(not(any(windows, target_arch = "wasm32")))]
         { app.parent = rfd::FileDialog::new().set_parent(cc); }
+        #[cfg(target_os = "linux")]
+        { app.drops = crate::waydrop::listen(cc); }
         if let Some(p) = open { app.open(p, &cc.egui_ctx); }
         if let Some(p) = play {
             if p.cmds.iter().any(|c| matches!(c, Command::AddPart { .. })) { app.set_rib(Rib::Assemble); }
@@ -266,6 +268,9 @@ struct App {
     /// Starting point of every file window: attached to Cuba's own window where that has to be said.
     #[cfg(not(target_arch = "wasm32"))]
     parent: rfd::FileDialog,
+    /// Files dropped onto the window on Wayland.
+    #[cfg(target_os = "linux")]
+    drops: Option<std::sync::mpsc::Receiver<std::path::PathBuf>>,
     /// Still to see how big the screen is (then None).
     #[cfg(target_os = "linux")]
     fit_screen: Option<()>,
@@ -960,6 +965,8 @@ impl App {
             folder: None,
             #[cfg(not(any(windows, target_arch = "wasm32")))]
             waiting: None,
+            #[cfg(target_os = "linux")]
+            drops: None,
             #[cfg(target_os = "linux")]
             fit_screen: Some(()), fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, typed: (None, false), edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
@@ -3709,6 +3716,8 @@ impl eframe::App for App {
             if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut | egui::Event::Ime(_) | egui::Event::Key { key: egui::Key::Backspace | egui::Key::Delete, pressed: true, .. }))) { self.typed.1 = true; }
             else if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { ui.ctx().memory_mut(|m| m.surrender_focus(id)); }
         }
+        #[cfg(target_os = "linux")]
+        if let Some(f) = self.drops.as_ref().and_then(|d| d.try_recv().ok()) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
         // Only a text or number box being typed in takes the keys: a button that has keyboard focus
         // (after Tab) must not swallow the shortcuts.
         let typing = ui.ctx().text_edit_focused() || palette_open || self.box_keys && ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));

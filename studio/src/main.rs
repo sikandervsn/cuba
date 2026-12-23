@@ -25,6 +25,8 @@ mod plat;
 mod stepcache;
 #[cfg(feature = "gui")]
 mod gui;
+#[cfg(all(feature = "gui", target_os = "linux"))]
+mod waydrop;
 #[cfg(feature = "gui")]
 #[cfg_attr(target_arch = "wasm32", path = "update_web.rs")]
 mod update;
