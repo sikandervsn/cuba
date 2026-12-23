@@ -359,6 +359,8 @@ struct App {
     /// perspective before the sketch turned it square-on.
     dim_boxes: Vec<(usize, Rect)>,
     focus_con: Option<(usize, u8)>,
+    /// The text box with the keyboard, and whether anything was typed in it yet.
+    typed: (Option<egui::Id>, bool),
     edit_from: (Vec<Shape2>, Vec<Con>, Vec<usize>),
     persp_back: bool,
 }
@@ -959,7 +961,7 @@ impl App {
             #[cfg(not(any(windows, target_arch = "wasm32")))]
             waiting: None,
             #[cfg(target_os = "linux")]
-            fit_screen: Some(()), fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
+            fit_screen: Some(()), fit_after_build: false, later: None, title_gen: (u64::MAX, false), dim_boxes: vec![], focus_con: None, typed: (None, false), edit_from: (vec![], vec![], vec![]), persp_back: false, picked: vec![], selected: None, hole_d: 6.0,
             error: String::new(), beginner: true,
             phone: false, reach: 1.0, fingers: false,
             #[cfg(target_arch = "wasm32")]
@@ -3694,6 +3696,17 @@ impl eframe::App for App {
         ui.ctx().input(|i| for f in &i.raw.dropped_files { crate::web::dropped(f.clone()); });
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(f) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) { self.request(Pending::Open(f.to_string_lossy().into_owned()), &ui.ctx().clone()); }
+        // A box remembers its typing by where it is: without this, Ctrl+Z in a new number brought back
+        // the one shown in the same place before. With nothing typed yet, Ctrl+Z undoes the last change.
+        let boxed = if ui.ctx().text_edit_focused() { ui.ctx().memory(|m| m.focused()) } else { None };
+        if boxed != self.typed.0 {
+            self.typed = (boxed, false);
+            if let Some((id, mut st)) = boxed.and_then(|id| egui::text_edit::TextEditState::load(ui.ctx(), id).map(|s| (id, s))) { st.clear_undoer(); st.store(ui.ctx(), id); }
+        }
+        if let (Some(id), false, false) = (boxed, self.typed.1, palette_open) {
+            if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut | egui::Event::Ime(_) | egui::Event::Key { key: egui::Key::Backspace | egui::Key::Delete, pressed: true, .. }))) { self.typed.1 = true; }
+            else if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) { ui.ctx().memory_mut(|m| m.surrender_focus(id)); }
+        }
         // Only a text or number box being typed in takes the keys: a button that has keyboard focus
         // (after Tab) must not swallow the shortcuts.
         let typing = ui.ctx().text_edit_focused() || palette_open || self.box_keys && ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter));
