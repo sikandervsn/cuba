@@ -48,7 +48,7 @@ pub fn start(cc: &eframe::CreationContext<'_>, open: Option<String>, play: Optio
         #[cfg(not(any(windows, target_arch = "wasm32")))]
         { app.parent = rfd::FileDialog::new().set_parent(cc); }
         #[cfg(target_os = "linux")]
-        { app.drops = crate::waydrop::listen(cc); }
+        { app.drops = Some(crate::waydrop::listen(cc.egui_ctx.clone())); }
         if let Some(p) = open { app.open(p, &cc.egui_ctx); }
         if let Some(p) = play {
             if p.cmds.iter().any(|c| matches!(c, Command::AddPart { .. })) { app.set_rib(Rib::Assemble); }

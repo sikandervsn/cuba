@@ -512,17 +512,15 @@ dependencies = [
  "eframe",
  "egui-winit",
  "miniz_oxide 0.8.9",
- "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",
+ "smithay-clipboard",
  "solidcore-record",
  "solidcraft-kernel",
  "solidcraft-profile",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
  "web-sys",
  "web-time",
  "windows-sys 0.61.2",
@@ -2526,8 +2524,6 @@ dependencies = [
 [[package]]
 name = "smithay-clipboard"
 version = "0.7.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226"
 dependencies = [
  "libc",
  "smithay-client-toolkit 0.20.0",
