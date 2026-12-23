@@ -3838,7 +3838,12 @@ impl eframe::App for App {
                 let [lo, hi] = self.doc.bbox;
                 match &self.build {
                     Some((_, t)) if t.elapsed().as_millis() > 150 => { ui.spinner(); ui.label(format!("Building… {:.1} s (you can keep working)", t.elapsed().as_secs_f32())); }
-                    _ => { ui.label(&self.doc.status); }
+                    b => {
+                        ui.label(&self.doc.status);
+                        // Draw again when it is time to say so, asked for in every frame (the next frame forgets
+                        // it): or a build that follows another at once looks stuck.
+                        if b.is_some() { ui.ctx().request_repaint_after(std::time::Duration::from_millis(170)); }
+                    }
                 }
                 ui.separator();
                 ui.label(format!("Size {:.1} × {:.1} × {:.1} mm", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
