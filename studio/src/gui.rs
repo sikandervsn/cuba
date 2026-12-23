@@ -3021,14 +3021,14 @@ impl App {
             for w in e.windows(2) {
                 let Some((w0, w1)) = clip_seg(w[0], w[1], sec) else { continue };
                 if let (Some((a, za)), Some((b, zb2))) = (v.project(w0), v.project(w1)) {
-                    let mid = a + (b - a) * 0.5;
-                    if !zb.visible(mid, (za + zb2) / 2.0) { continue; }
-                    if picked { p.line_segment([a, b], Stroke::new(2.5, Color32::from_rgb(255, 170, 40))); }
+                    // Seen at this share of the way along? A long edge can be covered in the middle and free at its ends.
+                    let seen = |t: f32| zb.visible(a + (b - a) * t, if v.ortho > 0.0 { za + (zb2 - za) * t } else { 1.0 / ((1.0 - t) / za + t / zb2) });
+                    if picked && [0.5, 0.05, 0.25, 0.75, 0.95].into_iter().any(seen) { p.line_segment([a, b], Stroke::new(2.5, Color32::from_rgb(255, 170, 40))); }
                     if let (Tool::PickEdges(_), Some(h)) = (self.tool, hover) {
                         let ab = b - a;
                         let t = ((h - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
                         let dd = (a + ab * t - h).length();
-                        if dd < 8.0 * self.reach && hover_edge.is_none_or(|x| dd < x.1) { hover_edge = Some((ei, dd)); }
+                        if dd < 8.0 * self.reach && hover_edge.is_none_or(|x| dd < x.1) && seen(t) { hover_edge = Some((ei, dd)); }
                     }
                 }
             }
