@@ -1172,7 +1172,9 @@ impl App {
         let d = self.dirty();
         self.title_gen = (g, d);
         let name = self.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{}{name} – Cuba", if d { "● " } else { "" })));
+        // Linux: the usual star there; the font of the title bar has no dot, and drew an empty box.
+        let mark = if cfg!(target_os = "linux") { "*" } else { "● " };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{}{name} – Cuba", if d { mark } else { "" })));
     }
     /// Close, New or Open: ask first if that would lose unsaved changes.
     fn request(&mut self, p: Pending, ctx: &egui::Context) {
