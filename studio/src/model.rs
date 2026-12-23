@@ -1761,29 +1761,38 @@ impl Doc {
         self.stale = false;
         self.sync();
         self.cache.resize_with(self.parts.len(), Default::default);
-        let jobs: Vec<(usize, (Vec<Item>, String))> = (0..self.parts.len())
+        let mut jobs: Vec<(usize, (Vec<Item>, String))> = (0..self.parts.len())
             .filter(|&i| i != self.active)
             .map(|i| (i, (self.parts[i].features.clone(), self.parts[i].material.clone())))
             .filter(|(i, key)| self.cache[*i].key.as_ref() != Some(key))
             .collect();
-        let built: Vec<(usize, PartCache)> = crate::plat::thread::scope(|s| {
+        // A few at a time, the longest first: all at once took a thread and the memory of a build for
+        // every part, 150 of them in a design of 150 parts.
+        jobs.sort_by_key(|(_, k)| k.0.len());
+        let threads = (crate::plat::thread::available_parallelism().map_or(4, |n| n.get()) * 2).min(jobs.len());
+        let (jobs, done) = (std::sync::Mutex::new(jobs), std::sync::Mutex::new(Vec::<(usize, PartCache)>::new()));
+        crate::plat::thread::scope(|s| {
             let live = self.live.clone();
-            let hs: Vec<_> = jobs.into_iter().map(|(i, key)| { let live = live.clone(); s.spawn(move || {
+            let (jobs, done) = (&jobs, &done);
+            let hs: Vec<_> = (0..threads).map(|_| { let live = live.clone(); s.spawn(move || loop {
+                let Some((i, key)) = jobs.lock().ok().and_then(|mut j| j.pop()) else { return };
+                let live = live.clone();
                 let mut d = Doc { items: key.0.clone(), material: key.1.clone(), live, live_part: i, ..Default::default() };
                 d.replay();
                 d.derive();
                 if let Some(l) = &d.live { l(i, d.mesh.clone(), true); }
                 if prof() { eprintln!("[prof] part {i} ready at {:>8.1} ms", since_start()); }
-                (i, PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail })
+                let c = PartCache { key: Some(key), body: d.body, mesh: d.mesh, edges: d.edges, volume: d.volume, fail: d.fail };
+                if let Ok(mut v) = done.lock() { v.push((i, c)); }
             }) }).collect();
             self.live_part = self.active;
             self.replay();
             self.derive();
             if let Some(l) = &self.live { l(self.active, self.mesh.clone(), true); }
             if prof() { eprintln!("[prof] part {} ready at {:>8.1} ms", self.active, since_start()); }
-            hs.into_iter().filter_map(|h| h.join().ok()).collect()
+            for h in hs { let _ = h.join(); }
         });
-        for (i, c) in built { self.cache[i] = c; }
+        for (i, c) in done.into_inner().unwrap_or_default() { self.cache[i] = c; }
         self.asm_err = None;
         match self.solve_mates(None) { Ok(r) => self.asm = r, Err(e) => { self.asm = asm::Report::default(); self.asm_err = Some(e); } }
         if self.assembly() {
