@@ -511,7 +511,7 @@ dependencies = [
  "ed25519-dalek",
  "eframe",
  "egui-winit",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "rfd",
  "serde",
  "serde_json",
