@@ -2287,8 +2287,11 @@ fn read_file(path: &str) -> Result<(Vec<Part>, Vec<Mate>), String> {
         let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Part 1".into());
         return Ok((vec![part(name, None)], vec![]));
     }
-    let t = crate::plat::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(ke)?;
+    let t = crate::plat::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    if t.is_empty() { return Err(format!("{path} is empty")); }
+    let bad = |e: String| format!("{path} is not a Cuba design, or it is damaged ({e})");
+    let t = String::from_utf8(t).map_err(|_| bad("it is not text".into()))?;
+    let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(|e| bad(e.to_string()))?;
     if let Some(f) = v.get("cuba").and_then(|f| f.as_u64()).filter(|f| *f > FILE_FORMAT) {
         return Err(format!("{path} was saved by a newer version of Cuba (file format {f}; this version reads up to {FILE_FORMAT}). Update Cuba to open it."));
     }
