@@ -118,6 +118,16 @@ fn inside(root: &std::path::Path, p: &str) -> bool {
     a == b || a.starts_with(&format!("{b}/"))
 }
 
+/// Does a link lead `p` out of `root` (both as the system sees them)? What does not exist yet is where its folder is.
+fn leads_out(root: &std::path::Path, p: &str) -> bool {
+    let mut at = root.join(p);
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&at) { return !inside(root, real.to_string_lossy().trim_start_matches(r"\\?\")); }
+        // A link to something that is not there would be made by writing to it.
+        if at.is_symlink() || !at.pop() { return true; }
+    }
+}
+
 fn mcp(args: &[String]) {
     // Agents may only touch files under the folder the server runs in (or --root DIR); --any-path lifts this.
     let any = args.iter().any(|a| a == "--any-path");
@@ -248,6 +258,23 @@ fn attach_console() {}
 mod tests {
     use super::inside;
     use std::path::Path;
+    #[test]
+    fn a_link_does_not_lead_agents_out() {
+        let d = std::fs::canonicalize(std::env::temp_dir()).unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let base = Path::new(&d).join(format!("cuba-links-{}", std::process::id()));
+        let root = base.join("in");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for p in ["a.cuba", "sub/b.cuba", "new/c.cuba", "sub/../a.cuba"] { assert!(!super::leads_out(&root, p), "{p}"); }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&base, root.join("up")).unwrap();
+            std::os::unix::fs::symlink(base.join("none.cuba"), root.join("gone.cuba")).unwrap();
+            std::os::unix::fs::symlink(root.join("sub"), root.join("same")).unwrap();
+            assert!(super::leads_out(&root, "up/x.cuba") && super::leads_out(&root, "up/../x.cuba") && super::leads_out(&root, "gone.cuba"));
+            assert!(!super::leads_out(&root, "same/x.cuba"));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
     #[test]
     fn agents_stay_in_their_folder() {
         let root = std::env::temp_dir().join("cuba-Root");
