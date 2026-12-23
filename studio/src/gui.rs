@@ -1854,7 +1854,7 @@ impl App {
             Pick::Import => ("STEP / IGES", &["step", "stp", "igs", "iges"]),
         };
         #[cfg(not(target_arch = "wasm32"))]
-        self.file_window(self.parent.clone().add_filter(label, exts), false, Then::Pick(what), ctx);
+        self.file_window(label, exts, None, Then::Pick(what), ctx);
         #[cfg(target_arch = "wasm32")]
         { let _ = (label, ctx); crate::web::pick(what, exts); }
     }
@@ -1874,16 +1874,27 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         if let Some(p) = crate::web::save_name(&stem, ext, desc) { self.chosen(then, p, ctx); }
         #[cfg(not(target_arch = "wasm32"))]
-        self.file_window(self.parent.clone().add_filter(desc, &[ext]).set_file_name(format!("{stem}.{ext}")), true, then, ctx);
+        self.file_window(desc, &[ext], Some(format!("{stem}.{ext}")), then, ctx);
     }
     /// Show the system's file window. Windows keeps Cuba alive behind it; elsewhere it runs beside Cuba,
     /// because a program that stops answering is offered to be closed ("Cuba is not responding").
+    /// `name`: the name to suggest for a file to be written; without one, a file is chosen.
     #[cfg(not(target_arch = "wasm32"))]
-    fn file_window(&mut self, d: rfd::FileDialog, save: bool, then: Then, ctx: &egui::Context) {
+    fn file_window(&mut self, label: &str, exts: &[&str], name: Option<String>, then: Then, ctx: &egui::Context) {
+        let (d, save) = (self.parent.clone().add_filter(label, exts), name.is_some());
+        let d = match &name { Some(n) => d.set_file_name(n), None => d };
+        // The other file window, for when the desktop's own fails. It must not ask the same broken service itself.
+        #[cfg(not(windows))]
+        let mut zenity = std::process::Command::new("zenity");
+        #[cfg(not(windows))]
+        zenity.env("GDK_DEBUG", "no-portals").arg("--file-selection").args(save.then_some("--save"))
+            .args(["--file-filter".into(), format!("{label} | {}", exts.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(" "))]);
         #[cfg(not(windows))]
         let d = {
             let own = self.path.as_ref().and_then(|p| std::fs::canonicalize(p).ok()).and_then(|p| p.parent().map(|p| p.to_path_buf()));
-            match if save { own.or(self.folder.clone()) } else { self.folder.clone().or(own) } {
+            let folder = if save { own.or(self.folder.clone()) } else { self.folder.clone().or(own) };
+            zenity.arg("--filename").arg(folder.clone().unwrap_or_default().join(name.unwrap_or_default()));
+            match folder {
                 None => d,
                 Some(f) if save => d.set_directory(f),
                 Some(f) => d.set_file_name(format!("{}/", f.display())).set_directory(f), // zenity only looks at the name, the desktop's own window only at the folder
@@ -1898,8 +1909,13 @@ impl App {
             let (tx, rx) = std::sync::mpsc::channel();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
-                let t = std::time::Instant::now();
-                let p = run();
+                let mut t = std::time::Instant::now();
+                let mut p = run();
+                // Nobody closes a window this fast: the desktop has a file window that does not work.
+                if p.is_none() && t.elapsed().as_millis() < 400 {
+                    t = std::time::Instant::now();
+                    p = zenity.output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).map(|s| s.trim_end_matches('\n').to_string()).filter(|s| !s.is_empty()).map(Into::into);
+                }
                 // Closed this soon, it may never have come up: say so instead of nothing.
                 let failed = p.is_none() && t.elapsed().as_millis() < 1500;
                 let _ = tx.send(if failed { Err(()) } else { Ok(p) });
