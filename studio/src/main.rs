@@ -128,16 +128,29 @@ fn mcp(args: &[String]) {
     let mut doc = Doc::new();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        let Ok(req) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}')) else { continue };
+    let (mut stdin, mut line) = (stdin.lock(), Vec::new());
+    // By bytes: one that is not text must not end the session and lose the model.
+    while { line.clear(); stdin.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) } {
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_start_matches('\u{feff}').trim();
+        if text.is_empty() { continue; }
+        let req = match serde_json::from_str::<Value>(text) {
+            Ok(v) if v.is_object() => v,
+            r => {
+                // Without an answer the other side waits for ever.
+                let (code, m) = match r { Err(e) => (-32700, format!("not valid JSON: {e}")), Ok(_) => (-32600, "a request is one JSON object per line".into()) };
+                let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "id": null, "error": {"code": code, "message": m}}));
+                let _ = out.flush();
+                continue;
+            }
+        };
         let Some(id) = req.get("id").cloned() else { continue };
         let result = match req["method"].as_str().unwrap_or("") {
             "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "cuba", "version": env!("CARGO_PKG_VERSION")}}),
             "tools/list" => json!({"tools": [{"name": "cuba", "description": TOOL_DOC, "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}}, "required": ["commands"]}}]}),
             "tools/call" => {
                 let cmds = req["params"]["arguments"]["commands"].clone();
-                let bad: Vec<String> = if any { vec![] } else { paths_in(&cmds, &root).into_iter().filter(|p| !inside(&root, p)).collect() };
+                let bad: Vec<String> = if any { vec![] } else { paths_in(&cmds, &root).into_iter().filter(|p| !inside(&root, p) || leads_out(&root, p)).collect() };
                 let r = if bad.is_empty() { run_all(&mut doc, cmds) } else { Err(format!("refused: {} is outside the working folder {} (start the server with --root <folder> or --any-path)", bad.join(", "), root.display())) };
                 let (text, err) = match r { Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false), Err(e) => (e, true) };
                 json!({"content": [{"type": "text", "text": text}], "isError": err})
