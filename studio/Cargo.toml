@@ -47,7 +47,7 @@ wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"], optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_LibraryLoader"] }
-winreg = { version = "0.55", optional = true }
+winreg = { version = "0.56", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Wayland: a title bar with the name of the design where the desktop draws none (GNOME) ...
