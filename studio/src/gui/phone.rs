@@ -233,7 +233,7 @@ impl App {
     /// The tips for the tool in hand, in terms of fingers.
     pub(super) fn phone_hint(&self) -> &'static str {
         match self.tool {
-            Tool::Select => "Drag: turn · Two fingers: zoom and move · Double tap: fit",
+            Tool::Select => "Tap a face, edge or corner to select it · Drag: turn · Two fingers: zoom and move",
             Tool::Rect | Tool::Circle | Tool::Polygon | Tool::Slot => "Drag to draw (snaps to 1 mm). Two fingers: zoom and move.",
             Tool::Line => "Tap points. Tap the first one to close the shape.",
             Tool::Spline => "Tap points for a smooth curve. Tap the first one to close it.",
